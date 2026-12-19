@@ -1,0 +1,15 @@
+name: Idea
+description: Something the bot should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the bot do, and when?
+    validations:
+      required: true
+  - type: textarea
+    id: rules
+    attributes:
+      label: How does the game work there?
+      description: Level, costs, limits per day. A link to the FAQ of the game helps.

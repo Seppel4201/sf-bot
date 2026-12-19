@@ -6,3 +6,5 @@ config.toml
 /characters
 /dist
 .DS_Store
+/presets
+*.log

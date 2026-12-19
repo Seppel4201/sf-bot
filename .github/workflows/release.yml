@@ -3,7 +3,7 @@ on:
   push:
     tags: ["v*"]
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     strategy:
@@ -18,12 +18,24 @@ jobs:
       # No C runtime to install on Windows.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
       - run: rustup toolchain install nightly --profile minimal --target ${{ matrix.target }}
       - run: cargo test --locked
       - run: cargo build --release --locked --target ${{ matrix.target }}
+      # The program for Intel Macs runs on the other ones through Rosetta, if it is there.
+      - name: Start it once
+        shell: bash
+        env:
+          SF_BOT_HOME: ${{ runner.temp }}/home
+        run: |
+          bot=target/${{ matrix.target }}/release/${{ matrix.file }}
+          if [ "${{ matrix.target }}" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true; then exit 0; fi
+          "$bot" --version
+          "$bot" --self-test
       - shell: bash
         run: |
           mkdir out
@@ -33,15 +45,17 @@ jobs:
           else
             cp target/${{ matrix.target }}/release/${{ matrix.file }} out/${{ matrix.name }}
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.name }}
           path: out/*
   release:
     needs: build
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: out
           merge-multiple: true

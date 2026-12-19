@@ -418,6 +418,7 @@ async fn start() -> Result<()> {
     match args.first().map(String::as_str) {
         // A double click starts the program without arguments.
         None | Some("--browser") => gui::serve(None, true).await,
+        Some("--self-test") => gui::self_test().await,
         Some("check") => check(&cfg).await,
         Some("explore") => explore(&cfg, &args[1..]).await,
         Some("plan") => plan(&cfg).await,

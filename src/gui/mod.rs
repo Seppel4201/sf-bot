@@ -9,7 +9,7 @@ use crate::{
     startup,
     today::Today,
 };
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use axum::{
     extract::{Query, Request},
     http::{header, HeaderMap, StatusCode},
@@ -881,6 +881,44 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
 }
 
 /// Without a window of its own: `--browser` and `gui`.
+/// Starts in an empty folder, asks its own page for an answer and ends. Needs
+/// neither an account nor a screen, so a release can be tried out anywhere.
+pub async fn self_test() -> Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let Opened::New(server) = open(Some(0)).await? else {
+        bail!("the folder for the test is in use");
+    };
+    let address = server.listener.local_addr()?;
+    tokio::spawn(server.serve());
+    let ask = |path: &'static str, key: String| async move {
+        let mut s = tokio::net::TcpStream::connect(address).await?;
+        let text = format!(
+            "GET {path} HTTP/1.1\r\nHost: {address}\r\nX-SF-Bot: {key}\r\nConnection: close\r\n\r\n"
+        );
+        s.write_all(text.as_bytes()).await?;
+        let mut answer = String::new();
+        s.read_to_string(&mut answer).await?;
+        anyhow::Ok(answer)
+    };
+    for class in crate::profiles::CLASSES {
+        Settings::builtin(class).check()?;
+    }
+    ensure!(
+        ask("/api/status", key().to_string())
+            .await?
+            .starts_with("HTTP/1.1 200"),
+        "the status page does not answer"
+    );
+    ensure!(
+        ask("/api/status", String::new())
+            .await?
+            .starts_with("HTTP/1.1 403"),
+        "the page answers without its key"
+    );
+    println!("self-test passed");
+    Ok(())
+}
+
 pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
     println!("sf-bot {}", startup::version());
     let server = match open(port).await? {

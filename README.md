@@ -128,6 +128,11 @@ Nothing starts with the computer by itself. Examples for macOS, Windows and Linu
 `src/bot/`, one file per area. `./build-exe.sh` builds the Windows program on a Mac. A tag like `v0.1.0`
 builds all systems on GitHub (`.github/workflows/release.yml`).
 
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem? See [SECURITY.md](SECURITY.md).
+
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). What it is built on: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Shakes & Fidget is a game and a trademark of Playa Games GmbH. This project is not made, supported or approved by
+them and contains no artwork or other files of the game.
