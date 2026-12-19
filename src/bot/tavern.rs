@@ -7,8 +7,8 @@ use sf_api::{
     gamestate::{
         rewards::{Reward, RewardType},
         tavern::{
-            AvailableExpedition, AvailableTasks, CurrentAction, Expedition,
-            ExpeditionEncounter, ExpeditionStage, ExpeditionThing, Quest,
+            AvailableExpedition, AvailableTasks, CurrentAction, Expedition, ExpeditionEncounter,
+            ExpeditionStage, ExpeditionThing, Quest,
         },
         GameState,
     },
@@ -25,12 +25,7 @@ fn glass_pays(gs: &GameState, cfg: &Config, until: DateTime<Local>, now: DateTim
         && (until - now).num_seconds() > MIN_SKIP_SECS
 }
 
-pub fn decide(
-    gs: &GameState,
-    cfg: &Config,
-    mem: &Memory,
-    now: DateTime<Local>,
-) -> Decision {
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     match gs.tavern.current_action {
         CurrentAction::Unknown(until) => {
             Decision::Halt(format!("unknown tavern action until {until:?}"))
@@ -38,16 +33,16 @@ pub fn decide(
         CurrentAction::CityGuard { busy_until, .. } if busy_until > now => {
             Decision::WaitUntil(busy_until + Duration::seconds(2), "city guard".into())
         }
-        CurrentAction::CityGuard { .. } => {
-            act("Collect the city guard pay", Command::FinishWork)
-        }
+        CurrentAction::CityGuard { .. } => act("Collect the city guard pay", Command::FinishWork),
         CurrentAction::Quest { busy_until, .. } => {
             if busy_until <= now {
                 act("Finish the quest", Command::FinishQuest { skip: None })
             } else if glass_pays(gs, cfg, busy_until, now) {
                 act(
                     "Finish the quest with an hourglass",
-                    Command::FinishQuest { skip: Some(TimeSkip::Glass) },
+                    Command::FinishQuest {
+                        skip: Some(TimeSkip::Glass),
+                    },
                 )
             } else {
                 Decision::WaitUntil(busy_until + Duration::seconds(2), "quest".into())
@@ -64,24 +59,24 @@ pub fn decide(
     }
 }
 
-fn expedition_step(
-    gs: &GameState,
-    cfg: &Config,
-    e: &Expedition,
-    now: DateTime<Local>,
-) -> Decision {
+fn expedition_step(gs: &GameState, cfg: &Config, e: &Expedition, now: DateTime<Local>) -> Decision {
     match e.current_stage() {
-        ExpeditionStage::Boss(b) => {
-            act(format!("Fight expedition boss {}", b.id), Command::ExpeditionContinue)
-        }
+        ExpeditionStage::Boss(b) => act(
+            format!("Fight expedition boss {}", b.id),
+            Command::ExpeditionContinue,
+        ),
         ExpeditionStage::Rewards(r) => match best_reward(&r, cfg.play.goal) {
             Some(pos) => act(
                 {
-                    let options: Vec<_> =
-                        r.iter().map(|o| format!("{} {:?}", o.amount, o.typ)).collect();
+                    let options: Vec<_> = r
+                        .iter()
+                        .map(|o| format!("{} {:?}", o.amount, o.typ))
+                        .collect();
                     format!(
                         "Take {} {:?} from [{}]",
-                        r[pos].amount, r[pos].typ, options.join(", ")
+                        r[pos].amount,
+                        r[pos].typ,
+                        options.join(", ")
                     )
                 },
                 Command::ExpeditionPickReward { pos },
@@ -90,20 +85,22 @@ fn expedition_step(
         },
         ExpeditionStage::Encounters(list) => {
             match best_encounter(&list, e, cfg.play.goal) {
-                Some(pos) => act(
-                    {
-                        let options: Vec<_> = list
-                            .iter()
-                            .map(|o| format!("{:?} +{}", o.typ, o.heroism))
-                            .collect();
-                        format!(
+                Some(pos) => {
+                    act(
+                        {
+                            let options: Vec<_> = list
+                                .iter()
+                                .map(|o| format!("{:?} +{}", o.typ, o.heroism))
+                                .collect();
+                            format!(
                             "Expedition floor {}, heroism {}, target {}/{}: pick {:?} from [{}]",
                             e.current_floor, e.heroism, e.target_current,
                             e.target_amount, list[pos].typ, options.join(", ")
                         )
-                    },
-                    Command::ExpeditionPickEncounter { pos },
-                ),
+                        },
+                        Command::ExpeditionPickEncounter { pos },
+                    )
+                }
                 None => Decision::Halt(format!("no known encounter in {list:?}")),
             }
         }
@@ -111,13 +108,12 @@ fn expedition_step(
             if glass_pays(gs, cfg, busy_until, now) {
                 act(
                     "Skip the expedition wait with an hourglass",
-                    Command::ExpeditionSkipWait { typ: TimeSkip::Glass },
+                    Command::ExpeditionSkipWait {
+                        typ: TimeSkip::Glass,
+                    },
                 )
             } else {
-                Decision::WaitUntil(
-                    busy_until + Duration::seconds(2),
-                    "expedition".into(),
-                )
+                Decision::WaitUntil(busy_until + Duration::seconds(2), "expedition".into())
             }
         }
         ExpeditionStage::Finished => act("Refresh after the expedition", Command::Update),
@@ -137,7 +133,9 @@ pub fn best_reward(rewards: &[Reward], goal: Goal) -> Option<usize> {
         RewardType::Silver => silver,
         _ => 0,
     };
-    (0..rewards.len()).rev().max_by_key(|i| (rank(&rewards[*i]), rewards[*i].amount))
+    (0..rewards.len())
+        .rev()
+        .max_by_key(|i| (rank(&rewards[*i]), rewards[*i].amount))
 }
 
 /// More heroism than this gives no more XP (official FAQ, article 237).
@@ -148,11 +146,7 @@ const MAX_HEROISM: i32 = 40;
 ///
 /// Heroism raises only the XP: 40 points give +35%. Gold comes from chests,
 /// which need a key first and give about 20% of the final gold (sf-tools).
-pub fn best_encounter(
-    list: &[ExpeditionEncounter],
-    e: &Expedition,
-    goal: Goal,
-) -> Option<usize> {
+pub fn best_encounter(list: &[ExpeditionEncounter], e: &Expedition, goal: Goal) -> Option<usize> {
     let target = e.target_thing;
     // False once enough target things are collected.
     let target_open = e.target_current < e.target_amount;
@@ -211,15 +205,15 @@ pub fn best_encounter(
 pub fn best_expedition(list: &[AvailableExpedition], thirst: u32) -> Option<usize> {
     (0..list.len())
         .filter(|i| list[*i].thirst_for_adventure_sec <= thirst)
-        .min_by_key(|i| (list[*i].special.is_none(), list[*i].thirst_for_adventure_sec))
+        .min_by_key(|i| {
+            (
+                list[*i].special.is_none(),
+                list[*i].thirst_for_adventure_sec,
+            )
+        })
 }
 
-pub fn best_quest(
-    quests: &[Quest; 3],
-    thirst: u32,
-    free_slot: bool,
-    goal: Goal,
-) -> Option<usize> {
+pub fn best_quest(quests: &[Quest; 3], thirst: u32, free_slot: bool, goal: Goal) -> Option<usize> {
     // Gain per second of thirst.
     let xp = |i: usize| f64::from(quests[i].base_experience) / f64::from(quests[i].base_length);
     let gold = |i: usize| f64::from(quests[i].base_silver) / f64::from(quests[i].base_length);
@@ -227,13 +221,14 @@ pub fn best_quest(
         .rev()
         .filter(|i| {
             let q = &quests[*i];
-            q.base_length > 0
-                && q.base_length <= thirst
-                && (q.item.is_none() || free_slot)
+            q.base_length > 0 && q.base_length <= thirst && (q.item.is_none() || free_slot)
         })
         .collect();
     let best = |f: &dyn Fn(usize) -> f64| {
-        possible.iter().map(|i| f(*i)).fold(f64::MIN_POSITIVE, f64::max)
+        possible
+            .iter()
+            .map(|i| f(*i))
+            .fold(f64::MIN_POSITIVE, f64::max)
     };
     let (top_xp, top_gold) = (best(&xp), best(&gold));
     let value = |i: usize| match goal {
@@ -241,7 +236,10 @@ pub fn best_quest(
         Goal::Gold => gold(i),
         Goal::Balanced => xp(i) / top_xp + gold(i) / top_gold,
     };
-    possible.iter().copied().max_by(|a, b| value(*a).total_cmp(&value(*b)))
+    possible
+        .iter()
+        .copied()
+        .max_by(|a, b| value(*a).total_cmp(&value(*b)))
 }
 
 fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -252,7 +250,10 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
         }
         let left = (cfg.sleep_to_hour + 24 - now.hour()) % 24;
         let hours = left.clamp(1, 10) as u8;
-        return act(format!("City guard for the night, {hours} h"), Command::StartWork { hours });
+        return act(
+            format!("City guard for the night, {hours} h"),
+            Command::StartWork { hours },
+        );
     }
     let t = &gs.tavern;
     let thirst = t.thirst_for_adventure_sec;
@@ -273,16 +274,20 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
             }
         }
         AvailableTasks::Quests(quests) => {
-            if let Some(quest_pos) =
-                best_quest(quests, thirst, free_slot, cfg.play.goal)
-            {
+            if let Some(quest_pos) = best_quest(quests, thirst, free_slot, cfg.play.goal) {
                 let q = &quests[quest_pos];
                 return act(
                     format!(
                         "Start quest {}: {} XP, {} silver, {} s",
-                        quest_pos + 1, q.base_experience, q.base_silver, q.base_length
+                        quest_pos + 1,
+                        q.base_experience,
+                        q.base_silver,
+                        q.base_length
                     ),
-                    Command::StartQuest { quest_pos, overwrite_inv: false },
+                    Command::StartQuest {
+                        quest_pos,
+                        overwrite_inv: false,
+                    },
                 );
             }
             if !free_slot && quests.iter().any(|q| q.base_length <= thirst) {
@@ -327,12 +332,18 @@ mod tests {
     fn prefers_expeditions_then_quests() {
         let mut gs = state();
         let mem = Memory::default();
-        assert_eq!(command(&gs, &mem), Some(Command::ExpeditionStart { pos: 0 }));
+        assert_eq!(
+            command(&gs, &mem),
+            Some(Command::ExpeditionStart { pos: 0 })
+        );
         gs.tavern.questing_preference = ExpeditionSetting::PreferQuests;
         // 206 XP in 30 s beats 280 in 45 s and 163 in 60 s.
         assert_eq!(
             command(&gs, &mem),
-            Some(Command::StartQuest { quest_pos: 1, overwrite_inv: false })
+            Some(Command::StartQuest {
+                quest_pos: 1,
+                overwrite_inv: false
+            })
         );
     }
 
@@ -375,7 +386,10 @@ mod tests {
         // The target is complete, so it is worth no more than its heroism.
         assert_eq!(pick(&list, Dragon, false, &[], 5), Some(0));
         assert_eq!(pick(&list, Klaus, true, &[UnicornBounty], 5), Some(2));
-        assert_eq!(pick(&[e(Socks, 5), e(Bait, 0)], Dragon, true, &[], 5), Some(1));
+        assert_eq!(
+            pick(&[e(Socks, 5), e(Bait, 0)], Dragon, true, &[], 5),
+            Some(1)
+        );
         // Seen live: the bounty first, unless it is too late or already there.
         let live = [e(Dummy1, 1), e(DummyBounty, 0), e(Dummy1, 1)];
         assert_eq!(pick(&live, ToiletPaper, false, &[], 5), Some(1));
@@ -457,7 +471,12 @@ mod tests {
         };
         assert!(matches!(at(30), Decision::WaitUntil(..)));
         let Decision::Do(a) = at(300) else { panic!() };
-        assert_eq!(a.command, Command::FinishQuest { skip: Some(TimeSkip::Glass) });
+        assert_eq!(
+            a.command,
+            Command::FinishQuest {
+                skip: Some(TimeSkip::Glass)
+            }
+        );
         let Decision::Do(a) = at(-5) else { panic!() };
         assert_eq!(a.command, Command::FinishQuest { skip: None });
     }

@@ -11,7 +11,6 @@ use sf_api::{
     simulate::{simulate_battle, Fighter, PlayerFighterSquad},
 };
 
-
 fn open_dungeons(gs: &GameState) -> Vec<Dungeon> {
     let is_open = |p: &DungeonProgress| matches!(p, DungeonProgress::Open { .. });
     let light = gs.dungeons.light.iter().filter(|(_, p)| is_open(p));
@@ -26,7 +25,10 @@ fn open_dungeons(gs: &GameState) -> Vec<Dungeon> {
 /// bots send it (Dejwwik/SFgame_bot, tjira/rsfb). Not live-tested.
 fn fight(gs: &GameState, dungeon: Dungeon) -> Option<Command> {
     if dungeon != Dungeon::Light(LightDungeon::Tower) {
-        return Some(Command::FightDungeon { dungeon, use_mushroom: false });
+        return Some(Command::FightDungeon {
+            dungeon,
+            use_mushroom: false,
+        });
     }
     match gs.dungeons.light[LightDungeon::Tower] {
         DungeonProgress::Open { finished } => Some(Command::FightTower {
@@ -38,8 +40,7 @@ fn fight(gs: &GameState, dungeon: Dungeon) -> Option<Command> {
 }
 
 fn is_paused(level: u16, play: &Settings) -> bool {
-    play.dungeon_pause
-        && (play.dungeon_pause_from..play.dungeon_pause_to).contains(&level)
+    play.dungeon_pause && (play.dungeon_pause_from..play.dungeon_pause_to).contains(&level)
 }
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -94,7 +95,11 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             if enemy.level == 0 {
                 return None;
             }
-            let us = if d.is_with_companions() { &group } else { &alone };
+            let us = if d.is_with_companions() {
+                &group
+            } else {
+                &alone
+            };
             let chance = simulate_battle(us, &[Fighter::from(enemy)], 1000, false);
             Some((chance.win_ratio, d, enemy.name, fight(gs, d)?))
         })
@@ -104,13 +109,14 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             if chance * 100.0 >= f64::from(cfg.play.dungeon_min_chance) =>
         {
             act(
-            format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
+                format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
                 command,
             )
         }
-        Some((chance, ..)) => {
-            nothing(format!("best dungeon chance is only {:.0}%", chance * 100.0))
-        }
+        Some((chance, ..)) => nothing(format!(
+            "best dungeon chance is only {:.0}%",
+            chance * 100.0
+        )),
         None => nothing("no dungeon enemy to simulate"),
     }
 }
@@ -125,7 +131,10 @@ mod tests {
         let now = Local::now();
         let mut gs = state();
         let mut mem = Memory::default();
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::Nothing(_)
+        ));
 
         gs.dungeons.light[LightDungeon::DesecratedCatacombs] =
             DungeonProgress::Open { finished: 0 };
@@ -133,21 +142,35 @@ mod tests {
         assert_eq!(decide(&gs, &cfg(), &mem, now), refresh);
 
         mem.dungeons_checked = Some(now);
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::Nothing(_)
+        ));
         gs.dungeons.next_free_fight = Some(now + Duration::minutes(5));
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::WaitUntil(..)));
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::WaitUntil(..)
+        ));
 
         // A strong character fights, the level 1 one does not.
         gs.dungeons.next_free_fight = Some(now - Duration::minutes(5));
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::Nothing(_)
+        ));
         gs.character.level = 200;
         for v in gs.character.attribute_basis.values_mut() {
             *v = 5000;
         }
-        let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) else { panic!() };
+        let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) else {
+            panic!()
+        };
         assert!(matches!(
             a.command,
-            Command::FightDungeon { use_mushroom: false, .. }
+            Command::FightDungeon {
+                use_mushroom: false,
+                ..
+            }
         ));
 
         // The tower goes through its own command, the pause stops both.
@@ -157,14 +180,25 @@ mod tests {
         }
         gs.dungeons.light[LightDungeon::DesecratedCatacombs] = DungeonProgress::Finished;
         gs.dungeons.light[LightDungeon::Tower] = DungeonProgress::Open { finished: 3 };
-        let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) else { panic!() };
-        assert_eq!(a.command, Command::FightTower { current_level: 4, use_mush: false });
+        let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) else {
+            panic!()
+        };
+        assert_eq!(
+            a.command,
+            Command::FightTower {
+                current_level: 4,
+                use_mush: false
+            }
+        );
         assert!(super::super::is_allowed(&a.command, &cfg()));
         let mut pause = cfg();
         pause.play.dungeon_pause = true;
         assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Do(_)));
         gs.character.level = 350;
-        assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &pause, &mem, now),
+            Decision::Nothing(_)
+        ));
         assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Do(_)));
         gs.character.level = 480;
         assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Do(_)));

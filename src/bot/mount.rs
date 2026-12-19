@@ -48,6 +48,11 @@ mod tests {
         assert_eq!(pick(99), None);
         assert_eq!(pick(100), Some(Command::BuyMount { mount: Mount::Cow }));
         assert_eq!(pick(499), Some(Command::BuyMount { mount: Mount::Cow }));
-        assert_eq!(pick(500), Some(Command::BuyMount { mount: Mount::Horse }));
+        assert_eq!(
+            pick(500),
+            Some(Command::BuyMount {
+                mount: Mount::Horse
+            })
+        );
     }
 }

@@ -9,16 +9,22 @@ use sf_api::{
 /// Estimated silver price of the next point after `n` bought ones. Formula from
 /// HafisCZ/sf-tools (goldAttributeCost). Live prices of the first 14 points matched.
 pub fn cost(n: u32) -> u64 {
-    let top = 1 + (n as usize + 4) / 5;
+    let top = 1 + (n as usize).div_ceil(5);
     let mut curve: Vec<u64> = vec![0, 25, 50, 75];
     for i in 4..=top.min(640) {
         let next = (curve[i - 1] + curve[i / 2] / 3 + curve[i / 3] / 4) / 5 * 5;
         curve.push(next.min(1_000_000_000));
     }
-    let price: u64 = (0..5).map(|i| curve[(1 + (n as usize + i) / 5).min(640)]).sum();
+    let price: u64 = (0..5)
+        .map(|i| curve[(1 + (n as usize + i) / 5).min(640)])
+        .sum();
     let silver = 5 * (price / 5 / 5);
     // From 10 gold up only whole gold is charged.
-    let silver = if silver >= 1_000 { silver / 100 * 100 } else { silver };
+    let silver = if silver >= 1_000 {
+        silver / 100 * 100
+    } else {
+        silver
+    };
     silver.min(1_000_000_000)
 }
 
@@ -32,11 +38,12 @@ pub fn decide(gs: &GameState, cfg: &Config) -> Decision {
     ];
     let total: u32 = wanted.iter().map(|(a, _)| c.attribute_basis[*a]).sum();
     let gap = |(a, share): &(AttributeType, u8)| {
-        f32::from(*share) / 100.0
-            - c.attribute_basis[*a] as f32 / total.max(1) as f32
+        f32::from(*share) / 100.0 - c.attribute_basis[*a] as f32 / total.max(1) as f32
     };
-    let Some((attribute, _)) =
-        wanted.into_iter().filter(|w| w.1 > 0).max_by(|a, b| gap(a).total_cmp(&gap(b)))
+    let Some((attribute, _)) = wanted
+        .into_iter()
+        .filter(|w| w.1 > 0)
+        .max_by(|a, b| gap(a).total_cmp(&gap(b)))
     else {
         return nothing("no attribute");
     };
@@ -50,7 +57,10 @@ pub fn decide(gs: &GameState, cfg: &Config) -> Decision {
     let increase_to = c.attribute_basis[attribute] + 1;
     act(
         format!("Train {attribute:?} to {increase_to} for about {price} silver"),
-        Command::IncreaseAttribute { attribute, increase_to },
+        Command::IncreaseAttribute {
+            attribute,
+            increase_to,
+        },
     )
 }
 
@@ -74,7 +84,9 @@ mod tests {
     #[test]
     fn trains_the_main_attribute_first_and_respects_the_reserve() {
         let gs = state();
-        let Decision::Do(a) = decide(&gs, &cfg()) else { panic!() };
+        let Decision::Do(a) = decide(&gs, &cfg()) else {
+            panic!()
+        };
         assert_eq!(
             a.command,
             Command::IncreaseAttribute {
@@ -93,10 +105,15 @@ mod tests {
         cfg.play.train_main = 0;
         cfg.play.train_constitution = 100;
         cfg.play.train_luck = 0;
-        let Decision::Do(a) = decide(&state(), &cfg) else { panic!() };
+        let Decision::Do(a) = decide(&state(), &cfg) else {
+            panic!()
+        };
         assert!(matches!(
             a.command,
-            Command::IncreaseAttribute { attribute: AttributeType::Constitution, .. }
+            Command::IncreaseAttribute {
+                attribute: AttributeType::Constitution,
+                ..
+            }
         ));
     }
 }

@@ -14,13 +14,15 @@ use sf_api::{
 /// Weighted points an item adds over what is worn now.
 fn gain(gs: &GameState, item: &Item, play: &Settings) -> f64 {
     let c = &gs.character;
-    let Some(slot) = item.typ.equipment_slot() else { return 0.0 };
-    if !item.can_be_equipped_by(c.class)
-        || (item.typ.is_shield() && !c.class.can_wear_shield())
-    {
+    let Some(slot) = item.typ.equipment_slot() else {
+        return 0.0;
+    };
+    if !item.can_be_equipped_by(c.class) || (item.typ.is_shield() && !c.class.can_wear_shield()) {
         return 0.0;
     }
-    let old = c.equipment.0[slot].as_ref().map_or(0.0, |i| items::score(i, c.class, play));
+    let old = c.equipment.0[slot]
+        .as_ref()
+        .map_or(0.0, |i| items::score(i, c.class, play));
     items::score(item, c.class, play) - old
 }
 
@@ -42,9 +44,7 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
         .shops
         .values()
         .flat_map(|s| s.iter())
-        .filter(|(_, i)| {
-            i.mushroom_price == 0 && i.price > 0 && u64::from(i.price) <= budget
-        })
+        .filter(|(_, i)| i.mushroom_price == 0 && i.price > 0 && u64::from(i.price) <= budget)
         .filter_map(|(pos, i)| {
             let value = match &i.typ {
                 ItemType::Potion(p) if items::should_drink(c, p, &cfg.play, now) => {
@@ -73,7 +73,10 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{is_allowed, tests::{cfg, state}};
+    use super::super::{
+        is_allowed,
+        tests::{cfg, state},
+    };
     use super::*;
 
     #[test]
@@ -81,7 +84,9 @@ mod tests {
         let mut gs = state();
         let now = Local::now();
         // At 25 silver per point only the cheap dexterity potion is worth it.
-        let Decision::Do(a) = decide(&gs, &cfg(), now) else { panic!() };
+        let Decision::Do(a) = decide(&gs, &cfg(), now) else {
+            panic!()
+        };
         assert!(a.text.contains("Dexterity"), "{}", a.text);
         gs.character.silver = 17;
         assert!(matches!(decide(&gs, &cfg(), now), Decision::Nothing(_)));
@@ -90,7 +95,9 @@ mod tests {
         for n in gs.character.attribute_times_bought.values_mut() {
             *n = 60;
         }
-        let Decision::Do(a) = decide(&gs, &cfg(), now) else { panic!() };
+        let Decision::Do(a) = decide(&gs, &cfg(), now) else {
+            panic!()
+        };
         assert!(matches!(a.command, Command::BuyShop { .. }));
         assert!(is_allowed(&a.command, &cfg()));
         for shop in gs.shops.values_mut() {

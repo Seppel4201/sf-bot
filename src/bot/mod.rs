@@ -66,7 +66,10 @@ pub enum Decision {
 }
 
 pub fn act(text: impl Into<String>, command: Command) -> Decision {
-    Decision::Do(Action { text: text.into(), command })
+    Decision::Do(Action {
+        text: text.into(),
+        command,
+    })
 }
 pub fn nothing(reason: impl Into<String>) -> Decision {
     Decision::Nothing(reason.into())
@@ -97,9 +100,7 @@ pub fn after_timer(t: DateTime<Local>) -> DateTime<Local> {
 pub fn blocks_fights(gs: &GameState) -> bool {
     matches!(
         gs.tavern.current_action,
-        CurrentAction::Quest { .. }
-            | CurrentAction::CityGuard { .. }
-            | CurrentAction::Unknown(_)
+        CurrentAction::Quest { .. } | CurrentAction::CityGuard { .. } | CurrentAction::Unknown(_)
     )
 }
 
@@ -173,7 +174,10 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::CheckArena
         | C::ViewScrapbook
         | C::ViewPlayer { .. }
-        | C::StartQuest { overwrite_inv: false, .. }
+        | C::StartQuest {
+            overwrite_inv: false,
+            ..
+        }
         | C::StartWork { .. }
         | C::FinishWork
         | C::IncreaseAttribute { .. }
@@ -192,9 +196,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::ExpeditionPickReward { .. } => true,
         C::FinishQuest { skip } => matches!(skip, None | Some(TimeSkip::Glass)),
         C::ExpeditionSkipWait { typ } => *typ == TimeSkip::Glass,
-        C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => {
-            !use_mushroom
-        }
+        C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
         C::SpinWheelOfFortune { payment } => *payment == FortunePayment::FreeTurn,
         C::BuyMount { mount } => {
@@ -231,13 +233,16 @@ pub mod tests {
     }
     /// No night break, so tests work at any hour.
     pub fn cfg() -> Config {
-        Config { sleep_from_hour: 0, sleep_to_hour: 0, ..Config::default() }
+        Config {
+            sleep_from_hour: 0,
+            sleep_to_hour: 0,
+            ..Config::default()
+        }
     }
 
     #[test]
     fn first_action_on_the_saved_state_is_the_mount() {
-        let (module, d) =
-            next_action(&state(), &cfg(), &Memory::default(), Local::now());
+        let (module, d) = next_action(&state(), &cfg(), &Memory::default(), Local::now());
         assert_eq!(module, Some(Module::Mount));
         let Decision::Do(a) = d else { panic!("{d:?}") };
         assert_eq!(a.command, Command::BuyMount { mount: Mount::Cow });
@@ -247,9 +252,7 @@ pub mod tests {
     fn every_planned_action_is_allowed() {
         let (gs, cfg) = (state(), cfg());
         for m in Module::ALL {
-            if let Decision::Do(a) =
-                decide(m, &gs, &cfg, &Memory::default(), Local::now())
-            {
+            if let Decision::Do(a) = decide(m, &gs, &cfg, &Memory::default(), Local::now()) {
                 assert!(is_allowed(&a.command, &cfg), "{a:?}");
             }
         }
@@ -285,7 +288,12 @@ pub mod tests {
         ] {
             assert!(!is_allowed(&cmd, &cfg), "{cmd:?}");
         }
-        assert!(is_allowed(&Command::BuyMount { mount: Mount::Horse }, &cfg));
+        assert!(is_allowed(
+            &Command::BuyMount {
+                mount: Mount::Horse
+            },
+            &cfg
+        ));
     }
 
     #[test]

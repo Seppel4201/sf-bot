@@ -37,12 +37,17 @@ fn id(host: &str, name: &str) -> String {
 fn config_for(cfg: &Config, account: &str, host: &str, gs: &GameState) -> Result<Config> {
     let c = &gs.character;
     let play = Store::new(".").ensure(&id(host, &c.name), account, c.class)?;
-    Ok(Config { play, ..cfg.clone() })
+    Ok(Config {
+        play,
+        ..cfg.clone()
+    })
 }
 
 /// `copy FROM TO...`: gives TO the settings of FROM. No login needed.
 fn copy(cfg: &Config, args: &[String]) -> Result<()> {
-    let [from, to @ ..] = args else { bail!("usage: copy FROM TO [TO...]") };
+    let [from, to @ ..] = args else {
+        bail!("usage: copy FROM TO [TO...]")
+    };
     if to.is_empty() {
         bail!("usage: copy FROM TO [TO...]");
     }
@@ -78,7 +83,10 @@ fn check_known(ids: &[String]) -> Result<()> {
     let known: Vec<String> = gui::known().into_iter().map(|k| k.id).collect();
     for id in ids {
         if !known.contains(id) {
-            bail!("{id} is unknown. Known: {}. `explore` finds new ones", known.join(", "));
+            bail!(
+                "{id} is unknown. Known: {}. `explore` finds new ones",
+                known.join(", ")
+            );
         }
     }
     Ok(())
@@ -138,7 +146,11 @@ fn headline(host: &str, gs: &GameState) -> String {
     let c = &gs.character;
     format!(
         "{} @ {host} | class {:?} | level {} | silver {} | mushrooms {} | main {:?}",
-        c.name, c.class, c.level, c.silver, c.mushrooms,
+        c.name,
+        c.class,
+        c.level,
+        c.silver,
+        c.mushrooms,
         profiles::profile(c.class).main
     )
 }
@@ -177,7 +189,14 @@ async fn plan(cfg: &Config) -> Result<()> {
         let (first, _) = bot::next_action(gs, cfg, &mem, now);
         println!("  first in line: {first:?}");
         for (name, there) in bot::stubs::locked_features(gs) {
-            println!("  {name}: {}", if there { "there, not built yet" } else { "locked" });
+            println!(
+                "  {name}: {}",
+                if there {
+                    "there, not built yet"
+                } else {
+                    "locked"
+                }
+            );
         }
         save_state(&host, gs)?;
     }
@@ -230,9 +249,7 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
         }
     };
     if let Some(want) = &character {
-        sessions.retain(|s| {
-            id(&host(s), s.username()).to_lowercase() == want.to_lowercase()
-        });
+        sessions.retain(|s| id(&host(s), s.username()).to_lowercase() == want.to_lowercase());
         if sessions.is_empty() {
             bot::runner::log(&format!("STOPPED: {want} is not on the account {account}"));
             bail!("{want} is not on the account {account}");
@@ -241,7 +258,9 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
     if sessions.len() > 1 {
         bail!("more than one character, choose one with --character");
     }
-    let Some(s) = sessions.first_mut() else { return Ok(()) };
+    let Some(s) = sessions.first_mut() else {
+        return Ok(());
+    };
     let host = host(s);
     let line = match update(s).await {
         Ok(gs) => headline(&host, gs),
@@ -260,6 +279,10 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
         r = bot::runner::run(s, cfg, limits) => r,
         _ = tokio::signal::ctrl_c() => {
             bot::runner::log("Stopped with Ctrl-C");
+            Ok(())
+        }
+        () = gui::stop_requested() => {
+            bot::runner::log("Stopped from the GUI");
             Ok(())
         }
     };
@@ -291,12 +314,16 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
 #[tokio::main]
 async fn main() -> Result<()> {
     env_logger::init();
-    let cfg = Config::load()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let cfg = Config::load()?;
     match args.first().map(String::as_str) {
         Some("explore") | None => explore(&cfg).await,
         Some("plan") => plan(&cfg).await,
         Some("dungeon") => dungeon(&cfg).await,
+        Some("password") => match &args[1..] {
+            [account] => creds::store(account),
+            _ => bail!("usage: password ACCOUNT"),
+        },
         Some("copy") => copy(&cfg, &args[1..]),
         Some("preset") => preset(&cfg, &args[1..]),
         Some("gui") => gui::serve().await,
@@ -304,7 +331,9 @@ async fn main() -> Result<()> {
             let (limits, character) = parse_run(&args[1..])?;
             run(&cfg, limits, character).await
         }
-        Some(other) => bail!("unknown command {other}. Available: \
-             explore, plan, dungeon, run, copy, preset, gui"),
+        Some(other) => bail!(
+            "unknown command {other}. Available: \
+             explore, plan, dungeon, run, copy, preset, password, gui"
+        ),
     }
 }

@@ -45,10 +45,16 @@ pub struct Ctx {
 }
 
 fn send(cmd: Command, reason: impl Into<String>) -> Plan {
-    Plan { next: Move::Send(cmd), reason: reason.into() }
+    Plan {
+        next: Move::Send(cmd),
+        reason: reason.into(),
+    }
 }
 fn stop(reason: impl Into<String>) -> Plan {
-    Plan { next: Move::Stop, reason: reason.into() }
+    Plan {
+        next: Move::Stop,
+        reason: reason.into(),
+    }
 }
 
 fn hp_share(d: &LegendaryDungeon) -> f64 {
@@ -59,10 +65,16 @@ fn hp_share(d: &LegendaryDungeon) -> f64 {
 }
 
 fn has_blessing(d: &LegendaryDungeon, typ: DungeonEffectType) -> bool {
-    d.blessings.iter().flatten().any(|b| b.typ == typ && b.remaining_uses > 0)
+    d.blessings
+        .iter()
+        .flatten()
+        .any(|b| b.typ == typ && b.remaining_uses > 0)
 }
 fn has_curse(d: &LegendaryDungeon, typ: DungeonEffectType) -> bool {
-    d.curses.iter().flatten().any(|c| c.typ == typ && c.remaining_uses > 0)
+    d.curses
+        .iter()
+        .flatten()
+        .any(|c| c.typ == typ && c.remaining_uses > 0)
 }
 
 pub fn plan(status: &LegendaryDungeonStatus<'_>, ctx: &Ctx) -> Plan {
@@ -79,7 +91,10 @@ pub fn plan(status: &LegendaryDungeonStatus<'_>, ctx: &Ctx) -> Plan {
             Command::LegendaryDungeonEnter { theme: *theme },
             "Event is open and no run is active",
         ),
-        S::Healing { current_health_percent, .. } => {
+        S::Healing {
+            current_health_percent,
+            ..
+        } => {
             if *current_health_percent >= 100 {
                 // Another bot (Dejwwik/SFgame_bot) continues like this. Not
                 // tested by us.
@@ -100,9 +115,12 @@ pub fn plan(status: &LegendaryDungeonStatus<'_>, ctx: &Ctx) -> Plan {
         S::TakeItem { items, .. } => plan_item(items, ctx),
         S::PickGem { available_gems, .. } => plan_gem(available_gems),
         S::DoorSelect { dungeon, doors } => plan_door(dungeon, doors),
-        S::Room { dungeon, status, encounter, typ } => {
-            plan_room(dungeon, *status, *encounter, *typ, ctx)
-        }
+        S::Room {
+            dungeon,
+            status,
+            encounter,
+            typ,
+        } => plan_room(dungeon, *status, *encounter, *typ, ctx),
     }
 }
 
@@ -259,11 +277,13 @@ fn plan_door(d: &LegendaryDungeon, doors: &[Door; 2]) -> Plan {
         [l, r] => usize::from(r > l),
     };
     send(
-        Command::LegendaryDungeonPickDoor { pos, typ: doors[pos].typ },
+        Command::LegendaryDungeonPickDoor {
+            pos,
+            typ: doors[pos].typ,
+        },
         format!(
             "Left {:?} trap {:?} score {:?}, right {:?} trap {:?} score {:?}",
-            doors[0].typ, doors[0].trap, scores[0],
-            doors[1].typ, doors[1].trap, scores[1],
+            doors[0].typ, doors[0].trap, scores[0], doors[1].typ, doors[1].trap, scores[1],
         ),
     )
 }
@@ -283,10 +303,7 @@ fn plan_room(
         );
     }
     match status {
-        RoomStatus::Finished => send(
-            Command::LegendaryDungeonForcedContinue,
-            "Room is done",
-        ),
+        RoomStatus::Finished => send(Command::LegendaryDungeonForcedContinue, "Room is done"),
         RoomStatus::Interacted => match encounter {
             RoomEncounter::Monster(_) => send(
                 Command::LegendaryDungeonMonsterCollectKey,
@@ -297,35 +314,31 @@ fn plan_room(
                 "Already used this room",
             ),
         },
-        RoomStatus::Special => {
-            stop(format!("Unhandled special stage in {typ:?} ({encounter:?})"))
-        }
+        RoomStatus::Special => stop(format!(
+            "Unhandled special stage in {typ:?} ({encounter:?})"
+        )),
         RoomStatus::Entered => plan_entered(d, encounter, typ, ctx),
     }
 }
 
-fn plan_entered(
-    d: &LegendaryDungeon,
-    encounter: RoomEncounter,
-    typ: RoomType,
-    ctx: &Ctx,
-) -> Plan {
+fn plan_entered(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType, ctx: &Ctx) -> Plan {
     use RoomType::*;
     let hp = hp_share(d);
     let interact = |why: &str| send(Command::LegendaryDungeonRoomInteract, why);
     let leave = |why: &str| send(Command::LegendaryDungeonRoomLeave, why);
 
     match typ {
-        Generic | Encounter | BossRoom | FinalBossRoom | MonsterCat1
-        | MonsterCat2 => plan_encounter(d, encounter, typ),
+        Generic | Encounter | BossRoom | FinalBossRoom | MonsterCat1 | MonsterCat2 => {
+            plan_encounter(d, encounter, typ)
+        }
         Empty => send(Command::LegendaryDungeonForcedContinue, "Empty room"),
 
         FountainOfLife => interact("Free healing"),
         DungeonNarrator => interact("Tea heals and gives a blessing"),
         PileOfRocks | PileOfWood => interact("Must be cleared, gives resources"),
         HoleInTheFloor | TheFloorIsLava => interact("No other way through"),
-        Sewers | LockerRoom | UnlockedSarcophagus | SoulBath
-        | ArcaneSplintersCave | AuctionHouse | Armory => interact("Free loot"),
+        Sewers | LockerRoom | UnlockedSarcophagus | SoulBath | ArcaneSplintersCave
+        | AuctionHouse | Armory => interact("Free loot"),
 
         WishingWell if ctx.silver >= MIN_SILVER_FOR_WELL => {
             interact("Item or blessing for a little gold")
@@ -336,20 +349,15 @@ fn plan_entered(
 
         KeyMasterShop => plan_shop(d),
 
-        PigRoom | FlyingTube | RockPaperScissors | UndeadFiend | Valaraukar
-        | WheelOfFortune | SpiderWeb | BetaRoom | KeyToFailureShop
-        | RainbowRoom => leave("Risky room"),
+        PigRoom | FlyingTube | RockPaperScissors | UndeadFiend | Valaraukar | WheelOfFortune
+        | SpiderWeb | BetaRoom | KeyToFailureShop | RainbowRoom => leave("Risky room"),
 
         // FloodedRoom is handled in plan_room before we get here.
         FloodedRoom | RoomType::Unknown => stop("Unknown room type"),
     }
 }
 
-fn plan_encounter(
-    d: &LegendaryDungeon,
-    encounter: RoomEncounter,
-    typ: RoomType,
-) -> Plan {
+fn plan_encounter(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType) -> Plan {
     use RoomEncounter::*;
     let hp = hp_share(d);
     let boss = matches!(typ, RoomType::BossRoom | RoomType::FinalBossRoom);
@@ -374,8 +382,8 @@ fn plan_encounter(
                 )
             }
         }
-        BronzeChest | SilverChest | EpicChest | Crate1 | Crate2 | Crate3
-        | WarriorSkeleton | Barrel | PrizeChest | SatedChest => send(
+        BronzeChest | SilverChest | EpicChest | Crate1 | Crate2 | Crate3 | WarriorSkeleton
+        | Barrel | PrizeChest | SatedChest => send(
             Command::LegendaryDungeonEncounterInteract,
             format!("{encounter:?} is loot"),
         ),
@@ -413,7 +421,10 @@ fn plan_shop(d: &LegendaryDungeon) -> Plan {
         .max_by_key(|o| score(o));
     match best {
         Some(o) => send(
-            Command::LegendaryDungeonBuyBlessing { effect: o.typ, keys: o.keys },
+            Command::LegendaryDungeonBuyBlessing {
+                effect: o.typ,
+                keys: o.keys,
+            },
             format!("{:?} for {} of {} keys", o.typ, o.keys, d.keys),
         ),
         None => send(
@@ -429,7 +440,13 @@ mod tests {
     use LegendaryDungeonStatus as S;
 
     fn ctx() -> Ctx {
-        Ctx { class: Class::PlagueDoctor, level: 50, theme: Some(LegendaryDungeonEventTheme::LordOfTheThings), silver: 100, free_slot: None }
+        Ctx {
+            class: Class::PlagueDoctor,
+            level: 50,
+            theme: Some(LegendaryDungeonEventTheme::LordOfTheThings),
+            silver: 100,
+            free_slot: None,
+        }
     }
     fn dungeon(hp: i64, keys: u32) -> LegendaryDungeon {
         let mut d = LegendaryDungeon::default();
@@ -439,13 +456,25 @@ mod tests {
         d
     }
     fn blessing(typ: DungeonEffectType) -> Option<DungeonEffect> {
-        Some(DungeonEffect { typ, remaining_uses: 1, max_uses: 1, strength: 1 })
+        Some(DungeonEffect {
+            typ,
+            remaining_uses: 1,
+            max_uses: 1,
+            strength: 1,
+        })
     }
     fn door(typ: DoorType) -> Door {
         Door { typ, trap: None }
     }
     fn pick(d: &LegendaryDungeon, doors: [Door; 2]) -> Move {
-        plan(&S::DoorSelect { dungeon: d, doors: &doors }, &ctx()).next
+        plan(
+            &S::DoorSelect {
+                dungeon: d,
+                doors: &doors,
+            },
+            &ctx(),
+        )
+        .next
     }
     fn door_move(pos: usize, typ: DoorType) -> Move {
         Move::Send(Command::LegendaryDungeonPickDoor { pos, typ })
@@ -456,7 +485,16 @@ mod tests {
         encounter: RoomEncounter,
         status: RoomStatus,
     ) -> Move {
-        plan(&S::Room { dungeon: d, status, encounter, typ }, &ctx()).next
+        plan(
+            &S::Room {
+                dungeon: d,
+                status,
+                encounter,
+                typ,
+            },
+            &ctx(),
+        )
+        .next
     }
 
     #[test]
@@ -496,7 +534,10 @@ mod tests {
         use DoorType::*;
         let doors = || {
             [
-                Door { typ: OpenDoor, trap: Some(DoorTrap::Guillotine) },
+                Door {
+                    typ: OpenDoor,
+                    trap: Some(DoorTrap::Guillotine),
+                },
                 door(Monster1),
             ]
         };
@@ -581,14 +622,24 @@ mod tests {
 
     #[test]
     fn shop_buys_only_what_it_can_afford() {
-        let offer = |typ, keys| MerchantOffer { typ, max_uses: 1, strength: 1, keys };
+        let offer = |typ, keys| MerchantOffer {
+            typ,
+            max_uses: 1,
+            strength: 1,
+            keys,
+        };
         let mut d = dungeon(100, 2);
         d.merchant_offers = vec![
             offer(DungeonEffectType::RoadToRecovery, 3),
             offer(DungeonEffectType::DisarmTraps, 2),
         ];
         let shop = |d: &LegendaryDungeon| {
-            room(d, RoomType::KeyMasterShop, RoomEncounter::Unknown, RoomStatus::Entered)
+            room(
+                d,
+                RoomType::KeyMasterShop,
+                RoomEncounter::Unknown,
+                RoomStatus::Entered,
+            )
         };
         assert_eq!(
             shop(&d),
@@ -623,14 +674,28 @@ mod tests {
             ),
         ];
         assert_eq!(
-            plan(&S::PickGem { dungeon: &d, available_gems: &gems }, &ctx()).next,
+            plan(
+                &S::PickGem {
+                    dungeon: &d,
+                    available_gems: &gems
+                },
+                &ctx()
+            )
+            .next,
             Move::Send(Command::LegendaryDungeonPickGem {
                 gem_type: GemOfFateType::SpyingGem
             })
         );
         // Full backpack: never guess, stop.
         assert_eq!(
-            plan(&S::TakeItem { dungeon: &d, items: &[] }, &ctx()).next,
+            plan(
+                &S::TakeItem {
+                    dungeon: &d,
+                    items: &[]
+                },
+                &ctx()
+            )
+            .next,
             Move::Stop
         );
         let healing = |p| S::Healing {

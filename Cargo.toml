@@ -19,5 +19,14 @@ fastrand = "2"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 toml_edit = "0.22"
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+rpassword = "7"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

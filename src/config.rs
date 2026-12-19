@@ -1,6 +1,6 @@
 //! Global settings from config.toml. Every default is the safe choice.
-use anyhow::{Context, Result};
 use crate::settings::Settings;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 

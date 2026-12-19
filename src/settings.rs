@@ -7,7 +7,10 @@ use crate::profiles::profile;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sf_api::{command::AttributeType, gamestate::character::Class};
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -88,7 +91,12 @@ impl Settings {
     /// The preset that ships with the bot.
     pub fn builtin(class: Class) -> Self {
         let (train_main, train_constitution, train_luck) = profile(class).ratio;
-        Self { train_main, train_constitution, train_luck, ..Self::default() }
+        Self {
+            train_main,
+            train_constitution,
+            train_luck,
+            ..Self::default()
+        }
     }
 
     pub fn check(&self) -> Result<()> {
@@ -97,9 +105,13 @@ impl Settings {
             + u32::from(self.train_luck);
         ensure!(sum == 100, "training shares must add up to 100, not {sum}");
         ensure!(
-            [self.arena_min_chance, self.dungeon_min_chance, self.scrapbook_min_chance]
-                .iter()
-                .all(|c| *c <= 100),
+            [
+                self.arena_min_chance,
+                self.dungeon_min_chance,
+                self.scrapbook_min_chance
+            ]
+            .iter()
+            .all(|c| *c <= 100),
             "chances must be 0-100"
         );
         ensure!(
@@ -154,7 +166,9 @@ impl Store {
         Ok(s)
     }
     pub fn preset(&self, class: Class) -> Result<Settings> {
-        Ok(self.own_preset(class)?.unwrap_or_else(|| Settings::builtin(class)))
+        Ok(self
+            .own_preset(class)?
+            .unwrap_or_else(|| Settings::builtin(class)))
     }
     pub fn save_preset(&self, class: Class, s: &Settings) -> Result<()> {
         s.check()?;
@@ -189,7 +203,13 @@ impl Store {
                 Some(f) => f.account,
                 None => account.to_string(),
             };
-            self.save_character(id, &CharacterFile { account, settings: s.clone() })?;
+            self.save_character(
+                id,
+                &CharacterFile {
+                    account,
+                    settings: s.clone(),
+                },
+            )?;
         }
         Ok(())
     }
@@ -199,7 +219,10 @@ impl Store {
             return Ok(f.settings);
         }
         let settings = self.preset(class)?;
-        let file = CharacterFile { account: account.into(), settings };
+        let file = CharacterFile {
+            account: account.into(),
+            settings,
+        };
         self.save_character(id, &file)?;
         Ok(file.settings)
     }
@@ -210,7 +233,9 @@ fn read<T: for<'a> Deserialize<'a>>(path: &Path) -> Result<Option<T>> {
         return Ok(None);
     }
     let raw = fs::read_to_string(path)?;
-    toml::from_str(&raw).map(Some).with_context(|| format!("{} is broken", path.display()))
+    toml::from_str(&raw)
+        .map(Some)
+        .with_context(|| format!("{} is broken", path.display()))
 }
 
 fn write<T: Serialize>(path: &Path, value: &T) -> Result<()> {
@@ -248,12 +273,21 @@ pub mod tests {
     fn new_characters_get_the_preset_and_keep_their_own_changes() {
         let store = temp_store("ensure");
         let mage = Class::Mage;
-        assert_eq!(store.ensure("a", "acc", mage).unwrap(), Settings::builtin(mage));
+        assert_eq!(
+            store.ensure("a", "acc", mage).unwrap(),
+            Settings::builtin(mage)
+        );
 
         // A new own preset changes only characters that come later.
-        let own = Settings { silver_reserve: 500, ..Settings::builtin(mage) };
+        let own = Settings {
+            silver_reserve: 500,
+            ..Settings::builtin(mage)
+        };
         store.save_preset(mage, &own).unwrap();
-        assert_eq!(store.ensure("a", "acc", mage).unwrap(), Settings::builtin(mage));
+        assert_eq!(
+            store.ensure("a", "acc", mage).unwrap(),
+            Settings::builtin(mage)
+        );
         assert_eq!(store.ensure("b", "acc", mage).unwrap(), own);
         assert_eq!(store.character("b").unwrap().unwrap().account, "acc");
         assert_eq!(
@@ -270,7 +304,10 @@ pub mod tests {
         let store = temp_store("copy");
         store.ensure("a", "one", Class::Warrior).unwrap();
         store.ensure("b", "two", Class::Mage).unwrap();
-        let s = Settings { silver_reserve: 7, ..Settings::builtin(Class::Warrior) };
+        let s = Settings {
+            silver_reserve: 7,
+            ..Settings::builtin(Class::Warrior)
+        };
         store.apply(&["b".into(), "new".into()], "one", &s).unwrap();
         let b = store.character("b").unwrap().unwrap();
         assert_eq!((b.account.as_str(), &b.settings), ("two", &s));
@@ -281,7 +318,10 @@ pub mod tests {
 
     #[test]
     fn copied_settings_adapt_to_the_class() {
-        let s = Settings { potion_luck: false, ..Settings::builtin(Class::Warrior) };
+        let s = Settings {
+            potion_luck: false,
+            ..Settings::builtin(Class::Warrior)
+        };
         use AttributeType::*;
         assert_eq!(s.potions(Class::Warrior), [Strength, Constitution]);
         assert_eq!(s.potions(Class::Mage), [Intelligence, Constitution]);
@@ -290,7 +330,10 @@ pub mod tests {
     #[test]
     fn nonsense_is_refused() {
         let store = temp_store("bad");
-        let bad = Settings { train_main: 90, ..Settings::default() };
+        let bad = Settings {
+            train_main: 90,
+            ..Settings::default()
+        };
         assert!(store.save_preset(Class::Mage, &bad).is_err());
         assert!(!store.root.exists());
     }

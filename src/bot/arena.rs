@@ -31,10 +31,16 @@ fn missing_items(book: &ScrapBook, worn: &Equipment) -> usize {
 fn choose(list: &[(f64, usize)], play: &Settings) -> Option<usize> {
     let limit = f64::from(play.scrapbook_min_chance) / 100.0;
     let missing = |i: usize| {
-        if play.scrapbook && list[i].0 >= limit { list[i].1 } else { 0 }
+        if play.scrapbook && list[i].0 >= limit {
+            list[i].1
+        } else {
+            0
+        }
     };
     (0..list.len()).max_by(|a, b| {
-        missing(*a).cmp(&missing(*b)).then(list[*a].0.total_cmp(&list[*b].0))
+        missing(*a)
+            .cmp(&missing(*b))
+            .then(list[*a].0.total_cmp(&list[*b].0))
     })
 }
 
@@ -66,7 +72,9 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         if gs.lookup.lookup_pid(*id).is_none() && !mem.viewed.contains(id) {
             return act(
                 format!("Look at arena enemy {id}"),
-                Command::ViewPlayer { ident: id.to_string() },
+                Command::ViewPlayer {
+                    ident: id.to_string(),
+                },
             );
         }
     }
@@ -98,13 +106,16 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         Some((chance, new, p)) if chance * 100.0 >= f64::from(cfg.play.arena_min_chance) => act(
             format!(
                 "Fight {} (level {}), {:.0}% chance, {new} new scrapbook items",
-                p.name, p.level, chance * 100.0
+                p.name,
+                p.level,
+                chance * 100.0
             ),
-            Command::Fight { name: p.name.clone(), use_mushroom: false },
+            Command::Fight {
+                name: p.name.clone(),
+                use_mushroom: false,
+            },
         ),
-        Some((chance, ..)) => {
-            nothing(format!("best arena chance is only {:.0}%", chance * 100.0))
-        }
+        Some((chance, ..)) => nothing(format!("best arena chance is only {:.0}%", chance * 100.0)),
         None => nothing("no arena enemy could be looked up"),
     }
 }
@@ -112,8 +123,8 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
 #[cfg(test)]
 mod tests {
     use super::super::tests::{cfg, state};
-    use sf_api::gamestate::tavern::CurrentAction;
     use super::*;
+    use sf_api::gamestate::tavern::CurrentAction;
 
     #[test]
     fn the_scrapbook_decides_only_between_good_chances() {
@@ -127,10 +138,14 @@ mod tests {
         assert_eq!(choose(&[], &play), None);
 
         let worn = &state().character.equipment;
-        let mut book = ScrapBook { items: Default::default(), monster: Default::default() };
+        let mut book = ScrapBook {
+            items: Default::default(),
+            monster: Default::default(),
+        };
         let all = missing_items(&book, worn);
         assert!(all > 0);
-        book.items.extend(worn.0.values().flatten().filter_map(Item::equipment_ident));
+        book.items
+            .extend(worn.0.values().flatten().filter_map(Item::equipment_ident));
         assert_eq!(missing_items(&book, worn), 0);
     }
 
@@ -144,21 +159,38 @@ mod tests {
             act("Look at the arena", Command::CheckArena)
         );
         mem.arena_checked = Some(now);
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::Nothing(_)
+        ));
         gs.arena.enemy_ids = [7, 8, 9];
         assert_eq!(
             decide(&gs, &cfg(), &mem, now),
-            act("Look at arena enemy 7", Command::ViewPlayer { ident: "7".into() })
+            act(
+                "Look at arena enemy 7",
+                Command::ViewPlayer { ident: "7".into() }
+            )
         );
-        gs.tavern.current_action =
-            CurrentAction::Quest { quest_idx: 0, busy_until: now };
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        gs.tavern.current_action = CurrentAction::Quest {
+            quest_idx: 0,
+            busy_until: now,
+        };
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::Nothing(_)
+        ));
         gs.tavern.current_action = CurrentAction::Expedition;
         assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Do(_)));
         // Never fight before the timer, that would cost a mushroom.
         gs.arena.next_free_fight = Some(now + Duration::seconds(5));
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::WaitUntil(..)));
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::WaitUntil(..)
+        ));
         gs.arena.fights_for_xp = 10;
-        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &cfg(), &mem, now),
+            Decision::Nothing(_)
+        ));
     }
 }

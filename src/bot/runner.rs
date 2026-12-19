@@ -13,12 +13,7 @@ use sf_api::{
     },
     session::SimpleSession,
 };
-use std::{
-    collections::HashMap,
-    fs,
-    io::Write,
-    time::Duration,
-};
+use std::{collections::HashMap, fs, io::Write, time::Duration};
 use tokio::time::{sleep, Instant};
 
 const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
@@ -35,7 +30,10 @@ impl Game for SimpleSession {
         self.game_state()
     }
     async fn send(&mut self, cmd: &Command) -> Result<(), String> {
-        self.send_command(cmd).await.map(|_| ()).map_err(|e| e.to_string())
+        self.send_command(cmd)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
     fn save(&self) {
         let host = self.server_url().host_str().unwrap_or("server").to_string();
@@ -134,15 +132,16 @@ impl Snapshot {
 }
 
 fn type_and_model(ident: &ItemCommandIdent) -> String {
-    ident.to_string().split('/').take(2).collect::<Vec<_>>().join("/")
+    ident
+        .to_string()
+        .split('/')
+        .take(2)
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// `Err` means the command did not do what it should have done.
-fn check_effect(
-    cmd: &Command,
-    old: &Snapshot,
-    new: &Snapshot,
-) -> Result<(), String> {
+fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), String> {
     use Command as C;
     // Buying things with mushrooms is refused unless the config allows it, so
     // any other drop is an alarm.
@@ -152,13 +151,20 @@ fn check_effect(
         _ => false,
     };
     if new.mushrooms < old.mushrooms && !may_cost {
-        return Err(format!("mushrooms fell from {} to {}", old.mushrooms, new.mushrooms));
+        return Err(format!(
+            "mushrooms fell from {} to {}",
+            old.mushrooms, new.mushrooms
+        ));
     }
     let ok = match cmd {
         C::IncreaseAttribute { .. } => {
             new.basis.iter().sum::<u32>() == old.basis.iter().sum::<u32>() + 1
         }
-        C::Equip { to_slot, item_ident, .. } => {
+        C::Equip {
+            to_slot,
+            item_ident,
+            ..
+        } => {
             let slot = *to_slot as usize - 1;
             // A gem changes the socket of the worn item, not the item.
             new.worn[slot] == Some(type_and_model(item_ident))
@@ -183,8 +189,12 @@ fn check_effect(
 }
 
 fn compare_training_cost(cmd: &Command, old: &Snapshot, new: &Snapshot) {
-    let Command::IncreaseAttribute { attribute, .. } = cmd else { return };
-    let Some(pos) = ATTRIBUTES.iter().position(|a| a == attribute) else { return };
+    let Command::IncreaseAttribute { attribute, .. } = cmd else {
+        return;
+    };
+    let Some(pos) = ATTRIBUTES.iter().position(|a| a == attribute) else {
+        return;
+    };
     let guess = training::cost(old.bought[pos]);
     let real = old.silver.saturating_sub(new.silver);
     if guess == real {
@@ -217,11 +227,7 @@ pub async fn pause(cfg: &Config) {
     sleep(Duration::from_millis(ms)).await;
 }
 
-pub async fn run<G: Game>(
-    s: &mut G,
-    cfg: &Config,
-    limits: Limits,
-) -> anyhow::Result<()> {
+pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Result<()> {
     if cfg.dry_run {
         bail!("`run` plays for real. Set dry_run = false in config.toml first");
     }
@@ -269,8 +275,13 @@ pub async fn run<G: Game>(
                 if !is_allowed(&command, cfg) {
                     bail!("refused a command that is not on the allow list: {command:?}");
                 }
-                if last.as_ref().is_some_and(|(c, o)| *c == command && *o == old) {
-                    log(&format!("{module:?} repeats itself without effect, off: {text}"));
+                if last
+                    .as_ref()
+                    .is_some_and(|(c, o)| *c == command && *o == old)
+                {
+                    log(&format!(
+                        "{module:?} repeats itself without effect, off: {text}"
+                    ));
                     mem.disabled.insert(module);
                     continue;
                 }
@@ -398,14 +409,18 @@ mod tests {
                     gs.character.silver -= mount.cost().silver;
                     gs.character.mount = Some(*mount);
                 }
-                Command::BuyShop { shop_pos, new_pos, .. } => {
+                Command::BuyShop {
+                    shop_pos, new_pos, ..
+                } => {
                     let offer = &mut gs.shops[shop_pos.typ].items[shop_pos.pos];
                     let item = offer.clone();
                     offer.mushroom_price = 1;
                     gs.character.silver -= u64::from(item.price);
                     gs.character.inventory.backpack[new_pos.position] = Some(item);
                 }
-                Command::Equip { from_pos, to_slot, .. } if !self.broken_equip => {
+                Command::Equip {
+                    from_pos, to_slot, ..
+                } if !self.broken_equip => {
                     let c = &mut gs.character;
                     std::mem::swap(
                         &mut c.inventory.backpack[from_pos.position],
@@ -451,10 +466,16 @@ mod tests {
         }
     }
     fn live() -> Config {
-        Config { dry_run: false, ..cfg() }
+        Config {
+            dry_run: false,
+            ..cfg()
+        }
     }
     fn limits(actions: u32, minutes: u64) -> Limits {
-        Limits { max_actions: Some(actions), max_minutes: Some(minutes) }
+        Limits {
+            max_actions: Some(actions),
+            max_minutes: Some(minutes),
+        }
     }
     fn is_training(c: &Command) -> bool {
         matches!(c, Command::IncreaseAttribute { .. })
@@ -523,7 +544,11 @@ mod tests {
         };
         let mut g = rich();
         run(&mut g, &live(), limits(40, 600)).await.unwrap();
-        assert!(g.count(|c| matches!(c, Command::Equip { .. })) >= 1, "{:?}", g.sent);
+        assert!(
+            g.count(|c| matches!(c, Command::Equip { .. })) >= 1,
+            "{:?}",
+            g.sent
+        );
 
         let mut g = rich();
         g.broken_equip = true;

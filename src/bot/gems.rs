@@ -38,7 +38,10 @@ pub fn score(gem: &Gem, class: Class, play: &Settings) -> f64 {
 pub fn holds_precious_gem(item: &Item) -> bool {
     matches!(
         item.gem_slot,
-        Some(GemSlot::Filled(Gem { typ: GemType::Legendary | GemType::All, .. }))
+        Some(GemSlot::Filled(Gem {
+            typ: GemType::Legendary | GemType::All,
+            ..
+        }))
     )
 }
 
@@ -92,7 +95,9 @@ pub fn decide(gs: &GameState, play: &Settings) -> Decision {
         .iter()
         .filter_map(|(pos, item)| {
             let item = item?;
-            let ItemType::Gem(gem) = item.typ else { return None };
+            let ItemType::Gem(gem) = item.typ else {
+                return None;
+            };
             Some((score(&gem, c.class, play), pos, item, gem))
         })
         .filter(|(value, ..)| *value > 0.0)
@@ -104,7 +109,10 @@ pub fn decide(gs: &GameState, play: &Settings) -> Decision {
         return nothing("no useful gem in the backpack");
     };
     // Otherwise the gem would go into an item that is about to be replaced.
-    if c.inventory.iter().any(|(_, i)| i.is_some_and(|i| items::is_upgrade(c, i, play))) {
+    if c.inventory
+        .iter()
+        .any(|(_, i)| i.is_some_and(|i| items::is_upgrade(c, i, play)))
+    {
         return nothing("better items come first");
     }
     let empty = |slot: EquipmentSlot| {
@@ -116,7 +124,11 @@ pub fn decide(gs: &GameState, play: &Settings) -> Decision {
     let slot = if empty(EquipmentSlot::Weapon) {
         Some(EquipmentSlot::Weapon)
     } else {
-        c.equipment.0.iter().map(|(slot, _)| slot).find(|s| empty(*s))
+        c.equipment
+            .0
+            .iter()
+            .map(|(slot, _)| slot)
+            .find(|s| empty(*s))
     };
     match slot {
         Some(to_slot) => act(
@@ -139,26 +151,41 @@ mod tests {
     #[test]
     fn legendary_gems_are_recognised_socketed_and_never_sold() {
         let mut gs = state();
-        let weapon = gs.character.equipment.0[EquipmentSlot::Weapon].clone().unwrap();
+        let weapon = gs.character.equipment.0[EquipmentSlot::Weapon]
+            .clone()
+            .unwrap();
         let gem = |typ, value| Gem { typ, value };
         let mut item = weapon.clone();
         item.typ = ItemType::Gem(gem(GemType::Legendary, 10));
         gs.character.inventory.backpack[0] = Some(item);
         // No socket yet.
-        assert!(matches!(decide(&gs, &Settings::default()), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &Settings::default()),
+            Decision::Nothing(_)
+        ));
         let worn = |gs: &mut GameState, slot| {
-            gs.character.equipment.0[EquipmentSlot::Weapon].as_mut().unwrap().gem_slot =
-                Some(slot);
+            gs.character.equipment.0[EquipmentSlot::Weapon]
+                .as_mut()
+                .unwrap()
+                .gem_slot = Some(slot);
         };
         worn(&mut gs, GemSlot::Filled(gem(GemType::Luck, 1)));
-        assert!(matches!(decide(&gs, &Settings::default()), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &Settings::default()),
+            Decision::Nothing(_)
+        ));
         worn(&mut gs, GemSlot::Empty);
-        let Decision::Do(a) = decide(&gs, &Settings::default()) else { panic!() };
+        let Decision::Do(a) = decide(&gs, &Settings::default()) else {
+            panic!()
+        };
         assert!(a.text.contains("Legendary"), "{}", a.text);
 
         // A weak item with a legendary gem stays in the backpack.
         let mut weak = weapon;
-        weak.typ = ItemType::Weapon { min_dmg: 0, max_dmg: 1 };
+        weak.typ = ItemType::Weapon {
+            min_dmg: 0,
+            max_dmg: 1,
+        };
         weak.gem_slot = Some(GemSlot::Filled(gem(GemType::Legendary, 1)));
         gs.character.inventory.backpack[0] = Some(weak);
         assert!(matches!(
@@ -173,14 +200,27 @@ mod tests {
         use sf_api::gamestate::unlockables::Blacksmith;
         let mut gs = state();
         let mut play = Settings::default();
-        let legendary = Gem { typ: GemType::Legendary, value: 1 };
-        let mut old = gs.character.equipment.0[EquipmentSlot::Weapon].clone().unwrap();
-        old.typ = ItemType::Weapon { min_dmg: 0, max_dmg: 1 };
+        let legendary = Gem {
+            typ: GemType::Legendary,
+            value: 1,
+        };
+        let mut old = gs.character.equipment.0[EquipmentSlot::Weapon]
+            .clone()
+            .unwrap();
+        old.typ = ItemType::Weapon {
+            min_dmg: 0,
+            max_dmg: 1,
+        };
         old.gem_slot = Some(GemSlot::Filled(legendary));
         gs.character.inventory.backpack[0] = Some(old);
         gs.character.level = 90;
         let stock = |metal, arcane| {
-            Some(Blacksmith { metal, arcane, dismantle_left: 0, last_dismantled: None })
+            Some(Blacksmith {
+                metal,
+                arcane,
+                dismantle_left: 0,
+                last_dismantled: None,
+            })
         };
         let action = |gs: &GameState, play: &Settings| match decide(gs, play) {
             Decision::Do(a) => {
@@ -207,12 +247,18 @@ mod tests {
         // A better item gets worn and keeps its gem.
         let item = gs.character.inventory.backpack[0].as_mut().unwrap();
         item.model_id = 1;
-        item.typ = ItemType::Weapon { min_dmg: 500, max_dmg: 900 };
+        item.typ = ItemType::Weapon {
+            min_dmg: 500,
+            max_dmg: 900,
+        };
         assert_eq!(action(&gs, &play), None);
 
         // A better item without a socket gets one if a gem is waiting.
         play.add_sockets = true;
-        gs.character.inventory.backpack[0].as_mut().unwrap().gem_slot = None;
+        gs.character.inventory.backpack[0]
+            .as_mut()
+            .unwrap()
+            .gem_slot = None;
         assert_eq!(action(&gs, &play), None);
         let mut loose = gs.character.inventory.backpack[0].clone().unwrap();
         loose.typ = ItemType::Gem(legendary);

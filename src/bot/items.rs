@@ -15,8 +15,7 @@ pub fn score(item: &Item, class: Class, play: &Settings) -> f64 {
     let main = profile(class).main;
     let weight = |percent: u8| f64::from(percent) / 100.0;
     let mut s = f64::from(item.attributes[main])
-        + f64::from(item.attributes[AttributeType::Constitution])
-            * weight(play.item_constitution)
+        + f64::from(item.attributes[AttributeType::Constitution]) * weight(play.item_constitution)
         + f64::from(item.attributes[AttributeType::Luck]) * weight(play.item_luck)
         + f64::from(item.armor()) * weight(play.item_armor);
     match item.typ {
@@ -33,12 +32,7 @@ pub fn score(item: &Item, class: Class, play: &Settings) -> f64 {
     s
 }
 
-pub fn should_drink(
-    c: &Character,
-    potion: &Potion,
-    play: &Settings,
-    now: DateTime<Local>,
-) -> bool {
+pub fn should_drink(c: &Character, potion: &Potion, play: &Settings, now: DateTime<Local>) -> bool {
     let wanted = play.potions(c.class);
     if !wanted.iter().any(|a| PotionType::from(*a) == potion.typ) {
         return false;
@@ -58,10 +52,14 @@ pub fn should_drink(
 
 /// Whether a backpack item is better than the worn one.
 pub fn is_upgrade(c: &Character, item: &Item, play: &Settings) -> bool {
-    let Some(slot) = item.typ.equipment_slot() else { return false };
-    let usable = item.can_be_equipped_by(c.class)
-        && (!item.typ.is_shield() || c.class.can_wear_shield());
-    let old = c.equipment.0[slot].as_ref().map(|i| score(i, c.class, play));
+    let Some(slot) = item.typ.equipment_slot() else {
+        return false;
+    };
+    let usable =
+        item.can_be_equipped_by(c.class) && (!item.typ.is_shield() || c.class.can_wear_shield());
+    let old = c.equipment.0[slot]
+        .as_ref()
+        .map(|i| score(i, c.class, play));
     usable && old.is_none_or(|old| score(item, c.class, play) > old)
 }
 
@@ -82,9 +80,13 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
             continue;
         }
         // Keys, glasses, gems, the scrapbook and unknown things stay.
-        let Some(slot) = item.typ.equipment_slot() else { continue };
+        let Some(slot) = item.typ.equipment_slot() else {
+            continue;
+        };
         let new = score(item, c.class, play);
-        let old = c.equipment.0[slot].as_ref().map(|i| score(i, c.class, play));
+        let old = c.equipment.0[slot]
+            .as_ref()
+            .map(|i| score(i, c.class, play));
         if is_upgrade(c, item, play) {
             return act(
                 format!("Equip {slot:?}, score {new:.1} over {old:?}"),
@@ -101,7 +103,10 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
         }
         return act(
             format!("Sell {slot:?}, score {new:.1}"),
-            Command::SellShop { item_pos: pos.into(), item_ident: item.command_ident() },
+            Command::SellShop {
+                item_pos: pos.into(),
+                item_ident: item.command_ident(),
+            },
         );
     }
     nothing("backpack is sorted")
@@ -114,7 +119,9 @@ mod tests {
     use sf_api::gamestate::items::{EquipmentSlot, PotionSize};
 
     fn weapon(gs: &GameState, min_dmg: u32, max_dmg: u32) -> Item {
-        let mut i = gs.character.equipment.0[EquipmentSlot::Weapon].clone().unwrap();
+        let mut i = gs.character.equipment.0[EquipmentSlot::Weapon]
+            .clone()
+            .unwrap();
         i.typ = ItemType::Weapon { min_dmg, max_dmg };
         i
     }
@@ -145,21 +152,27 @@ mod tests {
         assert!(matches!(command(&gs), Some(Command::Equip { .. })));
         gs.character.inventory.backpack[0] = Some(weapon(&gs, 1, 2));
         assert!(matches!(command(&gs), Some(Command::SellShop { .. })));
-        gs.character.inventory.backpack[0].as_mut().unwrap().model_id = 50;
+        gs.character.inventory.backpack[0]
+            .as_mut()
+            .unwrap()
+            .model_id = 50;
         assert_eq!(command(&gs), None);
     }
 
     #[test]
     fn potions_follow_the_profile() {
-        let potion = |typ, size| Potion { typ, size, expires: None };
+        let potion = |typ, size| Potion {
+            typ,
+            size,
+            expires: None,
+        };
         let mut gs = state();
         let mut item = weapon(&gs, 1, 2);
         item.typ = ItemType::Potion(potion(PotionType::Dexterity, PotionSize::Small));
         gs.character.inventory.backpack[0] = Some(item.clone());
         assert!(matches!(command(&gs), Some(Command::UsePotion { .. })));
         // Never replace a stronger one.
-        gs.character.active_potions[0] =
-            Some(potion(PotionType::Dexterity, PotionSize::Large));
+        gs.character.active_potions[0] = Some(potion(PotionType::Dexterity, PotionSize::Large));
         assert_eq!(command(&gs), None);
         // Wrong attribute for this class: keep it.
         gs.character.active_potions[0] = None;

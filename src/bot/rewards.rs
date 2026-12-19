@@ -25,19 +25,23 @@ pub fn decide(gs: &GameState, now: DateTime<Local>) -> Decision {
         return act("Collect the calendar", Command::CollectCalendar);
     }
     if s.advent_calendar.is_some() {
-        return act("Collect the advent calendar", Command::CollectAdventsCalendar);
+        return act(
+            "Collect the advent calendar",
+            Command::CollectAdventsCalendar,
+        );
     }
     // No timer means the wheel is locked or unknown, so leave it alone.
     if s.wheel.next_free_spin.is_some_and(|t| timer_done(t, now)) {
         return act(
             "Free spin on the wheel",
-            Command::SpinWheelOfFortune { payment: FortunePayment::FreeTurn },
+            Command::SpinWheelOfFortune {
+                payment: FortunePayment::FreeTurn,
+            },
         );
     }
     let daily = &s.tasks.daily;
     let event = &s.tasks.event;
-    let event_on = event.start.is_some_and(|t| t <= now)
-        && event.end.is_some_and(|t| t > now);
+    let event_on = event.start.is_some_and(|t| t <= now) && event.end.is_some_and(|t| t > now);
     for pos in 0..3 {
         if daily.can_open_chest(pos) && worth_opening(&daily.rewards, pos) {
             return act(
@@ -62,7 +66,10 @@ mod tests {
 
     #[test]
     fn empty_event_chests_are_not_opened() {
-        assert!(matches!(decide(&state(), Local::now()), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&state(), Local::now()),
+            Decision::Nothing(_)
+        ));
     }
 
     #[test]
@@ -72,7 +79,10 @@ mod tests {
         task.current = task.target;
         assert_eq!(
             decide(&gs, Local::now()),
-            act("Open daily chest 1", Command::CollectDailyQuestReward { pos: 0 })
+            act(
+                "Open daily chest 1",
+                Command::CollectDailyQuestReward { pos: 0 }
+            )
         );
     }
 }

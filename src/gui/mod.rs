@@ -19,38 +19,47 @@ use chrono::{DateTime, Local};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sf_api::gamestate::{character::Class, GameState};
-use std::{collections::HashMap, fs, io::Write, process::Stdio};
+use std::{collections::HashMap, fs, process::Stdio};
 
 const ADDR: &str = "127.0.0.1:8787";
 const PAGE: &str = include_str!("index.html");
 const LOCK: &str = "logs/run.lock";
+const PLAYER: &str = "logs/run.player";
+const STOP: &str = "logs/stop";
 
-/// Held by `run` as long as it lives. The file contains its process id
-/// and the character.
+/// Held by `run` as long as it lives. Who plays is in a second file, because
+/// Windows does not let others read a locked one.
 pub fn lock_run(character: &str) -> Result<fs::File> {
     fs::create_dir_all("logs")?;
-    let mut f = fs::OpenOptions::new()
+    let f = fs::OpenOptions::new()
         .create(true)
-        .read(true)
         .write(true)
         .truncate(false)
         .open(LOCK)?;
     if f.try_lock().is_err() {
         bail!("another run is already active");
     }
-    f.set_len(0)?;
-    write!(f, "{} {character}", std::process::id())?;
+    fs::write(PLAYER, character)?;
+    // A stop request for an earlier run does not count.
+    let _ = fs::remove_file(STOP);
     Ok(f)
 }
 
-fn running() -> Option<(u32, String)> {
-    let f = fs::File::open(LOCK).ok()?;
+/// The character of the active run. Empty if the run was started without one.
+fn running() -> Option<String> {
+    let f = fs::OpenOptions::new().write(true).open(LOCK).ok()?;
     if f.try_lock().is_ok() {
         return None;
     }
-    let raw = fs::read_to_string(LOCK).ok()?;
-    let (pid, character) = raw.split_once(' ')?;
-    Some((pid.parse().ok()?, character.to_string()))
+    Some(fs::read_to_string(PLAYER).unwrap_or_default())
+}
+
+/// Returns once the GUI asks the run to stop. Works the same on every system.
+pub async fn stop_requested() {
+    while !std::path::Path::new(STOP).exists() {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    let _ = fs::remove_file(STOP);
 }
 
 type Answer = std::result::Result<Json<Value>, (StatusCode, String)>;
@@ -62,10 +71,12 @@ fn fail(code: StatusCode, e: impl std::fmt::Display) -> (StatusCode, String) {
 /// the host has to be local, and changes need a header that foreign pages can
 /// not send.
 fn is_trusted(headers: &HeaderMap, is_get: bool) -> bool {
-    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
     let name = host.rsplit_once(':').map_or(host, |(n, _)| n);
-    matches!(name, "127.0.0.1" | "localhost")
-        && (is_get || headers.contains_key("x-sf-bot"))
+    matches!(name, "127.0.0.1" | "localhost") && (is_get || headers.contains_key("x-sf-bot"))
 }
 
 async fn guard(req: Request, next: Next) -> Response {
@@ -134,7 +145,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         );
     }
     let mut out = json!({
-        "running": running().map(|r| r.1),
+        "running": running(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,
     });
@@ -176,7 +187,9 @@ async fn save_characters(Json(new): Json<SaveCharacters>) -> Answer {
         return Err(fail(StatusCode::BAD_REQUEST, format!("{id} is unknown")));
     }
     let cfg = Config::load().map_err(bad)?;
-    Store::new(".").apply(&new.ids, &cfg.username, &new.settings).map_err(bad)?;
+    Store::new(".")
+        .apply(&new.ids, &cfg.username, &new.settings)
+        .map_err(bad)?;
     Ok(Json(json!({})))
 }
 
@@ -248,7 +261,8 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
     }
     let raw = fs::read_to_string("config.toml")
         .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    let text = edit_config(&raw, &new).map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    let text =
+        edit_config(&raw, &new).map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
     fs::write("config.toml.tmp", text)
         .and_then(|()| fs::rename("config.toml.tmp", "config.toml"))
         .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
@@ -257,8 +271,15 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
     const EDITABLE: [&str; 10] = [
-        "more_accounts", "server", "dry_run", "spend_mushrooms", "max_beers_with_mushrooms",
-        "allow_dragon", "min_delay_secs", "max_delay_secs", "sleep_from_hour",
+        "more_accounts",
+        "server",
+        "dry_run",
+        "spend_mushrooms",
+        "max_beers_with_mushrooms",
+        "allow_dragon",
+        "min_delay_secs",
+        "max_delay_secs",
+        "sleep_from_hour",
         "sleep_to_hour",
     ];
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
@@ -320,7 +341,10 @@ async fn start(Json(limits): Json<Start>) -> Answer {
 /// Logs in and saves a fresh state without playing.
 async fn refresh() -> Answer {
     if running().is_some() {
-        return Err(fail(StatusCode::CONFLICT, "the bot is running, the state is current"));
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "the bot is running, the state is current",
+        ));
     }
     spawn(&["explore".to_string()])
 }
@@ -342,17 +366,10 @@ fn spawn(args: &[String]) -> Answer {
 
 /// Same as Ctrl-C: the run ends cleanly and saves its state.
 async fn stop() -> Answer {
-    let Some((pid, _)) = running() else {
+    if running().is_none() {
         return Err(fail(StatusCode::CONFLICT, "the bot is not running"));
-    };
-    let sent = tokio::process::Command::new("/bin/kill")
-        .args(["-INT", &pid.to_string()])
-        .status()
-        .await
-        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    if !sent.success() {
-        return Err(fail(StatusCode::INTERNAL_SERVER_ERROR, "could not stop the bot"));
     }
+    fs::write(STOP, "").map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(json!({})))
 }
 
@@ -410,6 +427,9 @@ mod tests {
         assert!(is_trusted(&h(&[("host", "127.0.0.1:8787")]), true));
         assert!(!is_trusted(&h(&[("host", "evil.example:8787")]), true));
         assert!(!is_trusted(&h(&[("host", "localhost:8787")]), false));
-        assert!(is_trusted(&h(&[("host", "localhost:8787"), ("x-sf-bot", "1")]), false));
+        assert!(is_trusted(
+            &h(&[("host", "localhost:8787"), ("x-sf-bot", "1")]),
+            false
+        ));
     }
 }
