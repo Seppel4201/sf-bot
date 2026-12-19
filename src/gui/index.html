@@ -128,10 +128,10 @@ const choose=(text,buttons)=>new Promise(done=>{
   document.body.append(d);d.showModal();d.querySelector('button:last-of-type').focus()});
 const ask=async t=>await choose(t,[[true,'Ja','go'],[false,'Abbrechen','']])===true;
 // Called by the window when the user closes it while the bot plays.
-async function closing(){
+window.closing=async()=>{
   if(document.querySelector('dialog'))return;
   const v=await choose('Der Bot spielt noch. Soll er im Hintergrund weiterspielen? Dann holst du das Fenster über das Symbol in der Leiste zurück.',[['hide','Weiterspielen lassen','go'],['quit','Stoppen und beenden','halt'],[null,'Abbrechen','']]);
-  if(v)send('window',v)}
+  if(v)send('window',v)};
 let timer;const say=t=>{msg.textContent=tr(t);clearTimeout(timer);timer=setTimeout(()=>msg.textContent='',6000)};
 
 const who_=()=>S.state?C().name:'deinem Charakter';
