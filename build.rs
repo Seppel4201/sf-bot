@@ -43,9 +43,16 @@ fn windows() {
         .set("Comments", "https://github.com/Seppel4201/sf-bot")
         .set_manifest(MANIFEST);
     res.compile().expect("could not add the icon");
+    // Windows gives the main thread 1 MB, the other systems 8 MB. Same here.
+    let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
+    let stack = if gnu {
+        "-Wl,--stack,8388608"
+    } else {
+        "/STACK:8388608"
+    };
+    println!("cargo:rustc-link-arg-bins={stack}");
     // Microsoft's loader for the web view is made for the MSVC toolchain. The
     // GNU one needs a library with another name and src/webview2.rs.
-    let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
     if gnu && std::env::var_os("CARGO_FEATURE_WINDOW").is_some() {
         let lib = loader().expect("WebView2LoaderStatic.lib not found in the cargo registry");
         let out = std::env::var("OUT_DIR").expect("cargo sets it");
