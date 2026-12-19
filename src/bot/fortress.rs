@@ -131,8 +131,10 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             );
         }
     }
-    if let Some(d) = gather(f, play, now) {
-        return d;
+    if play.fortress_collect {
+        if let Some(d) = gather(f, play, now) {
+            return d;
+        }
     }
     if play.fortress_build {
         let next = play.fortress_order.iter().copied().find(|b| {

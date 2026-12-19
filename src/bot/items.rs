@@ -7,7 +7,7 @@ use sf_api::{
     gamestate::{
         character::{Character, Class},
         dungeons::CompanionClass,
-        items::{GemSlot, Item, ItemType, Potion, PotionType},
+        items::{GemSlot, Item, ItemType, PlayerItemPosition, Potion, PotionType},
         GameState,
     },
 };
@@ -100,6 +100,25 @@ pub fn is_junk(gs: &GameState, item: &Item, play: &Settings) -> bool {
         && !helps_companion(gs, item, play)
 }
 
+fn slot_name(item: &Item) -> String {
+    item.typ
+        .equipment_slot()
+        .map_or_else(String::new, |s| format!("{s:?}"))
+}
+
+/// Backpack items nobody needs, cheapest first.
+pub fn junk<'a>(gs: &'a GameState, play: &Settings) -> Vec<(PlayerItemPosition, &'a Item)> {
+    let c = &gs.character;
+    let mut list: Vec<_> = c
+        .inventory
+        .iter()
+        .filter_map(|(pos, i)| Some((pos.into(), i?)))
+        .filter(|(_, i)| is_junk(gs, i, play))
+        .collect();
+    list.sort_by_key(|(_, i)| i.price);
+    list
+}
+
 pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision {
     let c = &gs.character;
     for (pos, item) in c.inventory.iter() {
@@ -137,16 +156,18 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
                 },
             );
         }
-        if !play.sell_items || !is_junk(gs, item, play) {
-            continue;
+    }
+    if play.sell_items {
+        if let Some((item_pos, item)) = junk(gs, play).into_iter().next() {
+            let value = score(item, c.class, play);
+            return act(
+                format!("Sell {}, score {value:.1}", slot_name(item)),
+                Command::SellShop {
+                    item_pos,
+                    item_ident: item.command_ident(),
+                },
+            );
         }
-        return act(
-            format!("Sell {slot:?}, score {new:.1}"),
-            Command::SellShop {
-                item_pos: pos.into(),
-                item_ident: item.command_ident(),
-            },
-        );
     }
     nothing("backpack is sorted")
 }

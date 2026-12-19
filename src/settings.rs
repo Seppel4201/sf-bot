@@ -183,6 +183,8 @@ pub struct Settings {
     pub extract_gems: bool,
     /// Let the blacksmith add a socket to a new item if a gem is waiting.
     pub add_sockets: bool,
+    /// Metal and splinters instead of silver for items nobody needs.
+    pub dismantle_items: bool,
     /// Optional leveling tactic: no dungeon fights from one level to the other.
     pub dungeon_pause: bool,
     pub dungeon_pause_from: u16,
@@ -193,6 +195,7 @@ pub struct Settings {
     pub item_armor: u8,
     pub fortress: bool,
     /// Collect from this fill level on, in percent.
+    pub fortress_collect: bool,
     pub fortress_collect_pct: u8,
     pub fortress_build: bool,
     /// The first one that can be built and paid wins.
@@ -254,7 +257,7 @@ pub struct Settings {
 
 /// Never ran in the real game. These are off for new characters, and also if an
 /// older file does not mention them.
-pub const EXPERIMENTAL: [&str; 21] = [
+pub const EXPERIMENTAL: [&str; 22] = [
     "autoplay",
     "quests",
     "guard",
@@ -266,6 +269,7 @@ pub const EXPERIMENTAL: [&str; 21] = [
     "gems",
     "extract_gems",
     "add_sockets",
+    "dismantle_items",
     "fortress",
     "underworld",
     "pets",
@@ -345,6 +349,7 @@ impl Default for Settings {
             scrapbook_min_chance: 75,
             extract_gems: false,
             add_sockets: false,
+            dismantle_items: false,
             dungeon_pause: false,
             dungeon_pause_from: 370,
             dungeon_pause_to: 470,
@@ -352,6 +357,7 @@ impl Default for Settings {
             item_luck: 35,
             item_armor: 30,
             fortress: false,
+            fortress_collect: true,
             fortress_collect_pct: 50,
             fortress_build: true,
             fortress_order: FORTRESS_ORDER.to_vec(),
@@ -428,7 +434,7 @@ impl Settings {
     /// Everything on, for tests.
     #[cfg(test)]
     pub fn all_on() -> Self {
-        let on = |k: &&str| !["dungeon_pause", "add_sockets"].contains(k);
+        let on = |k: &&str| !["dungeon_pause", "add_sockets", "dismantle_items"].contains(k);
         Self::default()
             .with(
                 &EXPERIMENTAL

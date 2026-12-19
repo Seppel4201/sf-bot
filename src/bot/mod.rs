@@ -352,10 +352,12 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::BuyMount { mount } => {
             mount.cost().mushrooms == 0 || (cfg.spend_mushrooms && cfg.allow_dragon)
         }
-        // The other two actions cost mushrooms, dismantling is not used.
+        // The other two actions cost mushrooms.
         C::Blacksmith { action, .. } => matches!(
             action,
-            BlacksmithAction::SocketUpgrade | BlacksmithAction::GemExtract
+            BlacksmithAction::SocketUpgrade
+                | BlacksmithAction::GemExtract
+                | BlacksmithAction::Dismantle
         ),
         // The ident ends with the mushroom price.
         C::BuyShop { item_ident, .. } => item_ident.to_string().ends_with("/0"),
@@ -382,6 +384,11 @@ pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
         | C::WitchDropCauldron { item_pos } => {
             find(*item_pos).is_some_and(|i| items::is_junk(gs, i, play))
         }
+        C::Blacksmith {
+            item_pos,
+            action: BlacksmithAction::Dismantle,
+            ..
+        } => play.dismantle_items && find(*item_pos).is_some_and(|i| items::is_junk(gs, i, play)),
         C::Blacksmith {
             item_pos,
             action: BlacksmithAction::GemExtract,

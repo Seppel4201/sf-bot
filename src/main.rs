@@ -370,6 +370,15 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
                         .with_context(|| format!("unknown area {value}"))?,
                 );
             }
+            // For example Arena=2,Pets=1
+            "--steps" => {
+                for part in value.split(',') {
+                    let (area, n) = part.split_once('=').context("--steps needs AREA=N")?;
+                    let area = serde_json::from_value(serde_json::json!(area))
+                        .with_context(|| format!("unknown area {area}"))?;
+                    limits.steps.push((area, n.parse()?));
+                }
+            }
             "--character" => character = Some(value.clone()),
             other => bail!("unknown option {other}"),
         }

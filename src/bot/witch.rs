@@ -4,10 +4,7 @@ use super::{act, items, nothing, Decision, Memory};
 use crate::config::Config;
 use sf_api::{
     command::Command,
-    gamestate::{
-        items::{Enchantment, Item, PlayerItemPosition},
-        GameState,
-    },
+    gamestate::{items::Enchantment, GameState},
 };
 
 /// Official FAQ, article 466.
@@ -26,26 +23,13 @@ const ENCHANTMENTS: [Enchantment; 9] = [
     Enchantment::ThirstyWanderer,
 ];
 
-/// Backpack items nobody needs, cheapest first.
-fn junk<'a>(gs: &'a GameState, cfg: &Config) -> Vec<(PlayerItemPosition, &'a Item)> {
-    let c = &gs.character;
-    let mut list: Vec<_> = c
-        .inventory
-        .iter()
-        .filter_map(|(pos, i)| Some((pos.into(), i?)))
-        .filter(|(_, i)| items::is_junk(gs, i, &cfg.play))
-        .collect();
-    list.sort_by_key(|(_, i)| i.price);
-    list
-}
-
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
     let Some(w) = &gs.witch else {
         return nothing("the witch is still locked");
     };
     let (c, play) = (&gs.character, &cfg.play);
     if play.witch_cauldron && !w.cauldron_bubbling {
-        let wanted = junk(gs, cfg)
+        let wanted = items::junk(gs, &cfg.play)
             .into_iter()
             .find(|(_, i)| w.required_item.is_some() && i.typ.equipment_slot() == w.required_item);
         if let Some((item_pos, item)) = wanted {
@@ -99,7 +83,7 @@ pub fn toilet(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
         return act("Flush the toilet", Command::ToiletFlush);
     }
     if t.sacrifices_left > 0 {
-        let next = junk(gs, cfg)
+        let next = items::junk(gs, &cfg.play)
             .into_iter()
             .map(|(item_pos, item)| (Command::ToiletDrop { item_pos }, item))
             .find(|(command, _)| !mem.refused(command));

@@ -52,6 +52,18 @@ fn blacksmith(gs: &GameState, play: &Settings, gem_waits: bool) -> Option<Decisi
     if c.level < BLACKSMITH_LEVEL || smith.metal == 0 || smith.arcane == 0 {
         return None;
     }
+    if play.dismantle_items && smith.dismantle_left > 0 {
+        if let Some((item_pos, item)) = items::junk(gs, play).into_iter().next() {
+            return Some(act(
+                format!("Dismantle {:?}", item.typ),
+                Command::Blacksmith {
+                    item_pos,
+                    action: BlacksmithAction::Dismantle,
+                    item_ident: item.command_ident(),
+                },
+            ));
+        }
+    }
     c.inventory.iter().find_map(|(pos, item)| {
         let item = item?;
         item.typ.equipment_slot()?;
@@ -240,6 +252,20 @@ mod tests {
         assert_eq!(action(&gs, &play), Some(BlacksmithAction::GemExtract));
         play.extract_gems = false;
         assert_eq!(action(&gs, &play), None);
+        play.extract_gems = true;
+
+        // Dismantling takes junk only, never an item with a precious gem.
+        play.extract_gems = false;
+        play.dismantle_items = true;
+        gs.blacksmith.as_mut().unwrap().dismantle_left = 1;
+        assert_eq!(action(&gs, &play), None);
+        let mut plain = gs.character.inventory.backpack[0].clone();
+        plain.as_mut().unwrap().gem_slot = None;
+        gs.character.inventory.backpack[1] = plain;
+        assert_eq!(action(&gs, &play), Some(BlacksmithAction::Dismantle));
+        gs.blacksmith.as_mut().unwrap().dismantle_left = 0;
+        assert_eq!(action(&gs, &play), None);
+        gs.character.inventory.backpack[1] = None;
         play.extract_gems = true;
 
         let item = gs.character.inventory.backpack[0].as_mut().unwrap();

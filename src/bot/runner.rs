@@ -9,7 +9,7 @@ use crate::{config::Config, login::Problem};
 use anyhow::bail;
 use chrono::Local;
 use sf_api::{
-    command::{AttributeType, Command},
+    command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
         character::Mount,
         items::{GemSlot, ItemCommandIdent},
@@ -66,7 +66,7 @@ impl Game for Player {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Limits {
     pub max_actions: Option<u32>,
     pub max_minutes: Option<u64>,
@@ -74,6 +74,9 @@ pub struct Limits {
     pub only: Option<Module>,
     /// With `only`: stop after the first real step. Looking things up is free.
     pub once: bool,
+    /// If not empty: only these areas, each with at most this many real steps.
+    /// For supervised tests in the real game.
+    pub steps: Vec<(Module, u32)>,
     /// Come back with the next timer instead of waiting for it, and give way if
     /// someone else is logged in.
     pub visit: bool,
@@ -282,7 +285,11 @@ fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), Str
         C::BuyMount { mount } => new.mount == Some(*mount),
         C::BuyShop { .. } => new.backpack > old.backpack && new.silver < old.silver,
         C::SellShop { .. } => new.backpack < old.backpack && new.silver > old.silver,
-        C::UsePotion { .. } => new.backpack < old.backpack,
+        C::UsePotion { .. }
+        | C::Blacksmith {
+            action: BlacksmithAction::Dismantle,
+            ..
+        } => new.backpack < old.backpack,
         C::StartQuest { .. } => matches!(new.action, CurrentAction::Quest { .. }),
         C::FinishQuest { .. } => !matches!(new.action, CurrentAction::Quest { .. }),
         C::StartWork { .. } => matches!(new.action, CurrentAction::CityGuard { .. }),
@@ -396,6 +403,7 @@ pub async fn run_with<G: Game>(
     let mut errors: HashMap<Module, u32> = HashMap::new();
     let mut error_row = 0;
     let mut actions = 0;
+    let mut steps: HashMap<Module, u32> = limits.steps.iter().copied().collect();
     let mut last: Option<(Command, Snapshot)> = None;
     // The state of the last visit is old.
     let mut refresh = limits.visit;
@@ -453,6 +461,10 @@ pub async fn run_with<G: Game>(
             refresh = false;
             s.save();
         }
+        if !limits.steps.is_empty() {
+            let done = |m: &Module| steps.get(m).is_none_or(|n| *n == 0);
+            mem.disabled.extend(Module::ALL.into_iter().filter(done));
+        }
         let Some(gs) = s.state() else { continue };
         let old = Snapshot::new(gs);
         let now = Local::now();
@@ -460,7 +472,7 @@ pub async fn run_with<G: Game>(
             Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
             None => next_action(gs, cfg, mem, now),
         };
-        if limits.only.is_some() {
+        if limits.only.is_some() || !limits.steps.is_empty() {
             if let Decision::WaitUntil(_, why) | Decision::Nothing(why) = &decision {
                 log(&format!("Nothing due: {why}"));
                 return Ok(None);
@@ -540,6 +552,9 @@ pub async fn run_with<G: Game>(
                 }
                 if s_saved {
                     s.save();
+                    if let Some(n) = steps.get_mut(&module).filter(|_| !is_lookup(&command)) {
+                        *n = n.saturating_sub(1);
+                    }
                     if limits.once && !is_lookup(&command) {
                         log("Step done");
                         return Ok(None);
@@ -714,6 +729,18 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn steps_keep_every_area_within_its_number() {
+        let mut g = Fake::new();
+        let steps = Limits {
+            steps: vec![(Module::Training, 2)],
+            ..limits(100, 600)
+        };
+        run(&mut g, &live(), steps).await.unwrap();
+        assert_eq!(g.count(is_training), 2);
+        assert_eq!(g.sent.len(), 2, "no other area: {:?}", g.sent);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_visit_ends_with_the_next_timer_and_gives_way() {
         let visit = Limits {
             visit: true,
@@ -730,14 +757,18 @@ mod tests {
         cfg.play.order.rotate_right(2);
         cfg.play.use_glasses = false;
         let mut mem = Memory::default();
-        let next = run_with(&mut g, &cfg, visit, &mut mem).await.unwrap();
+        let next = run_with(&mut g, &cfg, visit.clone(), &mut mem)
+            .await
+            .unwrap();
         assert!(next.is_some_and(|t| t >= end), "{next:?}");
         assert_eq!(g.sent[0], Command::Update, "the old state is refreshed");
 
         // Someone else plays: one try, then leave.
         let mut g = Fake::new();
         g.fail = |_| true;
-        let e = run_with(&mut g, &cfg, visit, &mut mem).await.unwrap_err();
+        let e = run_with(&mut g, &cfg, visit.clone(), &mut mem)
+            .await
+            .unwrap_err();
         assert!(e.is::<Problem>());
         assert_eq!(g.sent.len(), 1);
 

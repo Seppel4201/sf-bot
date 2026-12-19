@@ -898,6 +898,7 @@ mod tests {
             "dungeon_pause",
             "extract_gems",
             "add_sockets",
+            "dismantle_items",
         ];
         for key in settings::EXPERIMENTAL.iter().chain(&settings::BASIC) {
             let d = would_do(&gs, &Config::default(), key);
