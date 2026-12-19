@@ -1,3 +1,8 @@
+// No console window behind the own one. Debug builds keep it.
+#![cfg_attr(
+    all(windows, feature = "window", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 mod account;
 mod bot;
 mod config;
@@ -6,9 +11,14 @@ mod daemon;
 mod gui;
 mod home;
 mod login;
+mod player;
 mod profiles;
 mod settings;
 mod startup;
+#[cfg(all(windows, target_env = "gnu", feature = "window"))]
+mod webview2;
+#[cfg(feature = "window")]
+mod window;
 
 use account::Account;
 use anyhow::{bail, Context, Result};
@@ -16,11 +26,12 @@ use bot::{runner::Limits, Decision};
 use chrono::Local;
 use config::Config;
 use login::Problem;
+use player::Player;
 use settings::Store;
-use sf_api::{command::Command, gamestate::GameState, session::SimpleSession};
+use sf_api::{command::Command, gamestate::GameState};
 use std::{fs, path::PathBuf};
 
-async fn log_in(cfg: &Config, account: &Account) -> Result<Vec<SimpleSession>, Problem> {
+async fn log_in(cfg: &Config, account: &Account) -> Result<Vec<Player>, Problem> {
     let id = account.id();
     if login::is_out(&id) {
         return Err(Problem::LoggedOut);
@@ -115,7 +126,7 @@ fn check_known(ids: &[String]) -> Result<()> {
 }
 
 /// Logs in to every account in turn. One broken account does not stop the rest.
-async fn login_all(cfg: &Config, only: &[String]) -> Result<Vec<(String, SimpleSession)>> {
+async fn login_all(cfg: &Config, only: &[String]) -> Result<Vec<(String, Player)>> {
     let (mut all, mut last_error) = (Vec::new(), None);
     let wanted = |a: &&Account| only.is_empty() || only.contains(&a.id());
     for (i, account) in cfg.accounts.iter().filter(wanted).enumerate() {
@@ -139,11 +150,11 @@ async fn login_all(cfg: &Config, only: &[String]) -> Result<Vec<(String, SimpleS
 /// Fetches the state. Retries once, because another login on the same character
 /// (the browser, for example) makes the fresh session invalid. The library logs
 /// in again on the next command after an error.
-async fn update(s: &mut SimpleSession) -> Result<&GameState> {
-    if let Err(e) = s.send_command(Command::Update).await {
+async fn update(s: &mut Player) -> Result<&GameState> {
+    if let Err(e) = s.send_command(&Command::Update).await {
         eprintln!("First update failed ({e}), trying once more in 10 s");
         tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-        s.send_command(Command::Update)
+        s.send_command(&Command::Update)
             .await
             .map_err(|e| anyhow::anyhow!("update failed twice: {e:?}"))?;
     }
@@ -161,7 +172,7 @@ fn save_state(host: &str, gs: &GameState) -> Result<PathBuf> {
     Ok(file)
 }
 
-fn host(s: &SimpleSession) -> String {
+fn host(s: &Player) -> String {
     s.server_url().host_str().unwrap_or("server").to_string()
 }
 
@@ -370,12 +381,20 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
 }
 
 fn main() -> Result<()> {
+    startup::console();
     env_logger::init();
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("sf-bot {}", startup::version());
         return Ok(());
     }
-    startup::run(|| tokio::runtime::Runtime::new()?.block_on(start()))
+    startup::run(|| {
+        #[cfg(feature = "window")]
+        if std::env::args().count() == 1 {
+            home::enter()?;
+            return window::run();
+        }
+        tokio::runtime::Runtime::new()?.block_on(start())
+    })
 }
 
 async fn start() -> Result<()> {

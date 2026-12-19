@@ -24,4 +24,51 @@ fn main() {
             println!("cargo:rerun-if-changed={path}");
         }
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        windows();
+    }
 }
+
+/// Icon, version and manifest of the .exe.
+fn windows() {
+    println!("cargo:rerun-if-changed=assets");
+    let mut res = winresource::WindowsResource::new();
+    res.set_icon("assets/icon.ico")
+        .set("ProductName", "SF-Bot")
+        .set("FileDescription", "SF-Bot")
+        .set_manifest(MANIFEST);
+    res.compile().expect("could not add the icon");
+    // Microsoft's loader for the web view can only be linked in with the MSVC
+    // toolchain. Otherwise the program carries the DLL, see src/webview2.rs.
+    let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
+    if gnu && std::env::var_os("CARGO_FEATURE_WINDOW").is_some() {
+        let dll = loader().expect("WebView2Loader.dll not found in the cargo registry");
+        println!("cargo:rustc-env=WEBVIEW2_LOADER={}", dll.display());
+    }
+}
+
+fn loader() -> Option<std::path::PathBuf> {
+    let lock = std::fs::read_to_string("Cargo.lock").ok()?;
+    let version = lock
+        .split("name = \"webview2-com-sys\"\nversion = \"")
+        .nth(1)?
+        .split('"')
+        .next()?;
+    let home = std::env::var_os("CARGO_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".cargo")))?;
+    std::fs::read_dir(home.join("registry/src"))
+        .ok()?
+        .flatten()
+        .map(|d| {
+            d.path()
+                .join(format!("webview2-com-sys-{version}/x64/WebView2Loader.dll"))
+        })
+        .find(|p| p.is_file())
+}
+
+const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+<dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
+<trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
+<compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1"><application><supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/></application></compatibility>
+</assembly>"#;

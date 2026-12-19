@@ -1,6 +1,7 @@
 //! Plays all chosen characters in turn, for days. It logs in once per account,
 //! keeps the sessions and sleeps until something is due. If someone else is
 //! logged in or the server has trouble, it backs off for longer every time.
+use crate::player::Player;
 use crate::{
     bot::{
         is_night,
@@ -14,7 +15,6 @@ use crate::{
 };
 use anyhow::{bail, Result};
 use chrono::{DateTime, Duration, Local, Timelike};
-use sf_api::session::SimpleSession;
 use std::collections::HashMap;
 
 /// A visit ends by itself when nothing is due. This is only the emergency brake.
@@ -130,7 +130,7 @@ async fn stopped() -> &'static str {
 async fn play(only: &[String]) -> Result<()> {
     let mut cfg = Config::load()?;
     let mut turns: HashMap<String, Turn> = HashMap::new();
-    let mut sessions: HashMap<String, SimpleSession> = HashMap::new();
+    let mut sessions: HashMap<String, Player> = HashMap::new();
     let mut said = String::new();
     // Says something once, not every few seconds.
     let mut say = |text: String| {
@@ -218,7 +218,7 @@ async fn visit(
     cfg: &Config,
     want: &str,
     account: &str,
-    sessions: &mut HashMap<String, SimpleSession>,
+    sessions: &mut HashMap<String, Player>,
     turn: &mut Turn,
 ) -> Result<Option<DateTime<Local>>> {
     if !sessions.contains_key(want) {

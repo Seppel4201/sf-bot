@@ -1,0 +1,94 @@
+//! A character on its server. Like the `SimpleSession` of sf-api, but it also
+//! reads answers that the library does not know yet.
+use crate::bot::wheel::{self, Wheel};
+use chrono::Local;
+use sf_api::{
+    command::Command,
+    error::SFError,
+    gamestate::GameState,
+    session::{ServerConnection, Session},
+    sso::SFAccount,
+};
+use std::time::Duration;
+
+pub struct Player {
+    session: Session,
+    state: Option<GameState>,
+    wheels: Vec<Wheel>,
+}
+
+async fn short_sleep() {
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+}
+
+impl Player {
+    fn new(session: Session, state: Option<GameState>) -> Self {
+        Self {
+            session,
+            state,
+            wheels: Vec::new(),
+        }
+    }
+
+    pub async fn login(name: &str, password: &str, server: &str) -> Result<Self, SFError> {
+        let server = ServerConnection::new(server).ok_or(SFError::ConnectionError)?;
+        let mut session = Session::new(name, password, server);
+        let state = GameState::new(session.login().await?)?;
+        short_sleep().await;
+        Ok(Self::new(session, Some(state)))
+    }
+
+    /// All characters of an S&F account. They log in with their first command.
+    pub async fn login_sf_account(name: &str, password: &str) -> Result<Vec<Self>, SFError> {
+        let account = SFAccount::login(name.to_string(), password.to_string()).await?;
+        let found = account.characters().await?;
+        Ok(found
+            .into_iter()
+            .flatten()
+            .map(|s| Self::new(s, None))
+            .collect())
+    }
+
+    pub fn server_url(&self) -> &url::Url {
+        self.session.server_url()
+    }
+    pub fn username(&self) -> &str {
+        self.session.username()
+    }
+    pub fn game_state(&self) -> Option<&GameState> {
+        self.state.as_ref()
+    }
+    pub fn wheels(&self) -> &[Wheel] {
+        &self.wheels
+    }
+
+    /// After an error the state is gone and the next command logs in again.
+    pub async fn send_command(&mut self, cmd: &Command) -> Result<&GameState, SFError> {
+        let mut state = match self.state.take() {
+            Some(state) => state,
+            None => {
+                let state = GameState::new(self.session.login().await?)?;
+                short_sleep().await;
+                state
+            }
+        };
+        let answer = self.session.send_command(cmd).await?;
+        let raw = |key| answer.values().get(key).map(|v| v.as_str().to_string());
+        let (wheels, won) = (raw("wheelsactive"), raw("wheelresult"));
+        if let Err(e) = state.update(answer) {
+            // The new wheel answers with numbers of a new meaning.
+            if won.is_none() {
+                return Err(e);
+            }
+        }
+        if let Some(text) = wheels {
+            let offset = state.server_time().current() - Local::now().naive_local();
+            self.wheels = wheel::parse(&text, offset.num_seconds());
+            crate::bot::runner::log(&format!("  wheels {text}"));
+        }
+        if let Some(text) = won {
+            crate::bot::runner::log(&format!("  wheel result {text}"));
+        }
+        Ok(self.state.insert(state))
+    }
+}

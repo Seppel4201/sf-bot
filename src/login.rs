@@ -1,9 +1,10 @@
 //! Logs in to an account and says in plain words why it did not work. The last
 //! result of each account is kept in logs/logins.json for the GUI.
 use crate::account::{Account, AccountType, Login};
+use crate::player::Player;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
-use sf_api::{error::SFError, session::SimpleSession, sso::SFAccount};
+use sf_api::{error::SFError, sso::SFAccount};
 use std::{collections::BTreeMap, fs, time::Duration};
 
 const FILE: &str = "logs/logins.json";
@@ -134,13 +135,11 @@ async fn attempt<T>(
 }
 
 /// One login that gives sessions to play with.
-pub async fn sessions(account: &Account, password: &str) -> Result<Vec<SimpleSession>, Problem> {
+pub async fn sessions(account: &Account, password: &str) -> Result<Vec<Player>, Problem> {
     let list = match account.login() {
-        Login::Sso { name } => {
-            attempt(account, SimpleSession::login_sf_account(name, password)).await?
-        }
+        Login::Sso { name } => attempt(account, Player::login_sf_account(name, password)).await?,
         Login::Direct { name, server } => {
-            vec![attempt(account, SimpleSession::login(name, password, server)).await?]
+            vec![attempt(account, Player::login(name, password, server)).await?]
         }
     };
     if list.is_empty() {

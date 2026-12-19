@@ -17,13 +17,14 @@ pub mod shop;
 pub mod tavern;
 pub mod training;
 pub mod underworld;
+pub mod wheel;
 pub mod witch;
 
 use crate::{config::Config, settings::Settings};
 use chrono::{DateTime, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use sf_api::{
-    command::{BlacksmithAction, Command, FortunePayment, TimeSkip},
+    command::{BlacksmithAction, Command, TimeSkip},
     gamestate::{
         items::{GemSlot, ItemType, PlayerItemPosition},
         tavern::CurrentAction,
@@ -134,6 +135,8 @@ pub struct Memory {
     /// Commands the server answered with an error. The late areas try something
     /// else then, because not every requirement is in the state.
     pub refused: Vec<Command>,
+    /// Unknown until the bot looked, and again after a spin.
+    pub wheels: Option<(DateTime<Local>, Vec<wheel::Wheel>)>,
     /// Deliveries that were claimed in this run.
     pub claimed: HashSet<i64>,
 }
@@ -345,7 +348,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::ExpeditionSkipWait { typ } => *typ == TimeSkip::Glass,
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
-        C::SpinWheelOfFortune { payment } => *payment == FortunePayment::FreeTurn,
+        C::Custom { .. } => wheel::is_free(cmd),
         C::BuyMount { mount } => {
             mount.cost().mushrooms == 0 || (cfg.spend_mushrooms && cfg.allow_dragon)
         }
@@ -472,7 +475,7 @@ pub mod tests {
                 use_mush: true,
             },
             Command::SpinWheelOfFortune {
-                payment: FortunePayment::Mushrooms,
+                payment: sf_api::command::FortunePayment::Mushrooms,
             },
             Command::Blacksmith {
                 item_pos: sf_api::gamestate::items::EquipmentSlot::Weapon.into(),

@@ -1,8 +1,10 @@
 //! The live loop: pick an action, pause, send it, check what it did.
 
+use super::wheel::{self, Wheel};
 use super::{
     decide, is_allowed, next_action, spares_items, training, Action, Decision, Lure, Memory, Module,
 };
+use crate::player::Player;
 use crate::{config::Config, login::Problem};
 use anyhow::bail;
 use chrono::Local;
@@ -15,7 +17,6 @@ use sf_api::{
         unlockables::HellevatorStatus,
         GameState,
     },
-    session::SimpleSession,
 };
 use std::{collections::HashMap, fs, io::Write, time::Duration};
 use tokio::time::{sleep, Instant};
@@ -26,6 +27,10 @@ const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
 pub trait Game {
     fn state(&self) -> Option<&GameState>;
     async fn send(&mut self, cmd: &Command) -> Result<(), String>;
+    /// What the last look at the wheel of fortune showed.
+    fn wheels(&self) -> Vec<Wheel> {
+        Vec::new()
+    }
     /// Called after every successful command, so the GUI stays current.
     fn save(&self) {}
     /// The settings as they are on disk now. None keeps the old ones.
@@ -33,7 +38,7 @@ pub trait Game {
         None
     }
 }
-impl Game for SimpleSession {
+impl Game for Player {
     fn state(&self) -> Option<&GameState> {
         self.game_state()
     }
@@ -42,6 +47,9 @@ impl Game for SimpleSession {
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+    fn wheels(&self) -> Vec<Wheel> {
+        Player::wheels(self).to_vec()
     }
     fn save(&self) {
         let host = self.server_url().host_str().unwrap_or("server").to_string();
@@ -493,6 +501,11 @@ pub async fn run_with<G: Game>(
                     Ok(gs) => {
                         error_row = 0;
                         remember(mem, &command);
+                        if command == wheel::look() {
+                            mem.wheels = Some((Local::now(), s.wheels()));
+                        } else if wheel::is_free(&command) {
+                            mem.wheels = None;
+                        }
                         s_saved = true;
                         let new = Snapshot::new(gs);
                         compare_training_cost(&command, &old, &new);

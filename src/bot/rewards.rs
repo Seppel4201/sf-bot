@@ -1,9 +1,9 @@
 //! Free rewards: unlocks, calendars, the free wheel spin and task chests.
-use super::{act, nothing, timer_done, Decision, Memory};
+use super::{act, nothing, timer_done, wheel, Decision, Memory};
 use crate::settings::Settings;
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Duration, Local};
 use sf_api::{
-    command::{Command, FortunePayment},
+    command::Command,
     gamestate::{rewards::RewardChest, social::ClaimableStatus, GameState},
 };
 
@@ -34,18 +34,18 @@ pub fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local
             Command::CollectAdventsCalendar,
         );
     }
-    // Without a spin today there is no timer, but a locked wheel looks the same.
-    // Seen live: at level 4 without coins the server refuses the spin, every
-    // older character owns coins. This payment never costs anything.
-    let spin = Command::SpinWheelOfFortune {
-        payment: FortunePayment::FreeTurn,
-    };
-    let free = match s.wheel.next_free_spin {
-        Some(t) => timer_done(t, now),
-        None => s.wheel.spins_today == 0 && s.wheel.lucky_coins > 0,
-    };
-    if play.reward_wheel && free && !mem.refused(&spin) {
-        return act("Free spin on the wheel", spin);
+    // Coins show that the wheel is unlocked, young characters have none.
+    if play.reward_wheel && s.wheel.lucky_coins > 0 {
+        match &mem.wheels {
+            Some((seen, list)) if now - *seen < Duration::hours(3) => {
+                let free = wheel::next(list, now).map(wheel::spin);
+                if let Some(spin) = free.filter(|c| !mem.refused(c)) {
+                    return act("Free spin on the wheel", spin);
+                }
+            }
+            _ if mem.refused(&wheel::look()) => {}
+            _ => return act("Look at the wheel", wheel::look()),
+        }
     }
     let daily = &s.tasks.daily;
     let event = &s.tasks.event;
@@ -100,29 +100,28 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_is_spun_once_and_only_for_free() {
+    fn the_wheel_is_looked_at_and_then_spun_for_free() {
         let (mut gs, mut mem, now) = (state(), Memory::default(), Local::now());
-        gs.specials.wheel.spins_today = 0;
         let play = Settings::default();
-        let spin = Command::SpinWheelOfFortune {
-            payment: FortunePayment::FreeTurn,
-        };
         let step = |gs: &GameState, mem: &Memory| match decide(gs, &play, mem, now) {
             Decision::Do(a) => Some(a.command),
             _ => None,
         };
+        gs.specials.wheel.lucky_coins = 0;
         assert_eq!(step(&gs, &mem), None);
         gs.specials.wheel.lucky_coins = 5;
-        assert_eq!(step(&gs, &mem), Some(spin.clone()));
-        mem.refused.push(spin.clone());
+        assert_eq!(step(&gs, &mem), Some(wheel::look()));
+        mem.wheels = Some((
+            now,
+            vec![wheel::Wheel {
+                kind: 2,
+                turns_today: 0,
+                next_free: Some(now - chrono::Duration::hours(1)),
+            }],
+        ));
+        assert_eq!(step(&gs, &mem), Some(wheel::spin(2)));
+        mem.refused.push(wheel::spin(2));
         assert_eq!(step(&gs, &mem), None);
-        mem.refused.clear();
-        gs.specials.wheel.spins_today = 1;
-        assert_eq!(step(&gs, &mem), None);
-        gs.specials.wheel.next_free_spin = Some(now + chrono::Duration::hours(1));
-        assert_eq!(step(&gs, &mem), None);
-        gs.specials.wheel.next_free_spin = Some(now - chrono::Duration::hours(1));
-        assert_eq!(step(&gs, &mem), Some(spin));
     }
 
     #[test]

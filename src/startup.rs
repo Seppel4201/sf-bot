@@ -55,13 +55,55 @@ pub fn run(main: impl FnOnce() -> Result<()>) -> Result<()> {
         Ok(r) => r,
         Err(_) => (|| bail!("the program crashed, this is a bug"))(),
     };
-    // Started by a double click: the window would close before anyone can read this.
-    if let (Err(e), 1) = (&result, env::args().count()) {
-        note(&format!("ERROR: {e:#}"));
-        eprintln!("\nError: {e:#}");
-        eprintln!("Details: {}", file().display());
-        eprintln!("Press Enter to close.");
-        let _ = std::io::stdin().read_line(&mut String::new());
+    if let Err(e) = &result {
+        let first = env::args().nth(1);
+        match first.as_deref() {
+            // Started by a double click, so there is no console to read this.
+            None => {
+                note(&format!("ERROR: {e:#}"));
+                let text = format!("{e:#}\n\nDetails: {}", file().display());
+                #[cfg(feature = "window")]
+                crate::window::error(&text);
+                wait(&text);
+            }
+            Some("--browser") => {
+                note(&format!("ERROR: {e:#}"));
+                wait(&format!("{e:#}"));
+            }
+            _ => {}
+        }
     }
     result
 }
+
+fn wait(text: &str) {
+    if cfg!(all(feature = "window", windows)) && env::args().count() == 1 {
+        return;
+    }
+    eprintln!("\nError: {text}");
+    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        eprintln!("Press Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+}
+
+/// The .exe is a window program, so Windows gives it no console. Commands use
+/// the one they were typed in, `--browser` gets its own.
+#[cfg(windows)]
+pub fn console() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+        fn AllocConsole() -> i32;
+    }
+    const PARENT: u32 = u32::MAX;
+    let first = env::args().nth(1);
+    // SAFETY: both calls have no requirements.
+    unsafe {
+        if first.is_some() && AttachConsole(PARENT) == 0 && first.as_deref() == Some("--browser") {
+            AllocConsole();
+        }
+    }
+}
+#[cfg(not(windows))]
+pub fn console() {}

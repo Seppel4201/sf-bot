@@ -21,7 +21,7 @@ use chrono::{DateTime, Local};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sf_api::gamestate::{character::Class, GameState};
-use std::{collections::HashMap, fs, process::Stdio};
+use std::{collections::HashMap, fs, process::Stdio, sync::OnceLock};
 
 const PAGE: &str = include_str!("index.html");
 const TEXTS: &str = include_str!("lang.js");
@@ -74,23 +74,105 @@ fn fail(code: StatusCode, e: impl std::fmt::Display) -> (StatusCode, String) {
     (code, e.to_string())
 }
 
-/// Other websites must not be able to use this server through the browser:
-/// the host has to be local, and changes need a header that foreign pages can
-/// not send.
-fn is_trusted(headers: &HeaderMap, is_get: bool) -> bool {
+/// Changes with every start. Without it nobody can talk to this server, not
+/// another program and not another website in the browser.
+fn key() -> &'static str {
+    static KEY: OnceLock<String> = OnceLock::new();
+    KEY.get_or_init(|| {
+        let mut b = [0; 24];
+        getrandom::fill(&mut b).expect("the system has no random numbers");
+        b.iter().map(|x| format!("{x:02x}")).collect()
+    })
+}
+
+fn is_trusted(headers: &HeaderMap, path: &str, query: Option<&str>) -> bool {
     let host = headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     let name = host.rsplit_once(':').map_or(host, |(n, _)| n);
-    matches!(name, "127.0.0.1" | "localhost") && (is_get || headers.contains_key("x-sf-bot"))
+    let allowed = match path {
+        // Only texts.
+        "/lang.js" => true,
+        // The page passes the key on. The answer does not contain it.
+        "/" => query.is_some_and(|q| q.split('&').any(|p| p.strip_prefix("key=") == Some(key()))),
+        _ => headers.get("x-sf-bot").is_some_and(|h| h == key()),
+    };
+    matches!(name, "127.0.0.1" | "localhost") && allowed
 }
 
 async fn guard(req: Request, next: Next) -> Response {
-    if is_trusted(req.headers(), req.method() == "GET") {
+    if is_trusted(req.headers(), req.uri().path(), req.uri().query()) {
         next.run(req).await
     } else {
-        (StatusCode::FORBIDDEN, "refused").into_response()
+        let why = "Bitte über das Programm öffnen. / Please open this with the program.";
+        (StatusCode::FORBIDDEN, why).into_response()
+    }
+}
+
+/// What the page or another start wants from the window.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wish {
+    Show,
+    Hide,
+    Close,
+    Quit,
+    /// After the bot has stopped.
+    Exit,
+}
+type Listener = Box<dyn Fn(Wish) + Send + Sync>;
+static WINDOW: OnceLock<Listener> = OnceLock::new();
+
+#[cfg(feature = "window")]
+pub fn on_wish(f: impl Fn(Wish) + Send + Sync + 'static) {
+    let _ = WINDOW.set(Box::new(f));
+}
+/// False if there is no window, only the browser.
+pub fn wish(w: Wish) -> bool {
+    WINDOW.get().map(|f| f(w)).is_some()
+}
+
+async fn window(Json(w): Json<Wish>) -> Answer {
+    Ok(Json(json!({ "window": wish(w) })))
+}
+
+#[cfg(feature = "window")]
+pub fn is_running() -> bool {
+    running().is_some()
+}
+#[cfg(feature = "window")]
+pub fn ask_to_stop() {
+    if is_running() {
+        let _ = fs::write(STOP, "");
+    }
+}
+#[cfg(feature = "window")]
+/// The bot finishes its step and saves before it ends.
+pub fn stop_and_wait(longest: std::time::Duration) {
+    ask_to_stop();
+    let start = std::time::Instant::now();
+    while is_running() && start.elapsed() < longest {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+#[cfg(feature = "window")]
+/// Brings the window of the program that is already open to the front.
+pub async fn show_other(url: &str) -> bool {
+    let Some((base, key)) = url.split_once("/?key=") else {
+        return false;
+    };
+    let sent = reqwest::Client::new()
+        .post(format!("{base}/api/window"))
+        .header("x-sf-bot", key)
+        .header("content-type", "application/json")
+        .body("\"show\"")
+        .send()
+        .await;
+    match sent {
+        Ok(r) => r.text().await.is_ok_and(|t| t.contains("true")),
+        Err(_) => false,
     }
 }
 
@@ -635,29 +717,41 @@ const GUI_LOCK: &str = "logs/gui.lock";
 const GUI_ADDRESS: &str = "logs/gui.address";
 const GUI_VERSION: &str = "logs/gui.version";
 
-pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
+pub struct Server {
+    /// With the key.
+    pub url: String,
+    listener: tokio::net::TcpListener,
+    app: Router,
+    _lock: fs::File,
+}
+impl Server {
+    pub async fn serve(self) -> Result<()> {
+        axum::serve(self.listener, self.app).await?;
+        Ok(())
+    }
+}
+pub enum Opened {
+    New(Server),
+    /// Someone started the program before. The address of the first one.
+    Old(String),
+}
+
+pub async fn open(port: Option<u16>) -> Result<Opened> {
     let version = startup::version();
     let folder = std::env::current_dir()?;
     startup::note(&format!("sf-bot {version}, data in {}", folder.display()));
-    println!("sf-bot {version}");
     fs::create_dir_all("logs")?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
         .open(GUI_LOCK)?;
-    // A second double click shows the GUI that is already open.
     if lock.try_lock().is_err() {
         // Otherwise a new download would show the old program without a word.
         if fs::read_to_string(GUI_VERSION).unwrap_or_default() != version {
             bail!("another version of sf-bot is still open. Close its window, then start this one again");
         }
-        let url = fs::read_to_string(GUI_ADDRESS)?;
-        println!("The GUI is already open: {url}");
-        if open_browser {
-            open::that(url)?;
-        }
-        return Ok(());
+        return Ok(Opened::Old(fs::read_to_string(GUI_ADDRESS)?));
     }
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
@@ -682,9 +776,11 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
         .route("/api/daemon", post(daemon))
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
+        .route("/api/window", post(window))
         .layer(middleware::from_fn(guard));
     let wanted = Config::load()?.gui_port;
-    // Only this computer can connect. A taken default port is no problem.
+    // Only this computer can connect. The same port each time keeps the choice
+    // of language and colors, but a taken one is no problem.
     let local = std::net::Ipv4Addr::LOCALHOST;
     let listener = match port {
         Some(p) => tokio::net::TcpListener::bind((local, p)).await,
@@ -694,20 +790,42 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
         },
     }
     .context("could not open a local port")?;
-    let url = format!("http://{}", listener.local_addr()?);
+    let address = format!("http://{}", listener.local_addr()?);
+    let url = format!("{address}/?key={}", key());
     fs::write(GUI_ADDRESS, &url)?;
     fs::write(GUI_VERSION, &version)?;
-    startup::note(&format!("GUI ready at {url}"));
+    startup::note(&format!("GUI ready at {address}"));
+    Ok(Opened::New(Server {
+        url,
+        listener,
+        app,
+        _lock: lock,
+    }))
+}
+
+/// Without a window of its own: `--browser` and `gui`.
+pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
+    println!("sf-bot {}", startup::version());
+    let server = match open(port).await? {
+        Opened::New(server) => server,
+        Opened::Old(url) => {
+            println!("The GUI is already open: {url}");
+            if open_browser {
+                open::that(url)?;
+            }
+            return Ok(());
+        }
+    };
+    let url = &server.url;
     println!("GUI: {url}");
     println!("Keep this window open. Closing it ends the GUI, a running bot goes on.");
     if open_browser {
-        if let Err(e) = open::that(&url) {
+        if let Err(e) = open::that(url) {
             startup::note(&format!("could not open the browser: {e}"));
             println!("Could not open the browser ({e}), please open the address yourself.");
         }
     }
-    axum::serve(listener, app).await?;
-    Ok(())
+    server.serve().await
 }
 
 #[cfg(test)]
@@ -817,12 +935,19 @@ mod tests {
             }
             m
         };
-        assert!(is_trusted(&h(&[("host", "127.0.0.1:8787")]), true));
-        assert!(!is_trusted(&h(&[("host", "evil.example:8787")]), true));
-        assert!(!is_trusted(&h(&[("host", "localhost:8787")]), false));
-        assert!(is_trusted(
-            &h(&[("host", "localhost:8787"), ("x-sf-bot", "1")]),
-            false
-        ));
+        let key = key();
+        let page = format!("a=b&key={key}");
+        let local = h(&[("host", "127.0.0.1:8787")]);
+        assert!(is_trusted(&local, "/lang.js", None));
+        assert!(is_trusted(&local, "/", Some(&page)));
+        assert!(!is_trusted(&local, "/", None));
+        assert!(!is_trusted(&local, "/", Some("key=")));
+        let evil = h(&[("host", "evil.example:8787"), ("x-sf-bot", key)]);
+        assert!(!is_trusted(&evil, "/api/status", None));
+        for (value, ok) in [(key, true), ("1", false), ("", false)] {
+            let x = h(&[("host", "localhost:8787"), ("x-sf-bot", value)]);
+            assert_eq!(is_trusted(&x, "/api/status", None), ok);
+        }
+        assert!(!is_trusted(&local, "/api/start", Some(&page)));
     }
 }

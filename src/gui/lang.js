@@ -3,6 +3,11 @@
 // its language is already the chosen one.
 const LANG=localStorage.getItem('lang')||((navigator.language||'').startsWith('de')?'de':'en');
 const EN={
+'Ja':'Yes',
+'Abbrechen':'Cancel',
+'Der Bot spielt noch. Soll er im Hintergrund weiterspielen? Dann holst du das Fenster über das Symbol in der Leiste zurück.':'The bot is still playing. Should it go on in the background? The icon in the bar brings the window back.',
+'Weiterspielen lassen':'Let it play',
+'Stoppen und beenden':'Stop and quit',
 'Für das nächste Gebäude sparen':'Save for the next building',
 'Mine, Einheiten und Halle lassen Holz, Stein und Silber dafür übrig':'The mine, units and the hall leave enough wood, stone and silver for it',
 'Einheiten lassen Seelen und Silber dafür übrig':'Units leave enough souls and silver for it',

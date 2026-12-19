@@ -72,7 +72,8 @@ input:invalid{border-color:var(--bad)}
 .card .face{flex:none;width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--on);display:grid;place-items:center;font-size:20px;font-weight:700}
 .card .what{display:grid;gap:2px;font-size:13px;color:var(--dim);min-width:0;overflow-wrap:anywhere}.card .what b{font-size:16px;color:var(--ink)}.state{display:flex;gap:7px;align-items:baseline}.state i{flex:none;width:10px;height:10px;border-radius:50%;background:#8a8a8a}.state.on i{background:#2e9e4f}.state.err i{background:var(--bad)}.state.err{color:var(--bad)}.state.load i{background:var(--accent);animation:blink 1s infinite alternate}.state.on span,.state.load span{color:var(--ink);font-weight:600}@keyframes blink{to{opacity:.25}}
 .spin{display:inline-block;width:14px;height:14px;margin-right:8px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;vertical-align:-2px;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
-.exp{font-style:normal;font-size:11px;font-weight:600;border:1px solid currentColor;border-radius:4px;padding:1px 5px;margin-left:8px;vertical-align:middle;white-space:nowrap;opacity:.8}
+.exp{font-style:normal;font-size:11px;font-weight:600;border:1px solid currentColor;border-radius:4px;padding:1px 5px;margin-left:8px;vertical-align:middle;white-space:nowrap;opacity:.8;flex:none;align-self:center}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--accent);border-radius:12px;padding:20px 24px;max-width:min(520px,90vw);font:inherit}dialog::backdrop{background:rgba(0,0,0,.55)}
 #msg{position:fixed;right:20px;bottom:20px;background:var(--ink);color:var(--bg);border-left:5px solid var(--accent);padding:12px 16px;border-radius:8px;max-width:420px}
 #msg:empty{display:none}
 @media(max-width:720px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{max-height:38vh}#view,#bar{padding-inline:16px}.row{grid-template-columns:minmax(0,1fr) 150px}.row.tall{grid-template-columns:minmax(0,1fr)}}
@@ -117,15 +118,27 @@ const planOf=m=>S.plan.find(p=>p.module===m);
 const next=m=>{const p=planOf(m);return h('p',{className:'note'},h('b',{},KIND[p.kind],': '),be(p.text),p.until?` (bis ${when(p.until)})`:'')};
 const meter=(v,max)=>h('div',{className:'meter'},h('i',{style:`width:${Math.min(100,max?100*v/max:0)}%`}));
 
-async function send(path,body,quiet){try{const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-SF-Bot':'1'},body:JSON.stringify(body||{})});if(!r.ok)throw Error(await r.text());return await r.json()}catch(e){if(quiet)return{error:e.message};say('Fehler: '+be(e.message));return false}}
-const ask=t=>confirm(tr(t));
+async function send(path,body,quiet){try{const r=await fetch('/api/'+path,{method:'POST',headers:HEAD,body:JSON.stringify(body||{})});if(!r.ok)throw Error(await r.text());return await r.json()}catch(e){if(quiet)return{error:e.message};say('Fehler: '+be(e.message));return false}}
+// The key of this start, see gui/mod.rs. Without it the server answers nothing.
+const HEAD={'Content-Type':'application/json','X-SF-Bot':new URLSearchParams(location.search).get('key')||''};
+// A window of its own has no confirm(), so the page brings one. Answers with the chosen button.
+const choose=(text,buttons)=>new Promise(done=>{
+  const d=h('dialog',{oncancel:()=>finish(null)},h('p',{},text),h('div',{className:'tools'},buttons.map(([value,name,cls],i)=>button('choice_'+i,name,()=>finish(value),cls))));
+  const finish=v=>{d.remove();done(v)};
+  document.body.append(d);d.showModal();d.querySelector('button:last-of-type').focus()});
+const ask=async t=>await choose(t,[[true,'Ja','go'],[false,'Abbrechen','']])===true;
+// Called by the window when the user closes it while the bot plays.
+async function closing(){
+  if(document.querySelector('dialog'))return;
+  const v=await choose('Der Bot spielt noch. Soll er im Hintergrund weiterspielen? Dann holst du das Fenster über das Symbol in der Leiste zurück.',[['hide','Weiterspielen lassen','go'],['quit','Stoppen und beenden','halt'],[null,'Abbrechen','']]);
+  if(v)send('window',v)}
 let timer;const say=t=>{msg.textContent=tr(t);clearTimeout(timer);timer=setTimeout(()=>msg.textContent='',6000)};
 
 const who_=()=>S.state?C().name:'deinem Charakter';
 function control(){
   const c=S.config,lim=[c.max_actions&&num(c.max_actions)+' Aktionen',c.max_minutes&&num(c.max_minutes)+' Minuten'].filter(Boolean).join(' oder ');
   return[h('div',{className:'tools'},
-    h('button',{id:'go',className:'btn go',disabled:S.running!=null||!S.state||isOut(),onclick:async()=>{if(!ask('Der Bot spielt jetzt wirklich mit '+who_()+'. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('start',{character:S.id})){say('Bot startet …');setTimeout(load,2500)}}},'Bot starten'),
+    h('button',{id:'go',className:'btn go',disabled:S.running!=null||!S.state||isOut(),onclick:async()=>{if(!await ask('Der Bot spielt jetzt wirklich mit '+who_()+'. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('start',{character:S.id})){say('Bot startet …');setTimeout(load,2500)}}},'Bot starten'),
     h('button',{id:'halt',className:'btn halt',disabled:S.running==null,onclick:async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(load,1500)}}},'Stoppen'),
     h('button',{id:'fresh',className:'btn',disabled:S.running!=null,onclick:fetchNow},'Spielstand holen')),
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Ein Start läuft ohne Limit, bis du stoppst. ',button('toLimits','Limits ändern',()=>go('settings'),'small')),
@@ -161,10 +174,10 @@ function accountNote(){
   if(isOut())return h('p',{className:'note'},h('b',{},'Abgemeldet. '),'Der Bot kann mit diesem Account nicht spielen. ',button('toLogin','Anmelden',()=>go('accounts'),'small'));
   if(l.state==='error')return h('p',{className:'note alarm'},h('b',{},'Problem mit dem Login: '),be(l.text),` (${when(l.at)}) `,button('toLogin','Zu den Accounts',()=>go('accounts'),'small'))}
 async function logOut(id){
-  if(!ask(`${id} abmelden? Ein laufender Bot wird gestoppt und das gespeicherte Passwort gelöscht. Einstellungen bleiben.`))return;
+  if(!await ask(`${id} abmelden? Ein laufender Bot wird gestoppt und das gespeicherte Passwort gelöscht. Einstellungen bleiben.`))return;
   say('Wird abgemeldet …');if(await send('logout',{id})){dirty=false;loginResult=null;say('Abgemeldet.');load(true)}}
 // One card per character that was loaded.
-const card=c=>h('button',{id:'card_'+c.id,className:'card'+(c.id===S.id?' mine':''),onclick:()=>{if(dirty&&!ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;chosen=c.id;localStorage.setItem('character',c.id);page='overview';history.replaceState(0,'','#overview');load(true)}},
+const card=c=>h('button',{id:'card_'+c.id,className:'card'+(c.id===S.id?' mine':''),onclick:async()=>{if(dirty&&!await ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;chosen=c.id;localStorage.setItem('character',c.id);page='overview';history.replaceState(0,'','#overview');load(true)}},
   face(c),
   h('span',{className:'what'},h('b',{},c.name),h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),h('span',{},c.server),h('span',{},h('span',{},num(c.silver),' Silber'),', ',h('span',{},num(c.mushrooms),' Pilze')),
    h('span',{},'Geladen: ',when(c.saved)),badge(c.account)));
@@ -191,7 +204,7 @@ async function logIn(account,pw){
 // One area by hand. The server still checks the allow list.
 function byHand(module,on){
   const p=planOf(module),off=S.running!=null||isOut()||!on,run=once=>async()=>{
-    if(!ask(once?`Jetzt wirklich einen Schritt spielen (${MOD[module]})? Geplant: ${be(p.text)}`:`Jetzt wirklich alles Fällige spielen (${MOD[module]})? Das kann mehrere Schritte und Silber kosten.`))return;
+    if(!await ask(once?`Jetzt wirklich einen Schritt spielen (${MOD[module]})? Geplant: ${be(p.text)}`:`Jetzt wirklich alles Fällige spielen (${MOD[module]})? Das kann mehrere Schritte und Silber kosten.`))return;
     if(await send('start',{character:S.id,only:module,once})){say('Wird ausgeführt …');setTimeout(()=>load(true),4000);setTimeout(()=>load(true),15000)}};
   return[h('h3',{},'Von Hand'),next(module),accountNote(),
    h('div',{className:'tools'},button('once','Nächsten Schritt ausführen',run(true),'',off||p.kind!=='do'),button('allDue','Alles Fällige erledigen',run(false),'',off||p.kind!=='do'))]}
@@ -366,7 +379,7 @@ function sorter(key,names,start,off,changed){
 const untested=k=>S.experimental.includes(k)&&h('i',{className:'exp'},'Experimentell');
 // What the bot would do with this area switched on. Asks the server, sends nothing to the game.
 const preview=key=>{const box=h('p',{className:'note',id:'preview'},'Lade …');
-  fetch(`/api/preview?character=${encodeURIComponent(S.id)}&area=${key}`).then(async r=>{if(!r.ok)throw Error(await r.text());const p=await r.json();box.replaceChildren(h('b',{},KIND[p.kind],': '),be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):''))}).catch(e=>box.textContent=be(e.message));
+  fetch(`/api/preview?character=${encodeURIComponent(S.id)}&area=${key}`,{headers:HEAD}).then(async r=>{if(!r.ok)throw Error(await r.text());const p=await r.json();box.replaceChildren(h('b',{},KIND[p.kind],': '),be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):''))}).catch(e=>box.textContent=be(e.message));
   return[h('h3',{},'Vorschau'),h('p',{className:'dim'},'Das würde der Bot hier als Nächstes tun, wenn nur dieser Bereich an ist. Berechnet aus dem gespeicherten Stand, gesendet wird nichts.'),box]};
 // Builds the rows for some settings. read() gives the values back.
 function form(keys,values,off){
@@ -394,7 +407,7 @@ const halted=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Zum 
 const live_=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Änderungen gelten ab seiner nächsten Entscheidung.');
 const unsaved=()=>h('span',{id:'unsaved',className:'bad',hidden:!dirty},'Noch nicht gespeichert');
 const diff=(now,old)=>Object.fromEntries(Object.entries(now).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(old[k])));
-const risky=out=>(out.spend_mushrooms||out.allow_dragon||out.max_beers_with_mushrooms>S.config.max_beers_with_mushrooms)&&!ask('Damit darf der Bot Pilze ausgeben, und zwar bei allen Charakteren. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?');
+const risky=async out=>(out.spend_mushrooms||out.allow_dragon||out.max_beers_with_mushrooms>S.config.max_beers_with_mushrooms)&&!await ask('Damit darf der Bot Pilze ausgeben, und zwar bei allen Charakteren. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?');
 // A page with switch, settings, buttons and below that what is going on.
 const controlPage=(id,info)=>()=>{
   const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings),m=p.mush&&form(p.mush,S.config);
@@ -404,7 +417,7 @@ const controlPage=(id,info)=>()=>{
      if(!f.ok()||m&&!m.ok())return;
      const mine=diff(f.read(),c.settings),all=m?diff(m.read(),S.config):{};
      if(!Object.keys(mine).length&&!Object.keys(all).length){dirty=false;draw();return say('Nichts geändert.')}
-     if(risky(all))return;
+     if(await risky(all))return;
      if(Object.keys(mine).length&&!await send('characters',{ids:[c.id],settings:mine}))return;
      if(Object.keys(all).length&&!await send('config',all))return;
      dirty=false;say('Gespeichert.');load(true)},'go'),
@@ -414,11 +427,11 @@ const GLOBAL=[['Spielen',['max_actions','max_minutes']],['Pausen',['min_delay_se
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
   return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live_(),
-   parts.map(([t,f])=>h('div',{className:t==='Pilze'?'mushbox':''},h('h3',{},t),f.rows)),h('div',{className:'tools save'},button('save','Speichern',()=>{
+   parts.map(([t,f])=>h('div',{className:t==='Pilze'?'mushbox':''},h('h3',{},t),f.rows)),h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!parts.every(([,f])=>f.ok()))return;
      const out=diff(Object.assign({},...parts.map(([,f])=>f.read())),S.config);
      if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
-     if(risky(out))return;
+     if(await risky(out))return;
      saved('config',out,'Gespeichert.')},'go'),unsaved())]}
 const idOf=a=>a.type==='local'?a.name+'@'+a.server:a.name;
 function accounts(){
@@ -430,7 +443,7 @@ function accounts(){
    resultBox(),table(['Name','Art','Server','Status','',''],list.map(a=>{const id=idOf(a),out=loginOf(id).state==='out';
      const again=h('input',{...on,id:'pw_'+id,type:'password',autocomplete:'current-password',placeholder:'Passwort','aria-label':'Passwort',onkeydown:e=>{if(e.key==='Enter')logIn(a,again)}});
      return[a.name,a.type==='local'?'Lokal':'S&F-Account',a.server||'alle',badge(id),
-      out?h('div',{className:'again'},again,button('in_'+id,'Anmelden',()=>logIn(a,again),'go small',off)):button('out_'+id,'Abmelden',()=>logOut(id),'small'),button('rm_'+id,'Account entfernen',()=>ask(`Account ${id} und sein gespeichertes Passwort entfernen?`)&&saved('account/remove',{id},'Entfernt.'),'small',off)]}),'Noch kein Account. Füge unten deinen ersten hinzu.'),
+      out?h('div',{className:'again'},again,button('in_'+id,'Anmelden',()=>logIn(a,again),'go small',off)):button('out_'+id,'Abmelden',()=>logOut(id),'small'),button('rm_'+id,'Account entfernen',async()=>await ask(`Account ${id} und sein gespeichertes Passwort entfernen?`)&&saved('account/remove',{id},'Entfernt.'),'small',off)]}),'Noch kein Account. Füge unten deinen ersten hinzu.'),
    h('h3',{},'Deine Charaktere'),cards(),
    h('h3',{},'Account hinzufügen oder Passwort ändern'),
    h('label',{className:'row'},h('span',{},'Art',h('small',{},'Ein S&F-Account enthält alle Charaktere, ein lokaler gilt nur auf einem Server')),type),
@@ -442,7 +455,7 @@ const me=()=>S.characters.find(c=>c.id===S.id);
 const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
 const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
 // Tested areas on or off, everything else off.
-const quick=(id,text,on)=>button(id,text,()=>{const c=me();if(ask(on?`Bei ${c.name} nur die getesteten Bereiche einschalten?`:`Bei ${c.name} alle Bereiche ausschalten?`))saved('characters',{ids:[c.id],settings:Object.fromEntries([...S.basic.map(k=>[k,on]),...S.experimental.map(k=>[k,false])])},'Gespeichert.')});
+const quick=(id,text,on)=>button(id,text,async()=>{const c=me();if(await ask(on?`Bei ${c.name} nur die getesteten Bereiche einschalten?`:`Bei ${c.name} alle Bereiche ausschalten?`))saved('characters',{ids:[c.id],settings:Object.fromEntries([...S.basic.map(k=>[k,on]),...S.experimental.map(k=>[k,false])])},'Gespeichert.')});
 const risks=()=>S.state?S.experimental.filter(k=>k!=='autoplay'&&me().settings[k]):[];
 function play(){
   const c=me(),cls=CLASS[c.class]||c.class,f=form(['goal','autoplay','order'],c.settings),others=S.characters.filter(x=>x.id!==c.id);
@@ -451,17 +464,17 @@ function play(){
   return[h('h2',{},'Ziel und Reihenfolge'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Alles Weitere stellst du auf der Seite des jeweiligen Bereichs ein.'),live_(),
    f.rows,h('div',{className:'tools save'},button('save','Speichern',()=>{const out=diff(f.read(),c.settings);if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}saved('characters',{ids:[c.id],settings:out},'Gespeichert.')},'go'),button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
    h('h3',{},'Schnellwahl'),h('p',{className:'dim'},'Schaltet nur die Bereiche um, alle anderen Werte bleiben.'),h('div',{className:'tools'},quick('onlyBasic','Nur Basis',true),quick('allOff','Alles aus',false)),
-   h('h3',{},'Alle Einstellungen auf einmal'),h('div',{className:'tools'},button('usePreset',`${cls}-Preset laden`,()=>ask(`Alle Einstellungen von ${c.name} durch das ${cls}-Preset ersetzen?`)&&saved('characters',{ids:[c.id],settings:presetOf(c.class)},'Preset geladen.')),
-    button('asPreset',`Als ${cls}-Preset speichern`,()=>ask('Die gespeicherten Einstellungen als Preset für neue Charaktere dieser Klasse nehmen?')&&saved('preset',{class:c.class,settings:c.settings},'Preset gespeichert.')),
-    others.length>0&&[h('label',{},'Kopieren von',from),button('copyFrom','Übernehmen',()=>ask(`Alle Einstellungen von ${c.name} ersetzen?`)&&saved('characters',{ids:[c.id],settings:S.characters.find(x=>x.id===from.value).settings},'Kopiert.'))]),
+   h('h3',{},'Alle Einstellungen auf einmal'),h('div',{className:'tools'},button('usePreset',`${cls}-Preset laden`,async()=>await ask(`Alle Einstellungen von ${c.name} durch das ${cls}-Preset ersetzen?`)&&saved('characters',{ids:[c.id],settings:presetOf(c.class)},'Preset geladen.')),
+    button('asPreset',`Als ${cls}-Preset speichern`,async()=>await ask('Die gespeicherten Einstellungen als Preset für neue Charaktere dieser Klasse nehmen?')&&saved('preset',{class:c.class,settings:c.settings},'Preset gespeichert.')),
+    others.length>0&&[h('label',{},'Kopieren von',from),button('copyFrom','Übernehmen',async()=>await ask(`Alle Einstellungen von ${c.name} ersetzen?`)&&saved('characters',{ids:[c.id],settings:S.characters.find(x=>x.id===from.value).settings},'Kopiert.'))]),
    h('h3',{},'Auf andere Charaktere kopieren'),others.length?[others.map((x,i)=>h('label',{className:'row'},h('span',{},label(x)),to[i])),
-    h('div',{className:'tools'},button('copyTo','Gespeicherte Werte kopieren',()=>{const ids=to.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(ask(`Einstellungen von ${c.name} auf ${ids.length} Charakter(e) kopieren? Deren Werte werden ersetzt.`))saved('characters',{ids,settings:c.settings},'Kopiert.')}))]
+    h('div',{className:'tools'},button('copyTo','Gespeicherte Werte kopieren',async()=>{const ids=to.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(await ask(`Einstellungen von ${c.name} auf ${ids.length} Charakter(e) kopieren? Deren Werte werden ersetzt.`))saved('characters',{ids,settings:c.settings},'Kopiert.')}))]
     :h('p',{className:'dim'},'Bisher ist nur ein Charakter bekannt. Weitere erscheinen nach „Spielstand holen“.')]}
 function nonstop(){
   const list=S.characters,boxes=list.map(c=>h('input',{type:'checkbox',role:'switch',id:'auto_'+c.id,checked:c.settings.autoplay,oninput:()=>{dirty=true;document.getElementById('unsaved').hidden=false}})),f=form(['daemon_check_minutes'],S.config);
   return[h('h2',{},'Dauerbetrieb',untested('autoplay')),h('p',{className:'dim'},'Der Bot spielt alle gewählten Charaktere nacheinander, bis du stoppst. Dazwischen schläft er, bis wieder etwas fertig ist.'),
    h('p',{className:'note'},h('b',{},'Noch nicht im echten Spiel getestet. '),'Die Limits für einen normalen Start gelten hier nicht.'),
-   h('div',{className:'tools'},button('daemonGo','Dauerbetrieb starten',async()=>{if(!ask('Der Bot spielt dann ohne Ende mit allen gewählten Charakteren, bis du stoppst. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('daemon')){say('Bot startet …');setTimeout(()=>load(true),2500)}},'go',S.running!=null||dirty||!list.some(c=>c.settings.autoplay&&loginOf(c.account).state!=='out')),
+   h('div',{className:'tools'},button('daemonGo','Dauerbetrieb starten',async()=>{if(!await ask('Der Bot spielt dann ohne Ende mit allen gewählten Charakteren, bis du stoppst. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('daemon')){say('Bot startet …');setTimeout(()=>load(true),2500)}},'go',S.running!=null||dirty||!list.some(c=>c.settings.autoplay&&loginOf(c.account).state!=='out')),
     button('daemonStop','Stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt',S.running==null)),
    h('h3',{},'Wer spielt mit?'),list.map((c,i)=>h('label',{className:'row'},h('span',{},label(c)),boxes[i])),f.rows,
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
@@ -475,9 +488,9 @@ function presets(){
   const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],used=new Set();
   const parts=[['Ziel und Reihenfolge',['goal','autoplay','order']],...Object.values(PAGE_OF).map(x=>[x.title,x.keys])].map(([t,keys])=>[t,keys.filter(x=>!used.has(x)&&used.add(x))]).map(([t,keys])=>[t,form(keys,presetOf(k))]);
   return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
-   h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:e=>{if(dirty&&!ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
+   h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:async e=>{if(dirty&&!await ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
    parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(([,f])=>f.ok())&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
-    button('dropPreset','Mitgeliefertes wiederherstellen',()=>ask('Dein eigenes Preset für diese Klasse verwerfen?')&&saved('preset',{class:k,settings:null},'Wiederhergestellt.'),'',!p.own),unsaved())]}
+    button('dropPreset','Mitgeliefertes wiederherstellen',async()=>await ask('Dein eigenes Preset für diese Klasse verwerfen?')&&saved('preset',{class:k,settings:null},'Wiederhergestellt.'),'',!p.own),unsaved())]}
 
 const gemRows=()=>Object.entries(C().equipment).filter(e=>e[1]).map(([s,i])=>[SLOT[s],itemName(i),socket(i)]);
 const loose=()=>C().inventory.backpack.filter(i=>i&&typ(i)[0]==='Gem');
@@ -536,7 +549,7 @@ const MENU=[['Bot',[['overview','Übersicht'],['nonstop','Dauerbetrieb'],['plan'
 const FREE=['accounts','log','settings','features','presets'];
 
 for(const[name,items]of MENU)menu.append(h('details',{open:true},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
-function go(id){if(dirty&&!ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0}
+async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0}
 function draw(){
   if(!PAGES[page])page='overview';
   pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},`${x.name}, ${x.server}: `,status_(x.account)[1])));pick.hidden=!S.characters.length;
@@ -554,9 +567,9 @@ function draw(){
   view.scrollTop=top;if(focus&&document.getElementById(focus))document.getElementById(focus).focus({preventScroll:true});
 }
 let last='',chosen=localStorage.getItem('character')||'';
-pick.onchange=()=>{if(dirty&&!ask('Änderungen verwerfen?')){pick.value=S.id;return}dirty=false;chosen=pick.value;localStorage.setItem('character',chosen);pick.blur();load(true)};
+pick.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){pick.value=S.id;return}dirty=false;chosen=pick.value;localStorage.setItem('character',chosen);pick.blur();load(true)};
 async function load(force){
-  try{const r=await fetch('/api/status?character='+encodeURIComponent(chosen));if(!r.ok)throw Error(await r.text());const t=await r.text();
+  try{const r=await fetch('/api/status?character='+encodeURIComponent(chosen),{headers:HEAD});if(!r.ok)throw Error(await r.text());const t=await r.text();
     // Do not redraw under the user's hands.
     const typing=/^(INPUT|SELECT)$/.test(document.activeElement.tagName);
     if(force||t!==last&&!dirty&&!typing||!S){last=t;S=JSON.parse(t);draw()}
@@ -565,7 +578,7 @@ document.documentElement.lang=LANG;
 for(const e of document.querySelectorAll('.look,#theme option'))e.firstChild.data=tr(e.firstChild.data);
 document.querySelector('nav').setAttribute('aria-label',tr('Menü'));who.textContent=tr('Lade …');
 lang.value=LANG;
-lang.onchange=()=>{if(dirty&&!ask('Änderungen verwerfen?')){lang.value=LANG;return}localStorage.setItem('lang',lang.value);location.reload()};
+lang.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){lang.value=LANG;return}localStorage.setItem('lang',lang.value);location.reload()};
 theme.value=localStorage.getItem('theme')||'';
 theme.onchange=()=>{localStorage.setItem('theme',theme.value);document.documentElement.dataset.theme=theme.value;theme.blur()};
 load();setInterval(load,4000);
