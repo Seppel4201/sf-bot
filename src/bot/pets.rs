@@ -2,6 +2,7 @@
 use super::{act, after_timer, nothing, timer_done, Decision, Memory};
 use crate::{
     config::Config,
+    mushrooms::Spend,
     settings::{PetFocus, Settings},
 };
 use chrono::{DateTime, Local};
@@ -105,8 +106,9 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         }
     }
     if play.pets_explore {
+        let paid = |t| !timer_done(t, now) && cfg.purse.skip(Spend::Pet, t, now);
         match pets.next_free_exploration {
-            Some(t) if timer_done(t, now) => {
+            Some(t) if timer_done(t, now) || paid(t) => {
                 if let Some((chance, habitat, enemy_pos, pet)) =
                     explore(pets).filter(|best| best.0 * 100.0 >= f64::from(play.pets_min_chance))
                 {
@@ -117,7 +119,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                             chance * 100.0
                         ),
                         Command::FightPetDungeon {
-                            use_mush: false,
+                            use_mush: !timer_done(t, now),
                             habitat,
                             enemy_pos,
                             player_pet_id: pet.id,

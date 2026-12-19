@@ -11,6 +11,7 @@ mod daemon;
 mod gui;
 mod home;
 mod login;
+mod mushrooms;
 mod player;
 mod profiles;
 mod settings;
@@ -61,9 +62,10 @@ fn id(host: &str, name: &str) -> String {
 /// preset of its class, so there is nothing to set up by hand.
 fn config_for(cfg: &Config, account: &str, host: &str, gs: &GameState) -> Result<Config> {
     let c = &gs.character;
-    let play = Store::new(".").ensure(&id(host, &c.name), account, c.class)?;
+    let file = Store::new(".").ensure(&id(host, &c.name), account, c.class)?;
     Ok(Config {
-        play,
+        play: file.settings,
+        mushrooms: file.mushrooms,
         ..cfg.clone()
     })
 }
@@ -71,8 +73,10 @@ fn config_for(cfg: &Config, account: &str, host: &str, gs: &GameState) -> Result
 /// The settings as they are now, read again while the bot runs.
 fn current_config(id: &str) -> Result<Config> {
     let file = Store::new(".").character(id)?;
+    let file = file.context("the character has no settings")?;
     Ok(Config {
-        play: file.context("the character has no settings")?.settings,
+        play: file.settings,
+        mushrooms: file.mushrooms,
         ..Config::load()?
     })
 }

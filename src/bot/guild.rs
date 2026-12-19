@@ -1,7 +1,7 @@
 //! Guild: only takes part in what the guild does anyway. Never joins a guild,
 //! never writes, never starts an attack. Not live-tested.
 use super::{act, after_timer, nothing, timer_done, Decision, Memory};
-use crate::config::Config;
+use crate::{config::Config, mushrooms::Spend};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -59,11 +59,12 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     let hydra = &g.hydra;
     if play.guild_hydra && g.own_pet_lvl > 0 && hydra.remaining_fights > 0 && hydra.current_life > 0
     {
-        let fight = Command::GuildPetBattle {
-            use_mushroom: false,
-        };
+        let pay = hydra
+            .next_battle
+            .is_some_and(|t| !timer_done(t, now) && cfg.purse.skip(Spend::Hydra, t, now));
+        let fight = Command::GuildPetBattle { use_mushroom: pay };
         match hydra.next_battle {
-            Some(t) if !timer_done(t, now) => {
+            Some(t) if !timer_done(t, now) && !pay => {
                 return Decision::WaitUntil(after_timer(t), "hydra timer".into());
             }
             Some(_) if !mem.refused(&fight) => return act("Fight the hydra", fight),

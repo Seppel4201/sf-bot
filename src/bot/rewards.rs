@@ -1,6 +1,6 @@
 //! Free rewards: unlocks, calendars, the free wheel spin and task chests.
 use super::{act, nothing, timer_done, wheel, Decision, Memory};
-use crate::settings::Settings;
+use crate::config::Config;
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -12,7 +12,8 @@ fn worth_opening(chests: &[RewardChest; 3], pos: usize) -> bool {
     chests[pos].required_points > 0 && !chests[pos].rewards.is_empty()
 }
 
-pub fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local>) -> Decision {
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
+    let play = &cfg.play;
     if play.reward_unlocks {
         if let Some(unlockable) = gs.pending_unlocks.first().copied() {
             return act(
@@ -41,6 +42,14 @@ pub fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local
                 let free = wheel::next(list, now).map(wheel::spin);
                 if let Some(spin) = free.filter(|c| !mem.refused(c)) {
                     return act("Free spin on the wheel", spin);
+                }
+                let basic = list.iter().find(|w| w.kind == 0);
+                let paid = wheel::paid_spin();
+                if basic.is_some_and(|w| (1..wheel::MAX_TURNS).contains(&w.turns_today))
+                    && cfg.purse.allows(&paid)
+                    && !mem.refused(&paid)
+                {
+                    return act("Spin the wheel for a mushroom", paid);
                 }
             }
             _ if mem.refused(&wheel::look()) => {}
@@ -86,8 +95,14 @@ pub fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::state;
+    use super::super::tests::{cfg, state};
     use super::*;
+    use crate::settings::Settings;
+
+    fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local>) -> Decision {
+        let play = play.clone();
+        super::decide(gs, &Config { play, ..cfg() }, mem, now)
+    }
 
     #[test]
     fn empty_event_chests_are_not_opened() {

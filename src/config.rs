@@ -1,7 +1,13 @@
 //! Global settings from config.toml. Every default is the safe choice.
-use crate::{account::Account, settings::Settings, today::Today};
+use crate::{
+    account::Account,
+    mushrooms::{Mushrooms, Purse},
+    settings::Settings,
+    today::Today,
+};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use sf_api::gamestate::GameState;
 use std::fs;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -14,9 +20,6 @@ pub struct Config {
     #[serde(skip_serializing)]
     pub more_accounts: Vec<String>,
     pub server: String,
-    pub spend_mushrooms: bool,
-    pub max_beers_with_mushrooms: u8,
-    pub allow_dragon: bool,
     pub min_delay_secs: u64,
     pub max_delay_secs: u64,
     pub sleep_from_hour: u32,
@@ -35,6 +38,11 @@ pub struct Config {
     /// How the current character plays. Comes from characters/, not from here.
     #[serde(skip)]
     pub play: Settings,
+    #[serde(skip)]
+    pub mushrooms: Mushrooms,
+    /// What is left of them today, see `for_now`.
+    #[serde(skip)]
+    pub purse: Purse,
 }
 
 impl Default for Config {
@@ -44,9 +52,6 @@ impl Default for Config {
             username: String::new(),
             more_accounts: Vec::new(),
             server: String::new(),
-            spend_mushrooms: false,
-            max_beers_with_mushrooms: 0,
-            allow_dragon: false,
             min_delay_secs: 3,
             max_delay_secs: 9,
             sleep_from_hour: 2,
@@ -58,6 +63,8 @@ impl Default for Config {
             gui_port: 8787,
             daemon_check_minutes: 30,
             play: Settings::default(),
+            mushrooms: Mushrooms::default(),
+            purse: Purse::default(),
         }
     }
 }
@@ -98,9 +105,10 @@ impl Config {
         Ok(cfg)
     }
 
-    /// Every area keeps the larger one of the fixed amount and the daily share.
-    pub fn with_reserve(&self, today: &Today) -> Self {
+    /// With the silver to keep and the mushrooms that are left to spend.
+    pub fn for_now(&self, today: &Today, gs: &GameState) -> Self {
         let mut cfg = self.clone();
+        cfg.purse = Purse::new(&self.mushrooms, today, gs.character.mushrooms);
         cfg.play.silver_reserve = today.reserve(&cfg.play);
         cfg
     }
@@ -180,9 +188,10 @@ mod tests {
     #[test]
     fn an_empty_config_is_fine_and_safe() {
         let cfg = Config::parse("").unwrap();
-        assert!(cfg.accounts.is_empty() && !cfg.spend_mushrooms);
-        // Old files still have this switch.
-        let old = Config::parse("dry_run = true\nmin_delay_secs = 4").unwrap();
+        assert!(cfg.accounts.is_empty() && cfg.mushrooms.per_day == 0);
+        // Old files still have these switches. They allow nothing any more.
+        let old =
+            Config::parse("dry_run = true\nspend_mushrooms = true\nmin_delay_secs = 4").unwrap();
         assert_eq!(old.min_delay_secs, 4);
     }
 

@@ -1,10 +1,10 @@
 //! Buys gear and potions that cost silver only and beat training per silver.
 //! The backpack module then equips or drinks them.
 use super::{act, items, nothing, training, Decision};
-use crate::{config::Config, profiles::profile, settings::Settings};
+use crate::{config::Config, mushrooms::Spend, profiles::profile, settings::Settings};
 use chrono::{DateTime, Local};
 use sf_api::{
-    command::Command,
+    command::{Command, ShopType},
     gamestate::{
         items::{Item, ItemType},
         GameState,
@@ -70,7 +70,19 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
                 item_ident: i.command_ident(),
             },
         ),
-        None => nothing("no offer beats training"),
+        None => {
+            // Both shops in turn, the one with the gear first.
+            let shop = match (gear, potions) {
+                (true, _) if cfg.purse.used(Spend::Shop) % 2 == 0 || !potions => ShopType::Weapon,
+                (false, false) => return nothing("no offer beats training"),
+                _ => ShopType::Magic,
+            };
+            let command = Command::RefreshShop { shop };
+            if budget > 0 && cfg.purse.allows(&command) {
+                return act(format!("New offers in the {shop:?} shop"), command);
+            }
+            nothing("no offer beats training")
+        }
     }
 }
 

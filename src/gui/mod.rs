@@ -229,15 +229,15 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
     let mut characters = Vec::new();
     for k in &all {
         let c = &k.gs.character;
-        let (account, play) = match store.character(&k.id).map_err(bad)? {
-            Some(f) => (f.account, f.settings),
-            None => (cfg.first_account(), store.preset(c.class).map_err(bad)?),
+        let file = match store.character(&k.id).map_err(bad)? {
+            Some(f) => f,
+            None => CharacterFile::new(&cfg.first_account(), store.preset(c.class).map_err(bad)?),
         };
         characters.push(json!({
             "id": k.id, "name": c.name, "class": c.class, "level": c.level,
             "silver": c.silver, "mushrooms": c.mushrooms, "saved": k.saved,
             "server": k.id.split_once('_').map(|(host, _)| host),
-            "account": account, "settings": play,
+            "account": file.account, "settings": file.settings, "mushrooms_paid": file.mushrooms,
         }));
     }
     let mut presets = serde_json::Map::new();
@@ -263,12 +263,18 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         let k = &all[i];
         let play = serde_json::from_value(out["characters"][i]["settings"].clone())
             .map_err(|e| bad(e.into()))?;
-        let cfg = Config { play, ..cfg };
+        let mushrooms = serde_json::from_value(out["characters"][i]["mushrooms_paid"].clone())
+            .map_err(|e| bad(e.into()))?;
+        let cfg = Config {
+            play,
+            mushrooms,
+            ..cfg
+        };
         out["id"] = json!(k.id);
         out["state"] = k.raw.clone();
         out["saved"] = json!(k.saved);
         let today = today(k);
-        out["plan"] = plan(&k.gs, &cfg.with_reserve(&today));
+        out["plan"] = plan(&k.gs, &cfg.for_now(&today, &k.gs));
         out["reserve"] = json!(today.reserve(&cfg.play));
         out["today"] = json!(today);
         out["profile"] = profile(&k.gs);
@@ -307,10 +313,10 @@ async fn save_characters(Json(new): Json<SaveCharacters>) -> Answer {
             .character(&k.id)
             .and_then(|f| match f {
                 Some(f) => Ok(f),
-                None => Ok(CharacterFile {
-                    account: cfg.first_account(),
-                    settings: store.preset(k.gs.character.class)?,
-                }),
+                None => Ok(CharacterFile::new(
+                    &cfg.first_account(),
+                    store.preset(k.gs.character.class)?,
+                )),
             })
             .map_err(bad)?;
         file.settings = file.settings.with(&new.settings).map_err(bad)?;
@@ -319,6 +325,31 @@ async fn save_characters(Json(new): Json<SaveCharacters>) -> Answer {
     for (id, file) in files {
         store.save_character(id, &file).map_err(bad)?;
     }
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct SaveMushrooms {
+    /// One at a time, so nothing that costs mushrooms is ever copied.
+    id: String,
+    changes: serde_json::Map<String, Value>,
+}
+
+async fn save_mushrooms(Json(new): Json<SaveMushrooms>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    let Some(k) = known().into_iter().find(|k| k.id == new.id) else {
+        return Err(fail(StatusCode::BAD_REQUEST, "unknown character"));
+    };
+    let (store, cfg) = (Store::new("."), Config::load().map_err(bad)?);
+    let mut file = match store.character(&k.id).map_err(bad)? {
+        Some(f) => f,
+        None => {
+            let play = store.preset(k.gs.character.class).map_err(bad)?;
+            CharacterFile::new(&cfg.first_account(), play)
+        }
+    };
+    file.mushrooms = file.mushrooms.with(&new.changes).map_err(bad)?;
+    store.save_character(&k.id, &file).map_err(bad)?;
     Ok(Json(json!({})))
 }
 
@@ -430,15 +461,16 @@ async fn preview(Query(q): Query<HashMap<String, String>>) -> Answer {
         .iter()
         .find(|k| Some(&k.id) == q.get("character"))
         .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "unknown character"))?;
-    let play = match Store::new(".").character(&k.id).map_err(bad)? {
-        Some(f) => f.settings,
-        None => Settings::builtin(k.gs.character.class),
+    let file = match Store::new(".").character(&k.id).map_err(bad)? {
+        Some(f) => f,
+        None => CharacterFile::new("", Settings::builtin(k.gs.character.class)),
     };
     let cfg = Config {
-        play,
+        play: file.settings,
+        mushrooms: file.mushrooms,
         ..Config::load().map_err(bad)?
     }
-    .with_reserve(&today(k));
+    .for_now(&today(k), &k.gs);
     let key = q.get("area").map_or("", String::as_str);
     let d = would_do(&k.gs, &cfg, key).map_err(bad)?;
     Ok(Json(describe(d)))
@@ -476,11 +508,8 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 12] = [
+    const EDITABLE: [&str; 9] = [
         "server",
-        "spend_mushrooms",
-        "max_beers_with_mushrooms",
-        "allow_dragon",
         "min_delay_secs",
         "max_delay_secs",
         "sleep_from_hour",
@@ -491,8 +520,15 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "daemon_check_minutes",
     ];
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
-    // A switch of older versions.
-    doc.remove("dry_run");
+    // Switches of older versions.
+    for old in [
+        "dry_run",
+        "spend_mushrooms",
+        "max_beers_with_mushrooms",
+        "allow_dragon",
+    ] {
+        doc.remove(old);
+    }
     // The old limits, under their new names.
     let now = Config::parse(raw)?;
     for (old, name, value) in [
@@ -812,6 +848,7 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/logout", post(log_out))
         .route("/api/account/remove", post(remove_account))
         .route("/api/characters", post(save_characters))
+        .route("/api/mushrooms", post(save_mushrooms))
         .route("/api/preset", post(save_preset))
         .route("/api/start", post(start))
         .route("/api/stop", post(stop))
@@ -922,8 +959,16 @@ mod tests {
         for v in [json!(Settings::default()), json!(Config::default())] {
             keys.extend(v.as_object().unwrap().keys().cloned());
         }
+        keys.extend(
+            json!(crate::mushrooms::Mushrooms::default())
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned(),
+        );
         for key in keys.iter().filter(|k| *k != "accounts") {
-            assert!(PAGE.contains(&format!("{key}:['")), "{key} has no field");
+            let field = ["['", "N('"].map(|start| format!("{key}:{start}"));
+            assert!(field.iter().any(|f| PAGE.contains(f)), "{key} has no field");
             assert!(PAGE.contains(&format!("'{key}'")), "{key} is on no page");
         }
     }

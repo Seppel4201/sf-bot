@@ -5,10 +5,13 @@ use super::timer_done;
 use chrono::{DateTime, Local};
 use sf_api::command::Command;
 
-/// The only payment this bot knows. 1 would be mushrooms, 2 lucky coins.
+/// 2 would be lucky coins.
 const FREE: &str = "4";
+const PAID: &str = "1";
 const ENTER: &str = "WheelOfFortuneEnter";
 const SPIN: &str = "WheelOfFortuneSpin";
+/// Official FAQ: turns per day on one wheel.
+pub const MAX_TURNS: u32 = 20;
 /// Basic, basic plus, advanced, winter and winter special.
 const WHEELS: u8 = 5;
 
@@ -31,6 +34,14 @@ pub fn spin(kind: u8) -> Command {
     Command::Custom {
         cmd_name: SPIN.into(),
         arguments: vec![kind.to_string(), FREE.into()],
+    }
+}
+
+/// The basic wheel for one mushroom. The only paid one this bot knows.
+pub fn paid_spin() -> Command {
+    Command::Custom {
+        cmd_name: SPIN.into(),
+        arguments: vec!["0".into(), PAID.into()],
     }
 }
 

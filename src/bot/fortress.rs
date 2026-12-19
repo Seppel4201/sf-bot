@@ -1,7 +1,7 @@
 //! Fortress: collect, build, mine gems, train defenders. Not live-tested.
 //! Attacks on other fortresses are left out, their strength is not in the state.
 use super::{act, after_timer, nothing, timer_done, Decision, Memory};
-use crate::{config::Config, settings::Settings};
+use crate::{config::Config, mushrooms::Spend, settings::Settings};
 use chrono::{DateTime, Local};
 use sf_api::{
     command::Command,
@@ -117,14 +117,34 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                 },
             );
         }
+        if let Some(mushrooms) = cfg.purse.finish(Spend::Fortress, end, now) {
+            let command = Command::FortressBuildFinish { f_type, mushrooms };
+            if !mem.refused(&command) {
+                return act(
+                    format!("Finish building {f_type:?} for {mushrooms} mushrooms"),
+                    command,
+                );
+            }
+        }
         wait = Some((end, "fortress building"));
     }
     if let Some(end) = f.gem_search.finish {
+        let room = gs.character.inventory.free_slot().is_some();
+        let cost = cfg.purse.finish(Spend::GemMine, end, now);
+        if let Some(mushrooms) = cost.filter(|_| room && !timer_done(end, now)) {
+            let command = Command::FortressGemStoneSearchFinish { mushrooms };
+            if !mem.refused(&command) {
+                return act(
+                    format!("Finish the gem search for {mushrooms} mushrooms"),
+                    command,
+                );
+            }
+        }
         if !timer_done(end, now) {
             if wait.is_none_or(|(t, _)| end < t) {
                 wait = Some((end, "gem mine"));
             }
-        } else if gs.character.inventory.free_slot().is_some() {
+        } else if room {
             return act(
                 "Collect the gem from the mine",
                 Command::FortressGemStoneSearchFinish { mushrooms: 0 },

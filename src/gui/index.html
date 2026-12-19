@@ -163,7 +163,7 @@ function control(){
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Er spielt, bis du stoppst. Ist nichts fällig, wartet er auf den nächsten Timer. ',lim&&button('toLimits','Limits ändern',()=>go('settings'),'small')),
    S.characters.length>1&&[h('h3',{},'Wer spielt mit?'),h('p',{className:'dim'},'Alle gewählten kommen nacheinander dran.'),S.characters.map(x=>{const box=h('input',{type:'checkbox',role:'switch',id:'play_'+x.id,checked:team().includes(x.id),disabled:S.running!=null||!canPlay(x),onchange:()=>{const ids=team().filter(i=>i!==x.id);if(box.checked)ids.push(x.id);if(!ids.length){box.checked=true;return say('Mindestens einer muss mitspielen.')}localStorage.setItem('team',JSON.stringify(ids))}});return h('label',{className:'row'},h('span',{},label(x)),box)})],
    accountNote()]}
-const todayFacts=()=>{const t=S.today;return[h('h3',{},'Heute'),facts([['Aktionen',num(t.steps)],['Erfahrung',num(t.xp)],['Silber verdient',num(t.silver_earned)],['Silber ausgegeben',num(t.silver_spent)],['Silber-Reserve',num(S.reserve)],['Pilze gefunden',num(t.mushrooms_found)],['Pilze ausgegeben',num(t.mushrooms_spent)]])]};
+const todayFacts=()=>{const t=S.today;return[h('h3',{},'Heute'),facts([['Aktionen',num(t.steps)],['Erfahrung',num(t.xp)],['Silber verdient',num(t.silver_earned)],['Silber ausgegeben',num(t.silver_spent)],['Silber-Reserve',num(S.reserve)],['Pilze gefunden',num(t.mushrooms_found)],['Pilze ausgegeben',me().mushrooms_paid.per_day?`${num(t.mushrooms_spent)} von ${num(me().mushrooms_paid.per_day)}`:num(t.mushrooms_spent)]])]};
 // The last login of an account. Empty if there was none yet.
 const loginOf=id=>S.logins[id]||{};
 const myAccount=()=>S.state?me().account:S.config.accounts.length?idOf(S.config.accounts[0]):'';
@@ -237,7 +237,7 @@ const FEATURES=[
 ['Ausrüstung und Rucksack','ja','Legt Besseres an, verkauft Schlechteres, behält Epische und Legendäre. Live getestet.'],
 ['Laden','ja','Nur für Silber, wenn es mehr bringt als Training. Live getestet.'],
 ['Tränke','ja','Passend zur Klasse, ersetzt nie stärkere. Live getestet.'],
-['Reittier','ja','Kuh oder Pferd. Tiger und Drache kosten Pilze und sind gesperrt.'],
+['Reittier','ja','Kuh oder Pferd. Tiger und Drache nur, wenn du Pilze dafür freigibst.'],
 ['Dungeons und Portal','ja','Ab 30 % simulierter Chance. Beide live getestet.'],
 ['Belohnungen','ja','Kalender, Adventskalender, Gratis-Dreh, Aufgabentruhen, Postfach, Freischaltungen. Truhe, Glücksrad, Postfach und Freischaltung live getestet.'],
 ['Edelsteine, auch legendäre','teil','Erkennt, bewertet und setzt sie in leere Sockel. Items mit legendärem Stein werden nie verkauft. Nicht live getestet.'],
@@ -359,13 +359,31 @@ limit_actions:['Ein Start endet nach (Aktionen)','0 heißt ohne Limit','int',{mi
 min_delay_secs:['Kürzeste Pause (Sekunden)','Zwischen zwei Aktionen, mindestens 3','int',{min:3,max:600}],max_delay_secs:['Längste Pause (Sekunden)','','int',{min:3,max:600}],
 sleep_from_hour:['Nachtpause ab (Uhr)','','int',{min:0,max:23}],sleep_to_hour:['Nachtpause bis (Uhr)','Gleiche Zeit heißt keine Pause','int',{min:0,max:23}],
 daemon_check_minutes:['Nachsehen spätestens alle (Minuten)','Früher, sobald etwas fertig ist, aber nie öfter als alle 5 Minuten','int',{min:10,max:240}],
-gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,max:65535}],
-spend_mushrooms:['Pilze ausgeben','Hauptschalter für Bier und Drache','mush'],
-max_beers_with_mushrooms:['Bier am Tag','Ein Pilz pro Bier. Wirkt nur, wenn Pilze erlaubt sind.','int',{min:0,max:12}],
-allow_dragon:['Drache mieten','25 Pilze. Wirkt nur, wenn Pilze erlaubt sind.','mush']};
+gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,max:65535}]};
+// What may cost mushrooms. Belongs to one character and is never copied.
+const N=(t,d,max=100)=>[t,d,'int',{min:0,max}];
+const MUSH={
+per_day:N('Budget am Tag','So viele Pilze darf der Bot an einem Tag höchstens ausgeben, alles zusammen. 0 heißt: keinen einzigen.',1000),
+keep:N('Nie unter','So viele Pilze bleiben immer übrig',1e6),
+beer:N('Bier','1 Pilz. Bringt neue Abenteuerlust, wenn sie verbraucht ist.'),
+quest_skips:N('Quest sofort beenden','1 Pilz. Nur, wenn keine Sanduhr hilft.'),
+expedition_skips:N('Expedition: Wartezeit überspringen','1 Pilz. Nur, wenn keine Sanduhr hilft.'),
+arena_skips:N('Arena ohne Wartezeit','1 Pilz pro Kampf. Die Siegchance muss trotzdem passen.'),
+dungeon_skips:N('Dungeon oder Turm ohne Wartezeit','1 Pilz pro Kampf. Die Siegchance muss trotzdem passen.'),
+pet_skips:N('Haustier-Erkundung ohne Wartezeit','1 Pilz pro Kampf'),
+hydra_skips:N('Hydra ohne Wartezeit','1 Pilz pro Kampf'),
+hellevator_fights:N('Hellevator ohne Schlüsselkarte','1 Pilz pro Kampf, erst wenn keine Karte mehr da ist'),
+wheel_spins:N('Glücksrad, zusätzliche Drehung','1 Pilz, nach der kostenlosen',20),
+shop_refreshes:N('Neue Angebote im Laden','1 Pilz. Nur, wenn kein Angebot etwas taugt.'),
+gem_extracts:N('Seltenen Stein beim Schmied retten','10 Pilze. Nur, wenn Metall und Splitter nicht reichen.'),
+fortress_finishes:N('Festung: Bau sofort beenden','1 Pilz je angefangene 10 Minuten'),
+gem_mine_finishes:N('Edelsteinmine sofort beenden','1 Pilz je angefangene 10 Minuten'),
+underworld_finishes:N('Unterwelt: Bau sofort beenden','1 Pilz je angefangene 10 Minuten'),
+finish_max:['Sofort beenden höchstens für (Pilze)','Teurere Bauten wartet der Bot ab','int',{min:1,max:100}],
+mount:['Reittier für Pilze','Tiger: 1 Pilz und 1.000 Silber. Drache: 25 Pilze.','sel',{no:'Keins, nur für Silber',tiger:'Tiger',dragon:'Drache'}]};
 // The control pages: area, main switch, more settings, mushroom settings.
 const PAGE_OF={
-quests:{title:'Quests',area:'Tavern',keys:['quests','goal','use_glasses','glass_min_secs','glass_reserve'],mush:['spend_mushrooms','max_beers_with_mushrooms']},
+quests:{title:'Quests',area:'Tavern',keys:['quests','goal','use_glasses','glass_min_secs','glass_reserve']},
 expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','expedition_loot','use_glasses','glass_min_secs','glass_reserve']},
 guard:{title:'Stadtwache',area:'Tavern',keys:['guard','guard_hours','guard_night']},
 arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance']},
@@ -378,7 +396,7 @@ gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items',
 shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','silver_reserve_pct','silver_reserve']},
 potions:{title:'Tränke',area:'Items',keys:['drink_potions','potion_main','potion_constitution','potion_luck']},
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items']},
-mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best'],mush:['spend_mushrooms','allow_dragon']},
+mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','hellevator_reserve']},
@@ -404,10 +422,10 @@ const preview=key=>{const box=h('p',{className:'note',id:'preview'},'Lade …');
   fetch(`/api/preview?character=${encodeURIComponent(S.id)}&area=${key}`,{headers:HEAD}).then(async r=>{if(!r.ok)throw Error(await r.text());const p=await r.json();box.replaceChildren(h('b',{},KIND[p.kind],': '),be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):''))}).catch(e=>box.textContent=be(e.message));
   return[h('h3',{},'Vorschau'),h('p',{className:'dim'},'Das würde der Bot hier als Nächstes tun, wenn nur dieser Bereich an ist. Berechnet aus dem gespeicherten Stand, gesendet wird nichts.'),box]};
 // Builds the rows for some settings. read() gives the values back.
-function form(keys,values,off){
+function form(keys,values,off,fields=FIELD){
   const f={},sum=h('p',{className:'dim',role:'status'});
   const changed=()=>{dirty=true;const n=document.getElementById('unsaved');if(n)n.hidden=false;total()};
-  const rows=keys.map((k,i)=>{const[t,d,kind,o={}]=FIELD[k],v=values[k],on={oninput:changed,id:'set_'+k,disabled:!!off};
+  const rows=keys.map((k,i)=>{const[t,d,kind,o={}]=fields[k],v=values[k],on={oninput:changed,id:'set_'+k,disabled:!!off};
     if(kind==='order'){const s=sorter(k,o,v,off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'},h('span',{},t,d&&h('small',{},d)),s.el)}
     let el,show=null;
     if(kind==='bool'||kind==='mush')el=h('input',{...on,type:'checkbox',checked:v,role:'switch'});
@@ -429,31 +447,41 @@ const halted=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Zum 
 const live_=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Änderungen gelten ab seiner nächsten Entscheidung.');
 const unsaved=()=>h('span',{id:'unsaved',className:'bad',hidden:!dirty},'Noch nicht gespeichert');
 const diff=(now,old)=>Object.fromEntries(Object.entries(now).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(old[k])));
-const risky=async out=>(out.spend_mushrooms||out.allow_dragon||out.max_beers_with_mushrooms>S.config.max_beers_with_mushrooms)&&!await ask('Damit darf der Bot Pilze ausgeben, und zwar bei allen Charakteren. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?');
+// Mushrooms can be bought with real money, so they get a page and a question of their own.
+const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']],['Reittier',['mount']]];
+function mushrooms(){
+  const c=me(),now=c.mushrooms_paid,t=S.today,parts=MUSH_PARTS.map(([n,keys])=>[n,form(keys,now,false,MUSH)]);
+  return[h('h2',{},'Pilze'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Steht in keinem Preset und wird nie kopiert.'),live_(),
+   facts([['Pilze',num(C().mushrooms)],['Heute vom Bot ausgegeben',`${num(t.mushrooms_spent)} von ${num(now.per_day)}`]]),
+   h('p',{className:'note'},h('b',{},now.per_day?'Der Bot darf Pilze ausgeben. ':'Der Bot gibt keine Pilze aus. '),'Dafür braucht es immer beides: ein Budget am Tag und eine Zahl bei der Aktion. Fehlen mehr Pilze als eingeplant, hört der Bot sofort auf.'),
+   h('p',{className:'note'},h('b',{},'Experimentell: '),'Keine dieser Aktionen lief bisher im echten Spiel. Die Preise für Bier, Arena, Laden, Glücksrad, Edelstein und Hellevator stehen in der Playa-FAQ, die anderen sind angenommen.'),
+   h('div',{className:'mushbox'},parts.map(([n,f])=>[h('h3',{},n),f.rows])),
+   h('div',{className:'tools save'},button('save','Speichern',async()=>{
+     if(!parts.every(([,f])=>f.ok()))return;
+     const next=Object.assign({},...parts.map(([,f])=>f.read())),out=diff(next,now);
+     if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
+     const more=next.per_day>0&&Object.entries(out).some(([k,v])=>k==='keep'?v<now.keep:k==='mount'?v!=='no':v>now[k]);
+     if(more&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(next.per_day)} Pilze am Tag ausgeben, bis nur noch ${num(next.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
+     saved('mushrooms',{id:c.id,changes:out},'Gespeichert.')},'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
 // A page with switch, settings, buttons and below that what is going on.
 const controlPage=(id,info)=>()=>{
-  const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings),m=p.mush&&form(p.mush,S.config);
+  const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings);
   return[h('h2',{},p.title,untested(p.keys[0])),live_(),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),f.rows,
-   m&&h('div',{className:'mushbox'},h('h3',{},'Pilze'),h('p',{className:'dim'},'Gilt für alle Charaktere. Steht in keinem Preset und wird nie kopiert.'),m.rows),
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
-     if(!f.ok()||m&&!m.ok())return;
-     const mine=diff(f.read(),c.settings),all=m?diff(m.read(),S.config):{};
-     if(!Object.keys(mine).length&&!Object.keys(all).length){dirty=false;draw();return say('Nichts geändert.')}
-     if(await risky(all))return;
-     if(Object.keys(mine).length&&!await send('characters',{ids:[c.id],settings:mine}))return;
-     if(Object.keys(all).length&&!await send('config',all))return;
-     dirty=false;say('Gespeichert.');load(true)},'go'),
+     if(!f.ok())return;
+     const mine=diff(f.read(),c.settings);
+     if(!Object.keys(mine).length){dirty=false;draw();return say('Nichts geändert.')}
+     saved('characters',{ids:[c.id],settings:mine},'Gespeichert.')},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
    preview(p.keys[0]),byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena:c.settings[p.keys[0]]),h('h3',{},'Aktueller Stand'),info()]};
-const GLOBAL=[['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['server','gui_port']],['Pilze',['spend_mushrooms','max_beers_with_mushrooms','allow_dragon']]];
+const GLOBAL=[['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['server','gui_port']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
   return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live_(),
-   parts.map(([t,f])=>h('div',{className:t==='Pilze'?'mushbox':''},h('h3',{},t),f.rows)),h('div',{className:'tools save'},button('save','Speichern',async()=>{
+   parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!parts.every(([,f])=>f.ok()))return;
      const out=diff(Object.assign({},...parts.map(([,f])=>f.read())),S.config);
      if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
-     if(await risky(out))return;
      saved('config',out,'Gespeichert.')},'go'),unsaved())]}
 const idOf=a=>a.type==='local'?a.name+'@'+a.server:a.name;
 function accounts(){
@@ -522,7 +550,7 @@ overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),h('h2
  h('h3',{},'Aktive Tränke'),potions(),h('h3',{},'Letzte Meldungen'),logBox(12)]},
 log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),logBox(300)],
 plan:()=>[h('h2',{},'Nächste Schritte'),h('p',{className:'dim'},`Berechnet aus dem gespeicherten Stand von ${when(S.saved)}, ohne Login. Oben steht, was zuerst drankommt.`),table(['Bereich','Status','Plan'],S.plan.map(p=>[MOD[p.module]||p.module,KIND[p.kind],be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):'')]))],
-settings,accounts,play,presets,
+settings,accounts,play,presets,mushrooms,
 stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[ATTR[a]+(a===p.main?' (Hauptattribut)':''),num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),num(p.costs[a])+' Silber']))]}),
 gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),num(i.price)]),'Der Rucksack ist leer.')]),
 gems:controlPage('gems',()=>{const legend=[...loose().map(i=>typ(i)[1]),...Object.values(C().equipment).filter(i=>i&&i.gem_slot&&i.gem_slot.Filled).map(i=>i.gem_slot.Filled)].filter(g=>g.typ==='Legendary').length;return[facts([['Legendäre Steine',num(legend)],['Im Rucksack',num(loose().length)]]),
@@ -552,7 +580,7 @@ toilet:controlPage('toilet',()=>{const x=S.state.tavern.toilet;return x&&x.aura?
 idle:controlPage('idle',()=>{const i=S.state.idle_game;return i?table(['Gebäude','#Stufe'],Object.entries(i.buildings).map(([k,x])=>[name_(k),num(x.level)])):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 105.')}),
 features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
 const MENU=[['Bot',[['overview','Übersicht'],['plan','Nächste Schritte'],['log','Protokoll'],['accounts','Accounts'],['settings','Einstellungen'],['features','Feature-Liste']]],
-['Charakter',[['play','Ziel und Reihenfolge'],['presets','Klassen-Presets'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier']]],
+['Charakter',[['play','Ziel und Reihenfolge'],['presets','Klassen-Presets'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['mushrooms','Pilze']]],
 ['Spiel',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['shop','Laden'],['rewards','Belohnungen']]],
 ['Events',[['legendary','Legendary Dungeon'],['hellevator','Hellevator'],['worldboss','Weltboss']]],
 ['Später im Spiel',[['fortress','Festung'],['underworld','Unterwelt'],['pets','Haustiere'],['guild','Gilde'],['witch','Hexe'],['toilet','Arkane Toilette'],['idle','Arena-Manager']]]];

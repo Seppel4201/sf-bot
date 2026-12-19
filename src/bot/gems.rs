@@ -1,8 +1,8 @@
 //! Puts gems from the backpack into empty sockets and lets the blacksmith save
 //! precious ones. Filled sockets are never touched, a new gem destroys the old
 //! one (official FAQ, article 31). The blacksmith part is not live-tested.
-use super::{act, items, nothing, Decision};
-use crate::{profiles::profile, settings::Settings};
+use super::{act, items, nothing, Decision, Memory};
+use crate::{config::Config, profiles::profile, settings::Settings};
 use sf_api::{
     command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
@@ -100,7 +100,31 @@ fn blacksmith(gs: &GameState, play: &Settings, gem_waits: bool) -> Option<Decisi
     })
 }
 
-pub fn decide(gs: &GameState, play: &Settings) -> Decision {
+fn extract_for_mushrooms(gs: &GameState, cfg: &Config, mem: &Memory) -> Option<Decision> {
+    let (c, play) = (&gs.character, &cfg.play);
+    if !play.extract_gems || c.level < BLACKSMITH_LEVEL || gs.blacksmith.is_none() {
+        return None;
+    }
+    let (pos, item) = c.inventory.iter().find_map(|(pos, item)| {
+        let item = item.filter(|i| i.typ.equipment_slot().is_some())?;
+        let lost = !items::is_upgrade(c, item, play) && !item.is_epic();
+        (holds_precious_gem(item) && lost).then_some((pos, item))
+    })?;
+    let command = Command::Blacksmith {
+        item_pos: pos.into(),
+        action: BlacksmithAction::GemExtractWithMushrooms,
+        item_ident: item.command_ident(),
+    };
+    (cfg.purse.allows(&command) && !mem.refused(&command)).then(|| {
+        act(
+            format!("Take the gem out of {:?} for 10 mushrooms", item.typ),
+            command,
+        )
+    })
+}
+
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
+    let play = &cfg.play;
     let c = &gs.character;
     let best = c
         .inventory
@@ -115,6 +139,13 @@ pub fn decide(gs: &GameState, play: &Settings) -> Decision {
         .filter(|(value, ..)| *value > 0.0)
         .max_by(|a, b| a.0.total_cmp(&b.0));
     if let Some(d) = blacksmith(gs, play, best.is_some()) {
+        // Without enough metal the server refuses, and mushrooms can help.
+        match d {
+            Decision::Do(a) if mem.refused(&a.command) => {}
+            d => return d,
+        }
+    }
+    if let Some(d) = extract_for_mushrooms(gs, cfg, mem) {
         return d;
     }
     let Some((_, pos, item, gem)) = best else {
@@ -161,6 +192,18 @@ pub fn decide(gs: &GameState, play: &Settings) -> Decision {
 mod tests {
     use super::super::{items, tests::state};
     use super::*;
+
+    fn decide(gs: &GameState, play: &Settings) -> Decision {
+        let play = play.clone();
+        super::decide(
+            gs,
+            &Config {
+                play,
+                ..Config::default()
+            },
+            &Memory::default(),
+        )
+    }
 
     #[test]
     fn legendary_gems_are_recognised_socketed_and_never_sold() {

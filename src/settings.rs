@@ -3,7 +3,7 @@
 //! to the class (main attribute, not "Strength"), so settings can be copied to
 //! any other class. Mushroom switches are not in here on purpose, they are
 //! never copied.
-use crate::{bot::Module, profiles::profile};
+use crate::{bot::Module, mushrooms::Mushrooms, profiles::profile};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sf_api::{
@@ -582,6 +582,19 @@ pub struct CharacterFile {
     /// The S&F account this character belongs to.
     pub account: String,
     pub settings: Settings,
+    /// Stays with the character, whatever happens to its settings.
+    #[serde(default)]
+    pub mushrooms: Mushrooms,
+}
+
+impl CharacterFile {
+    pub fn new(account: &str, settings: Settings) -> Self {
+        Self {
+            account: account.into(),
+            settings,
+            mushrooms: Mushrooms::default(),
+        }
+    }
 }
 
 /// characters/ and presets/ below `root` (the project folder).
@@ -634,11 +647,13 @@ impl Store {
         })?;
         if let Some(f) = &f {
             f.settings.check()?;
+            f.mushrooms.check()?;
         }
         Ok(f)
     }
     pub fn save_character(&self, id: &str, f: &CharacterFile) -> Result<()> {
         f.settings.check()?;
+        f.mushrooms.check()?;
         write(&self.character_path(id), f)
     }
     /// Gives characters new settings and keeps their account. Copying and
@@ -646,32 +661,25 @@ impl Store {
     pub fn apply(&self, ids: &[String], account: &str, s: &Settings) -> Result<()> {
         s.check()?;
         for id in ids {
-            let account = match self.character(id)? {
-                Some(f) => f.account,
-                None => account.to_string(),
-            };
-            self.save_character(
-                id,
-                &CharacterFile {
-                    account,
+            let file = match self.character(id)? {
+                Some(f) => CharacterFile {
                     settings: s.clone(),
+                    ..f
                 },
-            )?;
+                None => CharacterFile::new(account, s.clone()),
+            };
+            self.save_character(id, &file)?;
         }
         Ok(())
     }
     /// The settings of a character. A new one gets the preset of its class.
-    pub fn ensure(&self, id: &str, account: &str, class: Class) -> Result<Settings> {
+    pub fn ensure(&self, id: &str, account: &str, class: Class) -> Result<CharacterFile> {
         if let Some(f) = self.character(id)? {
-            return Ok(f.settings);
+            return Ok(f);
         }
-        let settings = self.preset(class)?;
-        let file = CharacterFile {
-            account: account.into(),
-            settings,
-        };
+        let file = CharacterFile::new(account, self.preset(class)?);
         self.save_character(id, &file)?;
-        Ok(file.settings)
+        Ok(file)
     }
 }
 
@@ -728,7 +736,7 @@ pub mod tests {
         let store = temp_store("ensure");
         let mage = Class::Mage;
         assert_eq!(
-            store.ensure("a", "acc", mage).unwrap(),
+            store.ensure("a", "acc", mage).unwrap().settings,
             Settings::builtin(mage)
         );
 
@@ -739,13 +747,13 @@ pub mod tests {
         };
         store.save_preset(mage, &own).unwrap();
         assert_eq!(
-            store.ensure("a", "acc", mage).unwrap(),
+            store.ensure("a", "acc", mage).unwrap().settings,
             Settings::builtin(mage)
         );
-        assert_eq!(store.ensure("b", "acc", mage).unwrap(), own);
+        assert_eq!(store.ensure("b", "acc", mage).unwrap().settings, own);
         assert_eq!(store.character("b").unwrap().unwrap().account, "acc");
         assert_eq!(
-            store.ensure("c", "acc", Class::Warrior).unwrap(),
+            store.ensure("c", "acc", Class::Warrior).unwrap().settings,
             Settings::builtin(Class::Warrior)
         );
         store.drop_preset(mage).unwrap();
@@ -762,8 +770,14 @@ pub mod tests {
             silver_reserve: 7,
             ..Settings::builtin(Class::Warrior)
         };
+        let mut b = store.character("b").unwrap().unwrap();
+        b.mushrooms.beer = 3;
+        store.save_character("b", &b).unwrap();
         store.apply(&["b".into(), "new".into()], "one", &s).unwrap();
         let b = store.character("b").unwrap().unwrap();
+        // Mushrooms are never part of a copy, in either direction.
+        let new = store.character("new").unwrap().unwrap();
+        assert_eq!((b.mushrooms.beer, new.mushrooms.beer), (3, 0));
         assert_eq!((b.account.as_str(), &b.settings), ("two", &s));
         assert_eq!(store.character("new").unwrap().unwrap().account, "one");
         assert_ne!(store.character("a").unwrap().unwrap().settings, s);
@@ -838,7 +852,7 @@ pub mod tests {
     #[test]
     fn new_characters_start_with_everything_on_and_old_files_stay_as_they_are() {
         let store = temp_store("areas");
-        let new = store.ensure("a", "acc", Class::Mage).unwrap();
+        let new = store.ensure("a", "acc", Class::Mage).unwrap().settings;
         for s in [new, Settings::builtin(Class::Bard)] {
             let all = serde_json::to_value(&s).unwrap();
             assert!(AREAS.iter().all(|k| all[*k] == true), "{all}");
@@ -852,12 +866,12 @@ pub mod tests {
             "account = \"acc\"\n[settings]\narena = false\ntoilet = true",
         )
         .unwrap();
-        let old = store.ensure("old", "acc", Class::Mage).unwrap();
+        let old = store.ensure("old", "acc", Class::Mage).unwrap().settings;
         assert!(!old.arena && old.toilet && old.training);
         assert!(!old.fortress && !old.witch && !old.autoplay && !old.idle_sacrifice);
         assert_eq!(old.silver_reserve_pct, 50);
         fs::write(&file, "account = \"acc\"\n[settings]\nsilver_reserve = 9").unwrap();
-        let old = store.ensure("old", "acc", Class::Mage).unwrap();
+        let old = store.ensure("old", "acc", Class::Mage).unwrap().settings;
         assert_eq!((old.silver_reserve, old.silver_reserve_pct), (9, 0));
         fs::remove_dir_all(&store.root).unwrap();
     }

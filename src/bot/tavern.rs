@@ -2,6 +2,7 @@
 use super::{act, arena, is_night, nothing, Decision, Memory, Module};
 use crate::{
     config::Config,
+    mushrooms::Spend,
     settings::{Goal, Loot, Settings},
 };
 use chrono::{DateTime, Duration, Local, Timelike};
@@ -24,6 +25,19 @@ fn glass_pays(gs: &GameState, cfg: &Config, until: DateTime<Local>, now: DateTim
     cfg.play.use_glasses
         && gs.tavern.quicksand_glasses > cfg.play.glass_reserve
         && (until - now).num_seconds() > i64::from(cfg.play.glass_min_secs)
+}
+
+/// Only if no hourglass does it.
+fn mushroom_pays(
+    gs: &GameState,
+    cfg: &Config,
+    what: Spend,
+    until: DateTime<Local>,
+    now: DateTime<Local>,
+) -> bool {
+    gs.tavern.mushroom_skip_allowed
+        && (until - now).num_seconds() > i64::from(cfg.play.glass_min_secs)
+        && cfg.purse.skip(what, until, now)
 }
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -53,6 +67,13 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                     "Finish the quest with an hourglass",
                     Command::FinishQuest {
                         skip: Some(TimeSkip::Glass),
+                    },
+                )
+            } else if mushroom_pays(gs, cfg, Spend::Quest, busy_until, now) {
+                act(
+                    "Finish the quest with a mushroom",
+                    Command::FinishQuest {
+                        skip: Some(TimeSkip::Mushroom),
                     },
                 )
             } else {
@@ -121,6 +142,13 @@ fn expedition_step(gs: &GameState, cfg: &Config, e: &Expedition, now: DateTime<L
                     "Skip the expedition wait with an hourglass",
                     Command::ExpeditionSkipWait {
                         typ: TimeSkip::Glass,
+                    },
+                )
+            } else if mushroom_pays(gs, cfg, Spend::Expedition, busy_until, now) {
+                act(
+                    "Skip the expedition wait with a mushroom",
+                    Command::ExpeditionSkipWait {
+                        typ: TimeSkip::Mushroom,
                     },
                 )
             } else {
@@ -315,8 +343,7 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
             }
         }
     }
-    let beers = t.beer_max.min(cfg.max_beers_with_mushrooms);
-    if cfg.spend_mushrooms && gs.character.mushrooms > 0 && t.beer_drunk < beers {
+    if t.beer_drunk < t.beer_max && cfg.purse.may(Spend::Beer, 1) {
         return act("Buy a beer", Command::BuyBeer);
     }
     if !cfg.play.guard {

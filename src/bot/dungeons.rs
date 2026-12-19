@@ -1,6 +1,6 @@
 //! Normal dungeons and the player portal.
 use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
-use crate::{config::Config, settings::Settings};
+use crate::{config::Config, mushrooms::Spend, settings::Settings};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -29,17 +29,17 @@ fn open_dungeons(gs: &GameState, play: &Settings) -> Vec<Dungeon> {
 
 /// The tower has its own command with the next floor as argument, like two other
 /// bots send it (Dejwwik/SFgame_bot, tjira/rsfb). Not live-tested.
-fn fight(gs: &GameState, dungeon: Dungeon) -> Option<Command> {
+fn fight(gs: &GameState, dungeon: Dungeon, pay: bool) -> Option<Command> {
     if dungeon != Dungeon::Light(LightDungeon::Tower) {
         return Some(Command::FightDungeon {
             dungeon,
-            use_mushroom: false,
+            use_mushroom: pay,
         });
     }
     match gs.dungeons.light[LightDungeon::Tower] {
         DungeonProgress::Open { finished } => Some(Command::FightTower {
             current_level: u8::try_from(finished + 1).ok()?,
-            use_mush: false,
+            use_mush: pay,
         }),
         _ => None,
     }
@@ -76,8 +76,10 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     let fresh = mem
         .dungeons_checked
         .is_some_and(|t| now - t < Duration::minutes(15));
+    let mut pay = false;
     if let Some(t) = gs.dungeons.next_free_fight {
-        if !timer_done(t, now) {
+        pay = !timer_done(t, now) && cfg.purse.skip(Spend::Dungeon, t, now);
+        if !timer_done(t, now) && !pay {
             return Decision::WaitUntil(after_timer(t), "dungeon timer".into());
         }
     }
@@ -115,7 +117,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                 _ => cfg.play.dungeon_min_chance,
             };
             let good = chance.win_ratio * 100.0 >= f64::from(wanted);
-            Some((chance.win_ratio, d, enemy.name, fight(gs, d)?, good))
+            Some((chance.win_ratio, d, enemy.name, fight(gs, d, pay)?, good))
         })
         // Each kind has its own limit, so the ones above it come first.
         .max_by(|a, b| a.4.cmp(&b.4).then(a.0.total_cmp(&b.0)));

@@ -1,6 +1,6 @@
 //! What a character earned and spent today. The silver share that stays and the
 //! mushroom budget are counted per day, so this outlives a single run.
-use crate::settings::Settings;
+use crate::{mushrooms::Spend, settings::Settings};
 use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use sf_api::gamestate::{character::Character, GameState};
@@ -50,7 +50,8 @@ impl Today {
         self.silver_earned += new.silver.saturating_sub(old.silver);
         self.silver_spent += old.silver.saturating_sub(new.silver);
         self.mushrooms_found += new.mushrooms.saturating_sub(old.mushrooms);
-        self.mushrooms_spent += old.mushrooms.saturating_sub(new.mushrooms);
+        let spent = old.mushrooms.saturating_sub(new.mushrooms);
+        self.mushrooms_spent = self.mushrooms_spent.saturating_add(spent);
     }
 
     /// This much silver stays. The share counts from the most silver of the day,
@@ -63,10 +64,25 @@ impl Today {
 
     /// Empty if nothing is known, for example on the first day.
     pub fn load(id: &str) -> Self {
-        fs::read_to_string(path(id))
-            .ok()
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
+        let Ok(raw) = fs::read_to_string(path(id)) else {
+            return Self::default();
+        };
+        // Nobody knows what was spent, so nothing more today.
+        serde_json::from_str(&raw).unwrap_or_else(|_| Self {
+            date: Some(Local::now().date_naive()),
+            mushrooms_spent: u32::MAX,
+            ..Self::default()
+        })
+    }
+
+    /// Before the command goes out, so a crash can not forget it.
+    pub fn book(&mut self, what: Spend, cost: u32) {
+        *self.paid.entry(format!("{what:?}")).or_default() += 1;
+        self.mushrooms_spent = self.mushrooms_spent.saturating_add(cost);
+    }
+    /// The answer tells the real price, `count` adds it.
+    pub fn unbook(&mut self, cost: u32) {
+        self.mushrooms_spent = self.mushrooms_spent.saturating_sub(cost);
     }
     pub fn save(&self, id: &str) -> std::io::Result<()> {
         let file = path(id);

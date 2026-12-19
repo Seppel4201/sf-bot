@@ -4,7 +4,7 @@ use super::{
     fortress::{is_full, produced},
     nothing, timer_done, Decision, Lure, Memory,
 };
-use crate::config::Config;
+use crate::{config::Config, mushrooms::Spend};
 use chrono::{DateTime, Local};
 use sf_api::{
     command::Command,
@@ -36,6 +36,18 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                     mushrooms: 0,
                 },
             );
+        }
+        if let Some(mushrooms) = cfg.purse.finish(Spend::Underworld, end, now) {
+            let command = Command::UnderworldUpgradeFinish {
+                building,
+                mushrooms,
+            };
+            if !mem.refused(&command) {
+                return act(
+                    format!("Finish building {building:?} for {mushrooms} mushrooms"),
+                    command,
+                );
+            }
         }
     }
     use UnderworldResourceType::*;

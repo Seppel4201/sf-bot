@@ -1,6 +1,6 @@
 //! Up to ten XP fights a day against the weakest of the three enemies.
 use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
-use crate::{config::Config, settings::Settings};
+use crate::{config::Config, mushrooms::Spend, settings::Settings};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -54,7 +54,8 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     let Some(timer) = arena.next_free_fight else {
         return nothing("no arena timer, a fight might cost a mushroom");
     };
-    if !timer_done(timer, now) {
+    let pay = !timer_done(timer, now) && cfg.purse.skip(Spend::Arena, timer, now);
+    if !timer_done(timer, now) && !pay {
         return Decision::WaitUntil(after_timer(timer), "arena timer".into());
     }
     let fresh = mem
@@ -111,7 +112,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             ),
             Command::Fight {
                 name: p.name.clone(),
-                use_mushroom: false,
+                use_mushroom: pay,
             },
         ),
         Some((chance, ..)) => nothing(format!("best arena chance is only {:.0}%", chance * 100.0)),

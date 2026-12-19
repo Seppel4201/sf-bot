@@ -1,4 +1,4 @@
-//! Rents the best mount that costs only silver. Comes before shopping and
+//! Rents the best mount for silver, or one for mushrooms if that is allowed. Comes before shopping and
 //! training, because shorter quests mean more quests a day.
 use super::{act, nothing, Decision};
 use crate::{config::Config, settings::SilverMount};
@@ -13,12 +13,12 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
     if c.mount.is_some() && c.mount_end.is_none_or(|t| t > now) {
         return nothing("mount is active");
     }
-    let dragon = cfg.spend_mushrooms
-        && cfg.allow_dragon
-        && c.mushrooms >= u32::from(Mount::Dragon.cost().mushrooms);
-    // The tiger costs a mushroom, so it is never an option here.
-    let mount = if dragon {
-        Some(Mount::Dragon)
+    let paid = [Mount::Dragon, Mount::Tiger].into_iter().find(|m| {
+        let command = Command::BuyMount { mount: *m };
+        c.silver >= m.cost().silver && cfg.purse.allows(&command)
+    });
+    let mount = if paid.is_some() {
+        paid
     } else {
         [Mount::Horse, Mount::Cow]
             .into_iter()

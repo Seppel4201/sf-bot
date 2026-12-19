@@ -5,10 +5,6 @@
 # Empty = all characters of all accounts.
 server = ""
 
-# Safety
-spend_mushrooms = false     # never spend mushrooms unless explicitly allowed
-max_beers_with_mushrooms = 0
-
 # Human-like pacing
 min_delay_secs = 3
 max_delay_secs = 9
@@ -21,7 +17,6 @@ limit_minutes = 0
 
 gui_port = 8787             # used from the next start of the GUI
 daemon_check_minutes = 30   # continuous mode looks at a character at least this often
-allow_dragon = false        # 25 mushrooms, also needs spend_mushrooms = true
 
 # Accounts. "sf" is an S&F account with all its characters, "local" is a classic
 # account that exists on one server only.

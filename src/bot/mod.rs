@@ -20,7 +20,7 @@ pub mod underworld;
 pub mod wheel;
 pub mod witch;
 
-use crate::{config::Config, settings::Settings, today::Today};
+use crate::{config::Config, mushrooms, settings::Settings, today::Today};
 use chrono::{DateTime, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use sf_api::{
@@ -215,11 +215,11 @@ pub fn decide(
         return nothing("switched off in the settings");
     }
     match module {
-        Module::Rewards => rewards::decide(gs, &cfg.play, mem, now),
+        Module::Rewards => rewards::decide(gs, cfg, mem, now),
         Module::Items => items::decide(gs, &cfg.play, now),
         Module::Shop => shop::decide(gs, cfg, now),
         Module::Training => training::decide(gs, cfg),
-        Module::Gems => gems::decide(gs, &cfg.play),
+        Module::Gems => gems::decide(gs, cfg, mem),
         Module::Mount => mount::decide(gs, cfg, now),
         Module::Arena => arena::decide(gs, cfg, mem, now),
         Module::Dungeons => dungeons::decide(gs, cfg, mem, now),
@@ -274,9 +274,12 @@ pub fn next_action_with(
 }
 
 /// Last line of defence before anything is sent: an allow list. Commands that
-/// can cost mushrooms need an explicit config switch, all others are refused.
+/// cost mushrooms need a switch and must fit into the budget, all others are refused.
 pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
     use Command as C;
+    if mushrooms::price(cmd).is_some() {
+        return cfg.purse.allows(cmd);
+    }
     match cmd {
         C::Update
         | C::UpdateDungeons
@@ -363,9 +366,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
         C::Custom { .. } => wheel::is_free(cmd),
-        C::BuyMount { mount } => {
-            mount.cost().mushrooms == 0 || (cfg.spend_mushrooms && cfg.allow_dragon)
-        }
+        C::BuyMount { mount } => mount.cost().mushrooms == 0,
         // The other two actions cost mushrooms.
         C::Blacksmith { action, .. } => matches!(
             action,
@@ -375,7 +376,6 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         ),
         // The ident ends with the mushroom price.
         C::BuyShop { item_ident, .. } => item_ident.to_string().ends_with("/0"),
-        C::BuyBeer => cfg.spend_mushrooms && cfg.max_beers_with_mushrooms > 0,
         _ => false,
     }
 }
@@ -405,7 +405,7 @@ pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
         } => play.dismantle_items && find(*item_pos).is_some_and(|i| items::is_junk(gs, i, play)),
         C::Blacksmith {
             item_pos,
-            action: BlacksmithAction::GemExtract,
+            action: BlacksmithAction::GemExtract | BlacksmithAction::GemExtractWithMushrooms,
             ..
         } => {
             play.extract_gems

@@ -6,7 +6,7 @@ use super::{
     Module,
 };
 use crate::player::Player;
-use crate::{config::Config, login::Problem, today::Today};
+use crate::{config::Config, login::Problem, mushrooms, today::Today};
 use anyhow::bail;
 use chrono::Local;
 use sf_api::{
@@ -39,7 +39,10 @@ pub trait Game {
     fn today(&self) -> Today {
         Today::default()
     }
-    fn keep_today(&self, _: &Today) {}
+    /// False if it could not be written down.
+    fn keep_today(&self, _: &Today) -> bool {
+        true
+    }
     /// The settings as they are on disk now. None keeps the old ones.
     fn config(&self) -> Option<anyhow::Result<Config>> {
         None
@@ -61,10 +64,11 @@ impl Game for Player {
     fn today(&self) -> Today {
         Today::load(&self.id())
     }
-    fn keep_today(&self, today: &Today) {
-        if let Err(e) = today.save(&self.id()) {
-            log(&format!("could not save the numbers of the day: {e}"));
-        }
+    fn keep_today(&self, today: &Today) -> bool {
+        today
+            .save(&self.id())
+            .inspect_err(|e| log(&format!("could not save the numbers of the day: {e}")))
+            .is_ok()
     }
     fn save(&self) {
         let host = self.server_url().host_str().unwrap_or("server").to_string();
@@ -333,14 +337,9 @@ fn type_and_model(ident: &ItemCommandIdent) -> String {
 /// `Err` means the command did not do what it should have done.
 fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), String> {
     use Command as C;
-    // Buying things with mushrooms is refused unless the config allows it, so
-    // any other drop is an alarm.
-    let may_cost = match cmd {
-        C::BuyBeer => true,
-        C::BuyMount { mount } => mount.cost().mushrooms > 0,
-        _ => false,
-    };
-    if new.mushrooms < old.mushrooms && !may_cost {
+    // Only what was allowed and booked may go. Any other drop is an alarm.
+    let cost = mushrooms::price(cmd).map_or(0, |(_, cost)| cost);
+    if new.mushrooms.saturating_add(cost) < old.mushrooms {
         return Err(format!(
             "mushrooms fell from {} to {}",
             old.mushrooms, new.mushrooms
@@ -561,7 +560,7 @@ pub async fn run_with<G: Game>(
         if mem.today != before {
             s.keep_today(&mem.today);
         }
-        let cfg = &cfg.with_reserve(&mem.today);
+        let cfg = &cfg.for_now(&mem.today, gs);
         let mut idle = Vec::new();
         let (module, decision) = match limits.only {
             Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
@@ -607,6 +606,13 @@ pub async fn run_with<G: Game>(
                     mem.disabled.insert(module);
                     continue;
                 }
+                let cost = mushrooms::price(&command);
+                if let Some((what, cost)) = cost {
+                    mem.today.book(what, cost);
+                    if !s.keep_today(&mem.today) {
+                        bail!("the mushroom budget could not be written down");
+                    }
+                }
                 pause(cfg).await;
                 actions += 1;
                 log(&format!("[{actions}] {module:?}: {text}"));
@@ -623,11 +629,14 @@ pub async fn run_with<G: Game>(
                         remember(mem, &command);
                         if command == wheel::look() {
                             mem.wheels = Some((Local::now(), s.wheels()));
-                        } else if wheel::is_free(&command) {
+                        } else if wheel::is_free(&command) || command == wheel::paid_spin() {
                             mem.wheels = None;
                         }
                         s_saved = true;
                         let new = Snapshot::new(gs);
+                        if let Some((_, cost)) = cost {
+                            mem.today.unbook(cost);
+                        }
                         if !is_lookup(&command) {
                             mem.today.count(&who, &gs.character);
                             s.keep_today(&mem.today);
@@ -776,6 +785,10 @@ mod tests {
             let gs = &mut self.gs;
             let now = Local::now();
             match cmd {
+                Command::BuyBeer => {
+                    gs.character.mushrooms -= 1;
+                    gs.tavern.beer_drunk += 1;
+                }
                 Command::IncreaseAttribute { attribute, .. } => {
                     let c = &mut gs.character;
                     c.silver -= training::cost(c.attribute_times_bought[*attribute]);
@@ -874,6 +887,45 @@ mod tests {
         run(&mut g, &cfg, only).await.unwrap();
         assert!(g.count(is_training) > 1);
         assert!(g.gs.character.silver >= 2_500, "{}", g.gs.character.silver);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn beers_stop_at_the_budget_and_at_the_floor() {
+        let beers = |per_day, keep| async move {
+            let mut g = Fake::new();
+            g.gs.tavern.thirst_for_adventure_sec = 0;
+            g.gs.tavern.beer_max = 10;
+            let mut cfg = live();
+            cfg.mushrooms = crate::mushrooms::Mushrooms {
+                per_day,
+                keep,
+                beer: 10,
+                ..Default::default()
+            };
+            let only = Limits {
+                only: Some(Module::Tavern),
+                ..limits(60, 600)
+            };
+            let mut mem = Memory::default();
+            run_with(&mut g, &cfg, only, &mut mem).await.unwrap();
+            let n = g.count(|c| *c == Command::BuyBeer);
+            assert_eq!(mem.today.mushrooms_spent as usize, n);
+            assert_eq!(g.gs.character.mushrooms as usize, 30 - n);
+            n
+        };
+        assert_eq!(beers(0, 0).await, 0);
+        assert_eq!(beers(4, 0).await, 4);
+        assert_eq!(beers(100, 27).await, 3);
+    }
+
+    #[test]
+    fn a_higher_price_than_booked_is_an_alarm() {
+        let old = Snapshot::new(&state());
+        let mut new = old.clone();
+        new.mushrooms -= 1;
+        assert!(check_effect(&Command::BuyBeer, &old, &new).is_ok());
+        new.mushrooms -= 1;
+        assert!(check_effect(&Command::BuyBeer, &old, &new).is_err());
     }
 
     #[tokio::test(start_paused = true)]

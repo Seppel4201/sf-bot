@@ -65,7 +65,7 @@ mod tests {
         prepare(&dir).unwrap();
         let file = dir.join("config.toml");
         let cfg = Config::parse(&fs::read_to_string(&file).unwrap()).unwrap();
-        assert!(!cfg.spend_mushrooms && cfg.accounts.is_empty());
+        assert!(cfg.accounts.is_empty());
         fs::write(&file, "min_delay_secs = 4").unwrap();
         prepare(&dir).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "min_delay_secs = 4");

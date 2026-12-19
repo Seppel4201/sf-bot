@@ -44,8 +44,9 @@ most silver of the day, change that with **silver reserve** on the training page
 The GUI has a page for each feature with its switch, all its settings, the next step and the state.
 The list of finished, partly finished and missing features is under **Feature list**.
 
-- It never spends mushrooms unless you allow it. Those switches are off, marked red, ask again, and are
-  never copied or part of a preset. If mushrooms go down for any other reason, the bot stops.
+- It never spends mushrooms unless you allow it. The page **Mushrooms** has a number per day for each of 15
+  actions, a budget per day and an amount that always stays. Everything is at zero at first, asks again, belongs
+  to one character and is never copied or part of a preset. If more mushrooms go missing than planned, the bot stops.
 - It never gambles, writes messages, joins guilds or changes your description.
 - What may be sent at all is an allow list, `is_allowed` in `src/bot/mod.rs`.
 - Passwords are in the keyring of your system (Windows Credential Manager, macOS Keychain, Secret

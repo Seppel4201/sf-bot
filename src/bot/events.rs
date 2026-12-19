@@ -1,7 +1,7 @@
 //! Hellevator and world boss. Both pay only with their own event currency.
 //! Not live-tested.
 use super::{act, after_timer, nothing, timer_done, Decision, Memory, Module};
-use crate::config::Config;
+use crate::{config::Config, mushrooms::Spend};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -69,6 +69,13 @@ pub fn hellevator(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Loca
             Command::HellevatorFight {
                 use_mushroom: false,
             },
+        );
+    }
+    // The cards go first, so a fight without one really costs the mushroom.
+    if h.key_cards == 0 && h.current_monster.is_some() && cfg.purse.may(Spend::Hellevator, 1) {
+        return act(
+            format!("Hellevator floor {} for a mushroom", h.current_floor),
+            Command::HellevatorFight { use_mushroom: true },
         );
     }
     match h.next_card_generated {
