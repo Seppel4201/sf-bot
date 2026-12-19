@@ -74,18 +74,22 @@ fn expedition_step(
         ExpeditionStage::Boss(b) => {
             act(format!("Fight expedition boss {}", b.id), Command::ExpeditionContinue)
         }
-        ExpeditionStage::Rewards(r) => match best_reward(&r) {
+        ExpeditionStage::Rewards(r) => match best_reward(&r, cfg.play.goal) {
             Some(pos) => act(
-                format!("Take {} {:?}", r[pos].amount, r[pos].typ),
+                {
+                    let options: Vec<_> =
+                        r.iter().map(|o| format!("{} {:?}", o.amount, o.typ)).collect();
+                    format!(
+                        "Take {} {:?} from [{}]",
+                        r[pos].amount, r[pos].typ, options.join(", ")
+                    )
+                },
                 Command::ExpeditionPickReward { pos },
             ),
             None => Decision::Halt("expedition offers no rewards".into()),
         },
         ExpeditionStage::Encounters(list) => {
-            let held: Vec<_> = e.items.iter().flatten().copied().collect();
-            let open = e.target_current < e.target_amount;
-            let floors_left = 10u8.saturating_sub(e.current_floor);
-            match best_encounter(&list, e.target_thing, open, &held, floors_left) {
+            match best_encounter(&list, e, cfg.play.goal) {
                 Some(pos) => act(
                     {
                         let options: Vec<_> = list
@@ -121,55 +125,89 @@ fn expedition_step(
     }
 }
 
-pub fn best_reward(rewards: &[Reward]) -> Option<usize> {
+pub fn best_reward(rewards: &[Reward], goal: Goal) -> Option<usize> {
+    // The halftime shares of XP and gold are about the same size, so balanced
+    // takes the XP.
+    let (xp, silver) = if goal == Goal::Gold { (1, 2) } else { (2, 1) };
     let rank = |r: &Reward| match r.typ {
+        RewardType::LegendaryGem => 5,
         RewardType::Mushrooms => 4,
         RewardType::Egg => 3,
-        RewardType::XP => 2,
-        RewardType::Silver => 1,
+        RewardType::XP => xp,
+        RewardType::Silver => silver,
         _ => 0,
     };
     (0..rewards.len()).rev().max_by_key(|i| (rank(&rewards[*i]), rewards[*i].amount))
 }
 
-/// `target_open` is false once enough target things are collected.
+/// More heroism than this gives no more XP (official FAQ, article 237).
+const MAX_HEROISM: i32 = 40;
+
+/// The encounter with the highest expected gain, in thousandths of the final
+/// XP or gold reward.
+///
+/// Heroism raises only the XP: 40 points give +35%. Gold comes from chests,
+/// which need a key first and give about 20% of the final gold (sf-tools).
 pub fn best_encounter(
     list: &[ExpeditionEncounter],
-    target: ExpeditionThing,
-    target_open: bool,
-    held: &[ExpeditionThing],
-    floors_left: u8,
+    e: &Expedition,
+    goal: Goal,
 ) -> Option<usize> {
-    let value = |e: &ExpeditionEncounter| {
-        let mut v = e.heroism;
-        if target_open && e.typ == target {
-            v += 100;
+    let target = e.target_thing;
+    // False once enough target things are collected.
+    let target_open = e.target_current < e.target_amount;
+    let floors_left = 10u8.saturating_sub(e.current_floor);
+    let held = |t: ExpeditionThing| e.items.iter().flatten().any(|i| *i == t);
+
+    let heroism = |o: &ExpeditionEncounter| {
+        let mut v = o.heroism;
+        if target_open && o.typ == target {
+            v += 20;
         }
         // Things of one set share their tens digit, like bait 21 for dragon 22.
-        let (a, b) = (e.typ as i32, target as i32);
+        let (a, b) = (o.typ as i32, target as i32);
         if target_open && a != b && a < 1000 && a / 10 == b / 10 {
-            v += 50;
+            v += 10;
         }
         // With the matching bounty in the bag a thing gives +10 heroism.
-        if e.typ.required_bounty().is_some_and(|b| held.contains(&b)) {
+        if o.typ.required_bounty().is_some_and(held) {
             v += 10;
         }
         // So a bounty has to come first. Dummies show up on nearly every floor.
-        if let Some(things) = e.typ.is_bounty_for() {
+        if let Some(things) = o.typ.is_bounty_for() {
             let useful = (target_open && things.contains(&target))
                 || things.contains(&ExpeditionThing::Dummy1);
-            if useful && floors_left >= 2 && !held.contains(&e.typ) {
+            if useful && floors_left >= 2 && !held(o.typ) {
                 v += 8;
             }
         }
-        v
+        f64::from(v)
     };
+    let chest = |o: &ExpeditionEncounter| match o.typ {
+        ExpeditionThing::Suitcase if held(ExpeditionThing::Key) => 200.0,
+        ExpeditionThing::Key if !held(ExpeditionThing::Key) && floors_left >= 2 => 80.0,
+        _ => 0.0,
+    };
+    let per_point = if e.heroism >= MAX_HEROISM && !target_open {
+        0.5
+    } else {
+        350.0 / f64::from(MAX_HEROISM)
+    };
+    // The other reward still breaks ties.
+    let (xp, gold) = match goal {
+        Goal::Xp => (1.0, 0.05),
+        Goal::Gold => (0.05, 1.0),
+        Goal::Balanced => (1.0, 1.0),
+    };
+    let value = |o: &ExpeditionEncounter| heroism(o) * per_point * xp + chest(o) * gold;
     (0..list.len())
         .rev()
         .filter(|i| list[*i].typ != ExpeditionThing::Unknown)
-        .max_by_key(|i| value(&list[*i]))
+        .max_by(|a, b| value(&list[*a]).total_cmp(&value(&list[*b])))
 }
 
+/// Both offers give the same total reward (official FAQ, article 237), so the
+/// cheaper one is better for every goal. Eggs and daily tasks come first.
 pub fn best_expedition(list: &[AvailableExpedition], thirst: u32) -> Option<usize> {
     (0..list.len())
         .filter(|i| list[*i].thirst_for_adventure_sec <= thirst)
@@ -316,8 +354,21 @@ mod tests {
     fn encounter_choice() {
         use ExpeditionThing::*;
         let e = |typ, heroism| ExpeditionEncounter { typ, heroism };
+        let trip = |target, open, held: &[ExpeditionThing], left: u8, heroism| {
+            // The struct has private fields, so start from the default.
+            let mut x = Expedition::default();
+            x.target_thing = target;
+            x.target_amount = 3;
+            x.target_current = if open { 0 } else { 3 };
+            x.current_floor = 10 - left;
+            x.heroism = heroism;
+            for (slot, thing) in x.items.iter_mut().zip(held) {
+                *slot = Some(*thing);
+            }
+            x
+        };
         let pick = |list: &[ExpeditionEncounter], target, open, held: &[_], left| {
-            best_encounter(list, target, open, held, left)
+            best_encounter(list, &trip(target, open, held, left, 0), Goal::Xp)
         };
         let list = [e(Socks, 5), e(Dragon, 1), e(Unicorn, 1)];
         assert_eq!(pick(&list, Dragon, true, &[], 5), Some(1));
@@ -331,6 +382,27 @@ mod tests {
         assert_eq!(pick(&live, ToiletPaper, false, &[], 1), Some(0));
         assert_eq!(pick(&live, ToiletPaper, false, &[DummyBounty], 5), Some(0));
         assert_eq!(pick(&[e(Unknown, 9)], Klaus, true, &[], 5), None);
+
+        // The goal decides between heroism and the key for a chest.
+        let list = [e(Dummy3, 3), e(Key, 0), e(ToiletPaper, 0)];
+        let go = |held: &[_], heroism, open, goal| {
+            best_encounter(&list, &trip(ToiletPaper, open, held, 5, heroism), goal)
+        };
+        assert_eq!(go(&[], 0, true, Goal::Xp), Some(2));
+        assert_eq!(go(&[], 0, true, Goal::Gold), Some(1));
+        assert_eq!(go(&[], 0, true, Goal::Balanced), Some(2));
+        assert_eq!(go(&[], 0, false, Goal::Xp), Some(0));
+        assert_eq!(go(&[], 0, false, Goal::Balanced), Some(1));
+        // Above 40 heroism gives nothing, so even the XP goal takes the key.
+        assert_eq!(go(&[], 41, false, Goal::Xp), Some(1));
+        // One key is enough.
+        assert_eq!(go(&[Key], 0, false, Goal::Gold), Some(0));
+
+        let chest = [e(Suitcase, 0), e(Dummy3, 3)];
+        let x = |held: &[_]| trip(ToiletPaper, false, held, 5, 0);
+        assert_eq!(best_encounter(&chest, &x(&[Key]), Goal::Gold), Some(0));
+        assert_eq!(best_encounter(&chest, &x(&[Key]), Goal::Balanced), Some(0));
+        assert_eq!(best_encounter(&chest, &x(&[]), Goal::Gold), Some(1));
     }
 
     #[test]
@@ -341,9 +413,10 @@ mod tests {
             r(RewardType::XP, 5),
             r(RewardType::Mushrooms, 1),
         ];
-        assert_eq!(best_reward(&list), Some(2));
-        assert_eq!(best_reward(&list[..2]), Some(1));
-        assert_eq!(best_reward(&[]), None);
+        assert_eq!(best_reward(&list, Goal::Gold), Some(2));
+        assert_eq!(best_reward(&list[..2], Goal::Xp), Some(1));
+        assert_eq!(best_reward(&list[..2], Goal::Gold), Some(0));
+        assert_eq!(best_reward(&[], Goal::Xp), None);
     }
 
     #[test]

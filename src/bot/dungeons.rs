@@ -22,15 +22,15 @@ fn open_dungeons(gs: &GameState) -> Vec<Dungeon> {
         .collect()
 }
 
-/// The tower has its own command. sf-api calls its argument the current level;
-/// the number of beaten floors is a guess that is not live-tested.
+/// The tower has its own command with the next floor as argument, like two other
+/// bots send it (Dejwwik/SFgame_bot, tjira/rsfb). Not live-tested.
 fn fight(gs: &GameState, dungeon: Dungeon) -> Option<Command> {
     if dungeon != Dungeon::Light(LightDungeon::Tower) {
         return Some(Command::FightDungeon { dungeon, use_mushroom: false });
     }
     match gs.dungeons.light[LightDungeon::Tower] {
         DungeonProgress::Open { finished } => Some(Command::FightTower {
-            current_level: u8::try_from(finished).ok()?,
+            current_level: u8::try_from(finished + 1).ok()?,
             use_mush: false,
         }),
         _ => None,
@@ -158,7 +158,7 @@ mod tests {
         gs.dungeons.light[LightDungeon::DesecratedCatacombs] = DungeonProgress::Finished;
         gs.dungeons.light[LightDungeon::Tower] = DungeonProgress::Open { finished: 3 };
         let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) else { panic!() };
-        assert_eq!(a.command, Command::FightTower { current_level: 3, use_mush: false });
+        assert_eq!(a.command, Command::FightTower { current_level: 4, use_mush: false });
         assert!(super::super::is_allowed(&a.command, &cfg()));
         let mut pause = cfg();
         pause.play.dungeon_pause = true;

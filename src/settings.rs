@@ -36,6 +36,15 @@ pub struct Settings {
     /// Fight only above this simulated chance, in percent.
     pub arena_min_chance: u8,
     pub dungeon_min_chance: u8,
+    /// Prefer arena enemies who wear items missing in the scrapbook, as long as
+    /// the chance stays above `scrapbook_min_chance`.
+    pub scrapbook: bool,
+    pub scrapbook_min_chance: u8,
+    /// Let the blacksmith take legendary and all-attribute gems out of items that
+    /// were replaced. This destroys the item, so epics are left alone.
+    pub extract_gems: bool,
+    /// Let the blacksmith add a socket to a new item if a gem is waiting.
+    pub add_sockets: bool,
     /// Optional leveling tactic: no dungeon fights from one level to the other.
     pub dungeon_pause: bool,
     pub dungeon_pause_from: u16,
@@ -61,6 +70,10 @@ impl Default for Settings {
             potion_luck: true,
             arena_min_chance: 50,
             dungeon_min_chance: 30,
+            scrapbook: true,
+            scrapbook_min_chance: 75,
+            extract_gems: true,
+            add_sockets: false,
             dungeon_pause: false,
             dungeon_pause_from: 350,
             dungeon_pause_to: 480,
@@ -84,7 +97,9 @@ impl Settings {
             + u32::from(self.train_luck);
         ensure!(sum == 100, "training shares must add up to 100, not {sum}");
         ensure!(
-            self.arena_min_chance <= 100 && self.dungeon_min_chance <= 100,
+            [self.arena_min_chance, self.dungeon_min_chance, self.scrapbook_min_chance]
+                .iter()
+                .all(|c| *c <= 100),
             "chances must be 0-100"
         );
         ensure!(

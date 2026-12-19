@@ -56,6 +56,15 @@ pub fn should_drink(
     }
 }
 
+/// Whether a backpack item is better than the worn one.
+pub fn is_upgrade(c: &Character, item: &Item, play: &Settings) -> bool {
+    let Some(slot) = item.typ.equipment_slot() else { return false };
+    let usable = item.can_be_equipped_by(c.class)
+        && (!item.typ.is_shield() || c.class.can_wear_shield());
+    let old = c.equipment.0[slot].as_ref().map(|i| score(i, c.class, play));
+    usable && old.is_none_or(|old| score(item, c.class, play) > old)
+}
+
 pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision {
     let c = &gs.character;
     for (pos, item) in c.inventory.iter() {
@@ -74,11 +83,9 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
         }
         // Keys, glasses, gems, the scrapbook and unknown things stay.
         let Some(slot) = item.typ.equipment_slot() else { continue };
-        let usable = item.can_be_equipped_by(c.class)
-            && (!item.typ.is_shield() || c.class.can_wear_shield());
         let new = score(item, c.class, play);
         let old = c.equipment.0[slot].as_ref().map(|i| score(i, c.class, play));
-        if usable && old.is_none_or(|old| new > old) {
+        if is_upgrade(c, item, play) {
             return act(
                 format!("Equip {slot:?}, score {new:.1} over {old:?}"),
                 Command::Equip {
@@ -93,7 +100,7 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
             continue;
         }
         return act(
-            format!("Sell {slot:?}, score {new:.1}, usable {usable}"),
+            format!("Sell {slot:?}, score {new:.1}"),
             Command::SellShop { item_pos: pos.into(), item_ident: item.command_ident() },
         );
     }

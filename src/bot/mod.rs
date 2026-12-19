@@ -16,7 +16,7 @@ pub mod training;
 use crate::config::Config;
 use chrono::{DateTime, Duration, Local, Timelike};
 use sf_api::{
-    command::{Command, FortunePayment, TimeSkip},
+    command::{BlacksmithAction, Command, FortunePayment, TimeSkip},
     gamestate::{tavern::CurrentAction, GameState},
     PlayerId,
 };
@@ -26,8 +26,9 @@ use std::collections::HashSet;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Module {
     Rewards,
-    Items,
+    /// Before the items, so a gem is out before its old item could go.
     Gems,
+    Items,
     Mount,
     Shop,
     Training,
@@ -38,8 +39,8 @@ pub enum Module {
 impl Module {
     pub const ALL: [Module; 9] = [
         Module::Rewards,
-        Module::Items,
         Module::Gems,
+        Module::Items,
         Module::Mount,
         Module::Shop,
         Module::Training,
@@ -78,6 +79,8 @@ pub struct Memory {
     pub arena_checked: Option<DateTime<Local>>,
     pub dungeons_checked: Option<DateTime<Local>>,
     pub viewed: HashSet<PlayerId>,
+    /// The scrapbook is loaded at most once per run, even if that fails.
+    pub scrapbook_asked: bool,
 }
 
 /// Timers get a margin, because fighting too early would cost a mushroom.
@@ -168,6 +171,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::Update
         | C::UpdateDungeons
         | C::CheckArena
+        | C::ViewScrapbook
         | C::ViewPlayer { .. }
         | C::StartQuest { overwrite_inv: false, .. }
         | C::StartWork { .. }
@@ -196,6 +200,11 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::BuyMount { mount } => {
             mount.cost().mushrooms == 0 || (cfg.spend_mushrooms && cfg.allow_dragon)
         }
+        // The other two actions cost mushrooms, dismantling is not used.
+        C::Blacksmith { action, .. } => matches!(
+            action,
+            BlacksmithAction::SocketUpgrade | BlacksmithAction::GemExtract
+        ),
         // The ident ends with the mushroom price.
         C::BuyShop { item_ident, .. } => item_ident.to_string().ends_with("/0"),
         C::BuyBeer => cfg.spend_mushrooms && cfg.max_beers_with_mushrooms > 0,
@@ -258,6 +267,15 @@ pub mod tests {
             Command::Fight { name: "x".into(), use_mushroom: true },
             Command::FightTower { current_level: 1, use_mush: true },
             Command::SpinWheelOfFortune { payment: FortunePayment::Mushrooms },
+            Command::Blacksmith {
+                item_pos: sf_api::gamestate::items::EquipmentSlot::Weapon.into(),
+                action: BlacksmithAction::GemExtractWithMushrooms,
+                item_ident: state().character.equipment.0
+                    [sf_api::gamestate::items::EquipmentSlot::Weapon]
+                    .as_ref()
+                    .unwrap()
+                    .command_ident(),
+            },
             Command::GambleSilver { amount: 1 },
             Command::GambleMushrooms { amount: 1 },
             Command::SetDescription { description: "x".into() },

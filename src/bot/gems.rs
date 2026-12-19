@@ -1,15 +1,19 @@
-//! Puts gems from the backpack into empty sockets. Filled sockets are never
-//! touched, because the old gem might be lost.
-use super::{act, nothing, Decision};
+//! Puts gems from the backpack into empty sockets and lets the blacksmith save
+//! precious ones. Filled sockets are never touched, a new gem destroys the old
+//! one (official FAQ, article 31). The blacksmith part is not live-tested.
+use super::{act, items, nothing, Decision};
 use crate::{profiles::profile, settings::Settings};
 use sf_api::{
-    command::{AttributeType, Command},
+    command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
         character::Class,
         items::{EquipmentSlot, Gem, GemSlot, GemType, Item, ItemType},
         GameState,
     },
 };
+
+/// Official FAQ, article 35.
+const BLACKSMITH_LEVEL: u16 = 90;
 
 /// Value with the same weights as item scores. sf-api counts a legendary gem
 /// as main attribute plus constitution.
@@ -38,6 +42,49 @@ pub fn holds_precious_gem(item: &Item) -> bool {
     )
 }
 
+fn blacksmith(gs: &GameState, play: &Settings, gem_waits: bool) -> Option<Decision> {
+    let c = &gs.character;
+    let smith = gs.blacksmith.as_ref()?;
+    // Every action costs metal and splinters. The server does not tell how much.
+    if c.level < BLACKSMITH_LEVEL || smith.metal == 0 || smith.arcane == 0 {
+        return None;
+    }
+    c.inventory.iter().find_map(|(pos, item)| {
+        let item = item?;
+        item.typ.equipment_slot()?;
+        let better = items::is_upgrade(c, item, play);
+        let job = |text: String, action| {
+            Some(act(
+                text,
+                Command::Blacksmith {
+                    item_pos: pos.into(),
+                    action,
+                    item_ident: item.command_ident(),
+                },
+            ))
+        };
+        // Only items that lost their place, because this destroys them.
+        if play.extract_gems && holds_precious_gem(item) && !better && !item.is_epic() {
+            return job(
+                format!("Take the gem out of {:?}, destroys the item", item.typ),
+                BlacksmithAction::GemExtract,
+            );
+        }
+        if play.add_sockets
+            && gem_waits
+            && better
+            && item.gem_slot.is_none()
+            && !item.typ.is_shield()
+        {
+            return job(
+                format!("Add a socket to {:?}", item.typ),
+                BlacksmithAction::SocketUpgrade,
+            );
+        }
+        None
+    })
+}
+
 pub fn decide(gs: &GameState, play: &Settings) -> Decision {
     let c = &gs.character;
     let best = c
@@ -50,9 +97,16 @@ pub fn decide(gs: &GameState, play: &Settings) -> Decision {
         })
         .filter(|(value, ..)| *value > 0.0)
         .max_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some(d) = blacksmith(gs, play, best.is_some()) {
+        return d;
+    }
     let Some((_, pos, item, gem)) = best else {
         return nothing("no useful gem in the backpack");
     };
+    // Otherwise the gem would go into an item that is about to be replaced.
+    if c.inventory.iter().any(|(_, i)| i.is_some_and(|i| items::is_upgrade(c, i, play))) {
+        return nothing("better items come first");
+    }
     let empty = |slot: EquipmentSlot| {
         c.equipment.0[slot]
             .as_ref()
@@ -111,5 +165,60 @@ mod tests {
             items::decide(&gs, &Default::default(), chrono::Local::now()),
             Decision::Nothing(_)
         ));
+    }
+
+    #[test]
+    fn the_blacksmith_saves_gems_only_from_replaced_items() {
+        use super::super::{is_allowed, tests::cfg};
+        use sf_api::gamestate::unlockables::Blacksmith;
+        let mut gs = state();
+        let mut play = Settings::default();
+        let legendary = Gem { typ: GemType::Legendary, value: 1 };
+        let mut old = gs.character.equipment.0[EquipmentSlot::Weapon].clone().unwrap();
+        old.typ = ItemType::Weapon { min_dmg: 0, max_dmg: 1 };
+        old.gem_slot = Some(GemSlot::Filled(legendary));
+        gs.character.inventory.backpack[0] = Some(old);
+        gs.character.level = 90;
+        let stock = |metal, arcane| {
+            Some(Blacksmith { metal, arcane, dismantle_left: 0, last_dismantled: None })
+        };
+        let action = |gs: &GameState, play: &Settings| match decide(gs, play) {
+            Decision::Do(a) => {
+                assert!(is_allowed(&a.command, &cfg()));
+                match a.command {
+                    Command::Blacksmith { action, .. } => Some(action),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        gs.blacksmith = stock(100, 0);
+        assert_eq!(action(&gs, &play), None);
+        gs.blacksmith = stock(100, 100);
+        assert_eq!(action(&gs, &play), Some(BlacksmithAction::GemExtract));
+        play.extract_gems = false;
+        assert_eq!(action(&gs, &play), None);
+        play.extract_gems = true;
+
+        let item = gs.character.inventory.backpack[0].as_mut().unwrap();
+        // An epic stays whole.
+        item.model_id = 50;
+        assert_eq!(action(&gs, &play), None);
+        // A better item gets worn and keeps its gem.
+        let item = gs.character.inventory.backpack[0].as_mut().unwrap();
+        item.model_id = 1;
+        item.typ = ItemType::Weapon { min_dmg: 500, max_dmg: 900 };
+        assert_eq!(action(&gs, &play), None);
+
+        // A better item without a socket gets one if a gem is waiting.
+        play.add_sockets = true;
+        gs.character.inventory.backpack[0].as_mut().unwrap().gem_slot = None;
+        assert_eq!(action(&gs, &play), None);
+        let mut loose = gs.character.inventory.backpack[0].clone().unwrap();
+        loose.typ = ItemType::Gem(legendary);
+        gs.character.inventory.backpack[1] = Some(loose);
+        assert_eq!(action(&gs, &play), Some(BlacksmithAction::SocketUpgrade));
+        gs.character.level = 89;
+        assert_eq!(action(&gs, &play), None);
     }
 }

@@ -278,6 +278,9 @@ pub async fn run<G: Game>(
                 actions += 1;
                 log(&format!("[{actions}] {module:?}: {text}"));
                 last = Some((command.clone(), old.clone()));
+                if command == Command::ViewScrapbook {
+                    mem.scrapbook_asked = true;
+                }
                 let mut s_saved = false;
                 let sent = s.send(&command).await;
                 match sent.and_then(|()| s.state().ok_or("no state".into())) {

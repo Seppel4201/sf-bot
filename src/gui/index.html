@@ -116,7 +116,7 @@ const FEATURES=[
 ['Belohnungen','ja','Kalender, Adventskalender, Gratis-Dreh, Aufgabentruhen, Freischaltungen. Truhe und Freischaltung live getestet.'],
 ['Edelsteine, auch legendäre','teil','Erkennt, bewertet und setzt sie in leere Sockel. Items mit legendärem Stein werden nie verkauft. Nicht live getestet.'],
 ['Legendary Dungeon','teil','Ab Level 50. Zeigt den nächsten Zug, spielt noch nicht selbst.'],
-['Sockel, Steine ausbauen, Schmied','offen','Befehle sind in sf-api vorhanden. Schmied ab Level 90.'],
+['Schmied: Steine ausbauen, Sockel','teil','Ab Level 90. Nicht live getestet.'],
 ['Edelsteinmine','offen','Teil der Festung, Befehle sind vorhanden.'],
 ['Turm','teil','Kämpft wie in Dungeons nach simulierter Chance. Nicht live getestet.'],
 ['Festung','offen','Ab Level 25.'],['Hexe','offen','Ab Level 66.'],['Haustiere','offen','Ab Level 75.'],
@@ -124,14 +124,14 @@ const FEATURES=[
 ['Gilde','offen','Der Bot tritt nie selbst einer Gilde bei.'],
 ['Hellevator','offen','Event.'],['Weltboss','offen','Event.'],
 ['Einstellungen pro Charakter','ja','Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
-['Sammelalbum','offen','Gezielte Käufe und Kämpfe für neue Einträge.']];
+['Sammelalbum','teil','Bevorzugt Arena-Gegner mit fehlenden Items. Nicht live getestet.']];
 
 const SET=[['dry_run','Trockenlauf','An: der Bot sendet keine Spielaktionen.','bool'],['more_accounts','Weitere Accounts','Mit Komma getrennt. Jeder braucht einen eigenen Eintrag im Schlüsselbund.','list'],['server','Server','Leer = alle Charaktere','text'],['min_delay_secs','Kürzeste Pause (s)','Mindestens 3','int'],['max_delay_secs','Längste Pause (s)','','int'],['sleep_from_hour','Nachtpause ab (Uhr)','','int'],['sleep_to_hour','Nachtpause bis (Uhr)','','int'],['spend_mushrooms','Pilze ausgeben','Hauptschalter für Bier und Drache','mush'],['max_beers_with_mushrooms','Bier pro Tag','Wirkt nur, wenn Pilze erlaubt sind','int'],['allow_dragon','Drache mieten','25 Pilze, wirkt nur, wenn Pilze erlaubt sind','mush']];
-const PLAY=[['goal','Ziel','Wonach Quests ausgesucht werden','sel'],['use_glasses','Sanduhren nutzen','Für Wartezeiten über 60 Sekunden','bool'],['buy_items','Im Laden kaufen','Nur Angebote ohne Pilzpreis','bool'],['silver_reserve','Silber-Reserve','Training und Laden lassen so viel übrig','int'],
+const PLAY=[['goal','Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel'],['use_glasses','Sanduhren nutzen','Für Wartezeiten über 60 Sekunden','bool'],['buy_items','Im Laden kaufen','Nur Angebote ohne Pilzpreis','bool'],['silver_reserve','Silber-Reserve','Training und Laden lassen so viel übrig','int'],
 ['train_main','Training: Hauptattribut (%)','Die drei Anteile ergeben zusammen 100','int'],['train_constitution','Training: Ausdauer (%)','','int'],['train_luck','Training: Glück (%)','','int'],
 ['item_constitution','Items: Wert von Ausdauer (%)','Im Vergleich zu einem Punkt Hauptattribut','int'],['item_luck','Items: Wert von Glück (%)','','int'],['item_armor','Items: Wert von Rüstung (%)','','int'],
 ['potion_main','Trank für das Hauptattribut','','bool'],['potion_constitution','Trank für Ausdauer','','bool'],['potion_luck','Trank für Glück','','bool'],
-['arena_min_chance','Arena ab Siegchance (%)','','int'],['dungeon_min_chance','Dungeon ab Siegchance (%)','','int'],['dungeon_pause','Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine Dungeons und kein Turm','bool'],['dungeon_pause_from','Pause ab Level','','int'],['dungeon_pause_to','Pause bis Level','','int']];
+['arena_min_chance','Arena ab Siegchance (%)','','int'],['dungeon_min_chance','Dungeon ab Siegchance (%)','','int'],['scrapbook','Sammelalbum füllen','In der Arena Gegner mit fehlenden Items bevorzugen','bool'],['scrapbook_min_chance','Sammelalbum ab Siegchance (%)','Darunter zählt nur die Siegchance','int'],['extract_gems','Edelsteine retten','Der Schmied baut legendäre Steine aus ersetzten Items aus. Das Item geht dabei kaputt, epische bleiben unberührt.','bool'],['add_sockets','Sockel hinzufügen','Für neue Items, wenn ein Stein wartet. Kostet Metall und Splitter.','bool'],['dungeon_pause','Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine Dungeons und kein Turm','bool'],['dungeon_pause_from','Pause ab Level','','int'],['dungeon_pause_to','Pause bis Level','','int']];
 // Builds the rows for a list of settings. read() gives the values back.
 function form(list,values,off){
   const f={},rows=list.map(([k,t,d,kind])=>{const v=values[k],on={oninput:()=>dirty=true,id:'set_'+k,disabled:!!off};

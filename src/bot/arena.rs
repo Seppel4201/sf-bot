@@ -1,14 +1,42 @@
 //! Up to ten XP fights a day against the weakest of the three enemies.
 use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
-use crate::config::Config;
+use crate::{config::Config, settings::Settings};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
-    gamestate::GameState,
+    gamestate::{
+        items::{Equipment, Item},
+        unlockables::ScrapBook,
+        GameState,
+    },
     simulate::{simulate_battle, Fighter, PlayerFighterSquad, UpgradeableFighter},
 };
 
 pub const XP_FIGHTS: u8 = 10;
+/// The scrapbook is not available before this level.
+const SCRAPBOOK_LEVEL: u16 = 10;
+
+/// How many worn items of this player are missing in our scrapbook.
+fn missing_items(book: &ScrapBook, worn: &Equipment) -> usize {
+    worn.0
+        .values()
+        .flatten()
+        .filter_map(Item::equipment_ident)
+        .filter(|i| !book.items.contains(i))
+        .count()
+}
+
+/// Picks the enemy from (chance, missing items). The safest one, unless
+/// another good one fills the scrapbook.
+fn choose(list: &[(f64, usize)], play: &Settings) -> Option<usize> {
+    let limit = f64::from(play.scrapbook_min_chance) / 100.0;
+    let missing = |i: usize| {
+        if play.scrapbook && list[i].0 >= limit { list[i].1 } else { 0 }
+    };
+    (0..list.len()).max_by(|a, b| {
+        missing(*a).cmp(&missing(*b)).then(list[*a].0.total_cmp(&list[*b].0))
+    })
+}
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let arena = &gs.arena;
@@ -42,21 +70,39 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             );
         }
     }
+    if cfg.play.scrapbook
+        && gs.character.level >= SCRAPBOOK_LEVEL
+        && gs.character.scrapbook.is_none()
+        && !mem.scrapbook_asked
+    {
+        return act("Load the scrapbook", Command::ViewScrapbook);
+    }
     let me = [Fighter::from(&PlayerFighterSquad::new(gs).character)];
-    let best = ids
+    let enemies: Vec<_> = ids
         .iter()
         .filter_map(|id| gs.lookup.lookup_pid(*id))
         .map(|p| {
             let enemy = [Fighter::from(&UpgradeableFighter::from_other(p))];
             (simulate_battle(&me, &enemy, 1000, true).win_ratio, p)
         })
-        .max_by(|a, b| a.0.total_cmp(&b.0));
+        .collect();
+    let rated: Vec<_> = enemies
+        .iter()
+        .map(|(chance, p)| {
+            let book = gs.character.scrapbook.as_ref();
+            (*chance, book.map_or(0, |b| missing_items(b, &p.equipment)))
+        })
+        .collect();
+    let best = choose(&rated, &cfg.play).map(|i| (rated[i].0, rated[i].1, enemies[i].1));
     match best {
-        Some((chance, p)) if chance * 100.0 >= f64::from(cfg.play.arena_min_chance) => act(
-            format!("Fight {} (level {}), {:.0}% chance", p.name, p.level, chance * 100.0),
+        Some((chance, new, p)) if chance * 100.0 >= f64::from(cfg.play.arena_min_chance) => act(
+            format!(
+                "Fight {} (level {}), {:.0}% chance, {new} new scrapbook items",
+                p.name, p.level, chance * 100.0
+            ),
             Command::Fight { name: p.name.clone(), use_mushroom: false },
         ),
-        Some((chance, _)) => {
+        Some((chance, ..)) => {
             nothing(format!("best arena chance is only {:.0}%", chance * 100.0))
         }
         None => nothing("no arena enemy could be looked up"),
@@ -68,6 +114,25 @@ mod tests {
     use super::super::tests::{cfg, state};
     use sf_api::gamestate::tavern::CurrentAction;
     use super::*;
+
+    #[test]
+    fn the_scrapbook_decides_only_between_good_chances() {
+        let mut play = Settings::default();
+        let list = [(0.99, 1), (0.80, 4), (0.60, 9)];
+        assert_eq!(choose(&list, &play), Some(1));
+        play.scrapbook = false;
+        assert_eq!(choose(&list, &play), Some(0));
+        play.scrapbook = true;
+        assert_eq!(choose(&[(0.4, 9), (0.5, 0)], &play), Some(1));
+        assert_eq!(choose(&[], &play), None);
+
+        let worn = &state().character.equipment;
+        let mut book = ScrapBook { items: Default::default(), monster: Default::default() };
+        let all = missing_items(&book, worn);
+        assert!(all > 0);
+        book.items.extend(worn.0.values().flatten().filter_map(Item::equipment_ident));
+        assert_eq!(missing_items(&book, worn), 0);
+    }
 
     #[test]
     fn waits_checks_then_looks_at_enemies() {
