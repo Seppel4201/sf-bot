@@ -110,18 +110,20 @@ Without a command the GUI starts.
 | `copy FROM TO...` | Gives TO the settings of FROM | nothing |
 | `preset CHARACTER...` | Back to the preset of the class | nothing |
 | `run` | Plays for real | game actions |
-| `daemon [CHARACTER...]` | Plays the named characters, or all with `autoplay`, in turn until stopped | game actions |
+| `daemon [CHARACTER...]` | Plays the named characters, or all with `autoplay`, until stopped | game actions |
 
 `run` takes `--character ID`, `--max-actions N`, `--max-minutes M`, and `--only AREA` with `--once` for a
 single step.
 
 ### Daemon
 
-`daemon` is also what **Start bot** in the GUI runs. It logs in once per account, visits each character and sleeps until
-something is due, at least 5 minutes and at most `daemon_check_minutes`. It takes
+`daemon` is also what **Start bot** in the GUI runs. It logs in once per account and plays
+all characters at the same time, each in its own session. `parallel = false` plays them one after the other,
+`max_parallel` sets a limit. The bot visits a character and leaves until something is due, at least 5 minutes and at most `daemon_check_minutes`. It takes
 `--max-actions N` and `--max-minutes M` too. It steps back on server errors or if someone else is logged in, and tries again after
 15, 30, 60, 120 and then every 240 minutes. After 8 errors in a row, or if mushrooms go missing, that
-character stays off until the next start.
+character stays off until the next start. The others go on. Only one character per server looks up players for
+the scrapbook, and its limit per hour counts for the whole server.
 
 Nothing starts with the computer by itself. Examples for macOS, Windows and Linux are in
 [autostart](autostart/README.md).

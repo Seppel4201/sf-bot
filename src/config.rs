@@ -35,6 +35,10 @@ pub struct Config {
     pub gui_port: u16,
     /// The daemon looks at a character at least this often.
     pub daemon_check_minutes: u32,
+    /// Every character plays on its own. Off: one after the other.
+    pub parallel: bool,
+    /// At most so many at the same time, 0 = all.
+    pub max_parallel: u32,
     /// How the current character plays. Comes from characters/, not from here.
     #[serde(skip)]
     pub play: Settings,
@@ -62,6 +66,8 @@ impl Default for Config {
             max_minutes: 0,
             gui_port: 8787,
             daemon_check_minutes: 30,
+            parallel: true,
+            max_parallel: 0,
             play: Settings::default(),
             mushrooms: Mushrooms::default(),
             purse: Purse::default(),
@@ -113,6 +119,15 @@ impl Config {
         cfg
     }
 
+    /// So many characters may play at the same time.
+    pub fn at_once(&self) -> usize {
+        match (self.parallel, self.max_parallel) {
+            (false, _) => 1,
+            (true, 0) => usize::MAX,
+            (true, n) => n as usize,
+        }
+    }
+
     /// For characters without a file of their own.
     pub fn first_account(&self) -> String {
         self.accounts.first().map(Account::id).unwrap_or_default()
@@ -133,6 +148,10 @@ impl Config {
         anyhow::ensure!(
             self.sleep_from_hour < 24 && self.sleep_to_hour < 24,
             "sleep hours must be 0-23"
+        );
+        anyhow::ensure!(
+            self.max_parallel <= 100,
+            "at most 100 characters can play at the same time"
         );
         anyhow::ensure!(self.gui_port >= 1024, "the port must be 1024-65535");
         anyhow::ensure!(

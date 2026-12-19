@@ -204,8 +204,12 @@ pub fn is_out(account: &str) -> bool {
     all().get(account).is_some_and(|s| s.state == State::Out)
 }
 
+/// Characters that play at the same time share the file.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// None forgets the account.
 pub fn set(account: &str, state: Option<(State, String)>) -> std::io::Result<()> {
+    let _writing = WRITING.lock();
     let mut all = all();
     match state {
         Some((state, text)) => {

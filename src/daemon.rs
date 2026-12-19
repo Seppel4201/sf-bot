@@ -1,5 +1,5 @@
-//! Plays all chosen characters in turn, for days. It logs in once per account,
-//! keeps the sessions and sleeps until something is due. If someone else is
+//! Plays all chosen characters for days, each in a task of its own. It logs in
+//! once per account, keeps the sessions and sleeps until something is due. If someone else is
 //! logged in or the server has trouble, it backs off for longer every time.
 use crate::player::Player;
 use crate::{
@@ -13,9 +13,21 @@ use crate::{
     login::Problem,
     settings::Store,
 };
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Duration, Local, Timelike};
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    future::Future,
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration as StdDuration,
+};
+use tokio::{
+    task::{self, AbortHandle, JoinSet},
+    time::Instant,
+};
 
 /// A visit ends by itself when nothing is due. This is only the emergency brake.
 const MAX_ACTIONS: u32 = 300;
@@ -26,9 +38,16 @@ const MAX_BACKOFF_MINUTES: i64 = 4 * 60;
 /// Then a human should look at it.
 const MAX_FAILS: u32 = 8;
 const MAX_LOGINS: u32 = 3;
+/// Settings, logouts and timers are noticed this fast.
+const LOOK_AGAIN: StdDuration = StdDuration::from_secs(3);
+/// So long the others may finish a step at the end.
+const LAST_STEPS: StdDuration = StdDuration::from_secs(30);
 
 #[derive(Debug, Default)]
 struct Turn {
+    account: String,
+    /// A task plays it right now.
+    playing: bool,
     due: Option<DateTime<Local>>,
     fails: u32,
     off: bool,
@@ -98,10 +117,14 @@ fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
 
 /// Runs until it is stopped. Ends by itself only when no character is left.
 pub async fn run(only: &[String], limits: Limits) -> Result<()> {
-    let _lock = gui::lock_run("")?;
+    let _lock = gui::lock_run()?;
     runner::log("Daemon started");
+    let world = Real {
+        only,
+        pools: Mutex::default(),
+    };
     let result = tokio::select! {
-        r = play(only, limits.max_actions) => r,
+        r = play(&world, limits.max_actions) => r,
         () = end_after(limits.max_minutes) => {
             runner::log("Time limit reached");
             Ok(())
@@ -145,10 +168,170 @@ async fn stopped() -> &'static str {
     }
 }
 
-async fn play(only: &[String], mut actions_left: Option<u32>) -> Result<()> {
-    let mut cfg = Config::load()?;
+/// One visit to a character, as a task of its own.
+struct Job {
+    id: String,
+    account: String,
+    cfg: Config,
+    mem: Memory,
+    /// What is left of the limit for all characters.
+    budget: Option<Arc<AtomicU32>>,
+}
+struct Done {
+    mem: Memory,
+    result: Result<runner::Pause>,
+}
+
+/// Where the characters come from and how one is played. Tests make up both.
+trait World {
+    fn config(&self) -> Result<Config>;
+    /// The characters and their accounts.
+    fn players(&self, cfg: &Config) -> Vec<(String, String)>;
+    fn settings(&self, id: &str) -> Option<Config>;
+    /// False after a logout.
+    fn may_play(&self, cfg: &Config, account: &str) -> bool;
+    fn visit(&self, job: Job) -> impl Future<Output = Done> + Send + 'static;
+}
+
+/// The sessions of one account. A character takes its own along and brings it
+/// back, so nobody waits for another one except during a login.
+#[derive(Default)]
+struct Pool {
+    sessions: HashMap<String, Player>,
+    failed: Option<(DateTime<Local>, Problem)>,
+}
+type Shared = Arc<tokio::sync::Mutex<Pool>>;
+
+impl Pool {
+    /// One failed login counts for all characters of the account for a while.
+    /// Otherwise each of them would send the same wrong password.
+    fn recent_failure(&self, now: DateTime<Local>) -> Option<Problem> {
+        let (at, problem) = self.failed.as_ref()?;
+        let fresh = now - *at < Duration::minutes(FIRST_BACKOFF_MINUTES - 1);
+        fresh.then(|| problem.clone())
+    }
+
+    async fn take(&mut self, cfg: &Config, want: &str, account: &str) -> Result<Player> {
+        if !self.has(want) {
+            if let Some(problem) = self.recent_failure(Local::now()) {
+                return Err(problem.into());
+            }
+            let Some(entry) = cfg.account(account) else {
+                bail!("the account {account} is not set up");
+            };
+            // One login gives all characters of an account.
+            match crate::log_in(cfg, entry).await {
+                Ok(all) => {
+                    self.failed = None;
+                    for s in all {
+                        // A session that still works is kept.
+                        let id = id(&host(&s), s.username());
+                        self.sessions.entry(id).or_insert(s);
+                    }
+                }
+                Err(problem) => {
+                    if problem != Problem::LoggedOut {
+                        self.failed = Some((Local::now(), problem.clone()));
+                    }
+                    return Err(problem.into());
+                }
+            }
+        }
+        let key = self.key(want);
+        key.and_then(|k| self.sessions.remove(&k))
+            .with_context(|| format!("{want} is not on the account {account}"))
+    }
+    fn key(&self, want: &str) -> Option<String> {
+        let mut keys = self.sessions.keys();
+        keys.find(|k| k.eq_ignore_ascii_case(want)).cloned()
+    }
+    fn has(&self, want: &str) -> bool {
+        self.key(want).is_some()
+    }
+}
+
+struct Real<'a> {
+    only: &'a [String],
+    pools: Mutex<HashMap<String, Shared>>,
+}
+impl World for Real<'_> {
+    fn config(&self) -> Result<Config> {
+        Config::load()
+    }
+    fn players(&self, cfg: &Config) -> Vec<(String, String)> {
+        players(cfg, self.only)
+    }
+    fn settings(&self, id: &str) -> Option<Config> {
+        current_config(id).ok()
+    }
+    fn may_play(&self, cfg: &Config, account: &str) -> bool {
+        cfg.account(account).is_some() && !login::is_out(account)
+    }
+    fn visit(&self, job: Job) -> impl Future<Output = Done> + Send + 'static {
+        let mut pools = self.pools.lock().unwrap_or_else(|e| e.into_inner());
+        let pool = pools.entry(job.account.clone()).or_default().clone();
+        visit(pool, job)
+    }
+}
+
+async fn visit(pool: Shared, mut job: Job) -> Done {
+    let result = visit_with(&pool, &mut job).await;
+    Done {
+        mem: job.mem,
+        result,
+    }
+}
+async fn visit_with(pool: &Shared, job: &mut Job) -> Result<runner::Pause> {
+    let want = &job.id;
+    let mut s = pool.lock().await.take(&job.cfg, want, &job.account).await?;
+    runner::log("Visit");
+    let limits = Limits {
+        max_actions: Some(MAX_ACTIONS),
+        visit: true,
+        budget: job.budget.clone(),
+        ..Limits::default()
+    };
+    let pause = runner::run_with(&mut s, &current_config(want)?, limits, &mut job.mem).await?;
+    // After an error the session is gone.
+    pool.lock().await.sessions.insert(want.clone(), s);
+    Ok(pause)
+}
+
+fn doing(until: Option<DateTime<Local>>, why: &str, off: bool) -> Option<gui::Doing> {
+    Some(gui::Doing {
+        until,
+        why: why.into(),
+        off,
+    })
+}
+
+/// Who comes next: the one that is due for the longest time.
+fn next<'a>(
+    list: &'a [(String, String)],
+    turns: &HashMap<String, Turn>,
+    now: DateTime<Local>,
+) -> Option<&'a (String, String)> {
+    let due = |id: &String| turns.get(id).and_then(|t| t.due).unwrap_or(now);
+    list.iter()
+        .filter(|(id, _)| turns.get(id).is_none_or(|t| !t.off && !t.playing))
+        .filter(|(id, _)| due(id) <= now)
+        .min_by_key(|(id, _)| due(id))
+}
+
+/// Starts a task for every character that is due, as many at once as allowed,
+/// and takes the results. No character waits for another one.
+async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
+    let budget = max_actions.map(|n| Arc::new(AtomicU32::new(n)));
+    let used_up = || {
+        let left = budget.as_ref().map(|b| b.load(Ordering::Relaxed));
+        left == Some(0)
+    };
+    let mut cfg = world.config()?;
     let mut turns: HashMap<String, Turn> = HashMap::new();
-    let mut sessions: HashMap<String, Player> = HashMap::new();
+    let mut visits: JoinSet<Done> = JoinSet::new();
+    let mut tasks: HashMap<task::Id, (String, AbortHandle)> = HashMap::new();
+    // Not all in the same second.
+    let mut next_start = Instant::now();
     let mut said = String::new();
     // Says something once, not every few seconds.
     let mut say = |text: String| {
@@ -158,144 +341,164 @@ async fn play(only: &[String], mut actions_left: Option<u32>) -> Result<()> {
         }
     };
     loop {
-        match Config::load() {
+        match world.config() {
             Ok(new) => cfg = new,
             Err(e) => say(format!("Keeping the old settings: {e:#}")),
         }
-        let list = players(&cfg, only);
         // A logout by the user ends the sessions too.
-        sessions.retain(|s, _| list.iter().any(|(id, _)| id.eq_ignore_ascii_case(s)));
-        if list.is_empty() {
-            say("No character is set to play by itself, waiting".into());
-            sleep(30).await;
-            continue;
+        turns.retain(|id, turn| {
+            let stays = world.may_play(&cfg, &turn.account);
+            if !stays {
+                for (_, task) in tasks.values().filter(|(x, _)| x == id) {
+                    task.abort();
+                }
+                gui::note_player(id, None);
+            }
+            stays
+        });
+        let list = world.players(&cfg);
+        if used_up() {
+            // The others finish their step.
+            let rest = async { while visits.join_next().await.is_some() {} };
+            let _ = tokio::time::timeout(LAST_STEPS, rest).await;
+            runner::log("Action limit reached");
+            return Ok(());
         }
-        let now = Local::now();
-        let next = list
-            .iter()
-            .filter(|(id, _)| !turns.get(id).is_some_and(|t| t.off))
-            .min_by_key(|(id, _)| turns.get(id).and_then(|t| t.due).unwrap_or(now));
-        let Some((id, account)) = next else {
+        if list.is_empty() && visits.is_empty() {
+            say("No character is set to play by itself, waiting".into());
+        } else if visits.is_empty()
+            && list
+                .iter()
+                .all(|(id, _)| turns.get(id).is_some_and(|t| t.off))
+        {
             runner::log("No character is left to play");
             return Ok(());
-        };
-        let turn = turns.entry(id.clone()).or_default();
-        // Someone who switches something on does not want to wait for it.
-        let seen = current_config(id).ok();
-        if turn.fails == 0 && turn.due.is_some() && turn.seen != seen {
-            runner::log(&format!("Settings changed: {id}"));
-            turn.due = None;
         }
-        turn.seen = seen;
-        if let Some(due) = turn.due.filter(|t| *t > now) {
-            gui::set_player(id);
-            gui::set_waiting(Some((due, &turn.why)));
-            say(format!("Next visit: {id} at {}", due.format("%H:%M")));
-            let wait = (due - now).num_seconds().clamp(1, 30);
-            sleep(wait as u64).await;
+        let now = Local::now();
+        for (id, _) in &list {
+            let Some(turn) = turns.get_mut(id).filter(|t| !t.off && !t.playing) else {
+                continue;
+            };
+            // Someone who switches something on does not want to wait for it.
+            let seen = world.settings(id);
+            if turn.fails == 0 && turn.seen != seen {
+                runner::log_as(id, "Settings changed");
+                turn.due = None;
+            }
+            turn.seen = seen;
+        }
+        let free = visits.len() < cfg.at_once() && Instant::now() >= next_start;
+        if let Some((id, account)) = next(&list, &turns, now).filter(|_| free) {
+            let turn = turns.entry(id.clone()).or_default();
+            let today = now.date_naive();
+            if turn.mem_day != Some(today) {
+                turn.mem = Memory::default();
+                turn.mem_day = Some(today);
+            }
+            turn.account.clone_from(account);
+            turn.playing = true;
+            turn.seen = world.settings(id);
+            gui::note_player(id, doing(None, "", false));
+            let job = Job {
+                id: id.clone(),
+                account: account.clone(),
+                cfg: cfg.clone(),
+                mem: std::mem::take(&mut turn.mem),
+                budget: budget.clone(),
+            };
+            let work = world.visit(job);
+            let name = id.clone();
+            let task = visits.spawn(async move { runner::as_character(&name, work).await });
+            tasks.insert(task.id(), (id.clone(), task));
+            next_start = Instant::now() + StdDuration::from_millis(fastrand::u64(2000..=6000));
             continue;
         }
-        gui::set_player(id);
-        gui::set_waiting(None);
-        let most = actions_left.unwrap_or(MAX_ACTIONS).min(MAX_ACTIONS);
-        let result = visit(&cfg, id, account, &mut sessions, turn, most).await;
-        let problem = result.as_ref().err().and_then(|e| e.downcast_ref());
-        if result.is_ok() || problem.is_some() {
-            login::note(account, problem);
-        }
-        let max_fails = match problem {
-            // The same password will not get better.
-            Some(Problem::Credentials | Problem::NoCharacters) => MAX_LOGINS,
-            _ => MAX_FAILS,
+        let ended = tokio::select! {
+            Some(r) = visits.join_next_with_id() => r,
+            () = tokio::time::sleep(LOOK_AGAIN) => continue,
         };
-        let now = Local::now();
-        match result {
-            Ok(wait) => {
-                turn.fails = 0;
-                turn.due = Some(if wait.more {
-                    // The others first, then go on here.
-                    now + Duration::seconds(5)
-                } else {
-                    // With the hours of this character.
-                    let cfg = turn.seen.as_ref().unwrap_or(&cfg);
-                    next_visit(wait.until, cfg, now, jitter())
-                });
-                turn.why = wait.why;
-                if let Some(left) = &mut actions_left {
-                    *left = left.saturating_sub(wait.actions);
-                    if *left == 0 {
-                        runner::log("Action limit reached");
-                        return Ok(());
-                    }
-                }
+        let (task, done) = match ended {
+            Ok((task, done)) => (task, Some(done)),
+            Err(e) => (e.id(), None),
+        };
+        let Some((id, _)) = tasks.remove(&task) else {
+            continue;
+        };
+        // Gone after a logout.
+        let Some(turn) = turns.get_mut(&id) else {
+            continue;
+        };
+        turn.playing = false;
+        match done {
+            Some(done) => {
+                turn.mem = done.mem;
+                after_visit(&id, turn, done.result, &cfg);
             }
-            Err(e) if e.is::<Problem>() => {
-                sessions.remove(id);
-                turn.fails += 1;
-                turn.due = Some(now + backoff(turn.fails) + jitter());
-                turn.why = e.to_string();
-                runner::log(&format!("{id}: {e:#}"));
-                if turn.fails >= max_fails {
-                    turn.off = true;
-                    runner::log(&format!("{id} is off, too many errors in a row"));
-                } else {
-                    let minutes = backoff(turn.fails).num_minutes();
-                    runner::log(&format!("{id}: trying again in {minutes} minutes"));
-                }
-            }
-            // Lost mushrooms or a step with a wrong effect. Never go on alone.
-            Err(e) => {
-                sessions.remove(id);
+            None => {
                 turn.off = true;
-                runner::log(&format!("STOPPED: {e:#}"));
-                runner::log(&format!("{id} is off until the next start"));
+                runner::log_as(&id, "STOPPED: an error in the program");
+                runner::log_as(&id, "Off until the next start");
             }
+        }
+        gui::note_player(&id, doing(turn.due, &turn.why, turn.off));
+    }
+}
+
+/// When the character is due again. An error concerns only this one.
+fn after_visit(id: &str, turn: &mut Turn, result: Result<runner::Pause>, cfg: &Config) {
+    let log = |text: &str| runner::log_as(id, text);
+    let problem = result.as_ref().err().and_then(|e| e.downcast_ref());
+    if (result.is_ok() || problem.is_some()) && !cfg!(test) {
+        login::note(&turn.account, problem);
+    }
+    let max_fails = match problem {
+        // The same password will not get better.
+        Some(Problem::Credentials | Problem::NoCharacters) => MAX_LOGINS,
+        _ => MAX_FAILS,
+    };
+    let now = Local::now();
+    match result {
+        Ok(wait) => {
+            turn.fails = 0;
+            let due = if wait.more {
+                // The others first, then go on here.
+                now + Duration::seconds(5)
+            } else {
+                // With the hours of this character.
+                let cfg = turn.seen.as_ref().unwrap_or(cfg);
+                next_visit(wait.until, cfg, now, jitter())
+            };
+            turn.due = Some(due);
+            turn.why = wait.why;
+            log(&format!("Next visit at {}", due.format("%H:%M")));
+        }
+        Err(e) if e.is::<Problem>() => {
+            turn.fails += 1;
+            turn.due = Some(now + backoff(turn.fails) + jitter());
+            turn.why = e.to_string();
+            log(&format!("Problem: {e:#}"));
+            if turn.fails >= max_fails {
+                turn.off = true;
+                log("Off, too many errors in a row");
+            } else {
+                let minutes = backoff(turn.fails).num_minutes();
+                log(&format!("Trying again in {minutes} minutes"));
+            }
+        }
+        // Lost mushrooms or a step with a wrong effect. Never go on alone.
+        Err(e) => {
+            turn.off = true;
+            // The numbers before and after are only for the log.
+            let why = e.to_string();
+            turn.why = why.split(": before ").next().unwrap_or(&why).into();
+            log(&format!("STOPPED: {e:#}"));
+            log("Off until the next start");
         }
     }
 }
 
 async fn sleep(secs: u64) {
-    tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
-}
-
-async fn visit(
-    cfg: &Config,
-    want: &str,
-    account: &str,
-    sessions: &mut HashMap<String, Player>,
-    turn: &mut Turn,
-    most: u32,
-) -> Result<runner::Pause> {
-    if !sessions.contains_key(want) {
-        let Some(entry) = cfg.account(account) else {
-            bail!("the account {account} is not set up");
-        };
-        // One login gives all characters of an account.
-        let all = crate::log_in(cfg, entry).await?;
-        for s in all {
-            // A session that still works is kept.
-            sessions.entry(id(&host(&s), s.username())).or_insert(s);
-        }
-    }
-    let key = sessions
-        .keys()
-        .find(|k| k.eq_ignore_ascii_case(want))
-        .cloned();
-    let Some(s) = key.and_then(|k| sessions.get_mut(&k)) else {
-        bail!("{want} is not on the account {account}");
-    };
-    let today = Local::now().date_naive();
-    if turn.mem_day != Some(today) {
-        turn.mem = Memory::default();
-        turn.mem_day = Some(today);
-    }
-    runner::log(&format!("Visit: {want}"));
-    let limits = Limits {
-        max_actions: Some(most),
-        visit: true,
-        ..Limits::default()
-    };
-    runner::run_with(s, &current_config(want)?, limits, &mut turn.mem).await
+    tokio::time::sleep(StdDuration::from_secs(secs)).await;
 }
 
 #[cfg(test)]
@@ -333,5 +536,168 @@ mod tests {
         };
         let t = next_visit(None, &cfg, night, none);
         assert_eq!((t.hour(), t.minute()), (7, 0));
+    }
+
+    /// Made-up characters. Every visit takes ten seconds.
+    struct Fake {
+        cfg: Config,
+        ids: Vec<&'static str>,
+        out: Mutex<Vec<&'static str>>,
+        fails: fn(&str) -> Option<anyhow::Error>,
+        seen: Arc<Mutex<Seen>>,
+    }
+    #[derive(Default)]
+    struct Seen {
+        now: Vec<String>,
+        most: usize,
+        visits: Vec<(String, Instant)>,
+        actions: u32,
+    }
+    impl Fake {
+        fn new(parallel: bool, max_parallel: u32) -> Self {
+            Self {
+                cfg: Config {
+                    parallel,
+                    max_parallel,
+                    ..Config::default()
+                },
+                ids: vec!["s1_a", "s1_b", "s2_c", "s2_d"],
+                out: Mutex::default(),
+                fails: |_| None,
+                seen: Arc::default(),
+            }
+        }
+        async fn run(&self, minutes: u64, actions: Option<u32>) -> Option<Result<()>> {
+            let time = StdDuration::from_secs(minutes * 60);
+            tokio::time::timeout(time, play(self, actions)).await.ok()
+        }
+        fn visits(&self, id: &str) -> usize {
+            let seen = self.seen.lock().unwrap();
+            seen.visits.iter().filter(|(x, _)| x == id).count()
+        }
+    }
+    impl World for Fake {
+        fn config(&self) -> Result<Config> {
+            Ok(self.cfg.clone())
+        }
+        fn players(&self, cfg: &Config) -> Vec<(String, String)> {
+            let all = self.ids.iter().map(|id| (id.to_string(), id.to_string()));
+            all.filter(|(_, a)| self.may_play(cfg, a)).collect()
+        }
+        fn settings(&self, _: &str) -> Option<Config> {
+            Some(self.cfg.clone())
+        }
+        fn may_play(&self, _: &Config, account: &str) -> bool {
+            !self.out.lock().unwrap().contains(&account)
+        }
+        fn visit(&self, job: Job) -> impl Future<Output = Done> + Send + 'static {
+            let (seen, fails) = (self.seen.clone(), self.fails);
+            async move {
+                {
+                    let mut s = seen.lock().unwrap();
+                    assert!(!s.now.contains(&job.id), "twice at the same time");
+                    s.now.push(job.id.clone());
+                    s.most = s.most.max(s.now.len());
+                    s.visits.push((job.id.clone(), Instant::now()));
+                }
+                tokio::time::sleep(StdDuration::from_secs(10)).await;
+                let failure = fails(&job.id);
+                let mut s = seen.lock().unwrap();
+                s.now.retain(|x| *x != job.id);
+                if let Some(b) = &job.budget {
+                    if b.load(Ordering::Relaxed) > 0 {
+                        b.fetch_sub(1, Ordering::Relaxed);
+                        s.actions += 1;
+                    }
+                }
+                let result = match failure {
+                    Some(e) => Err(e),
+                    None => Ok(runner::Pause {
+                        more: job.budget.is_some(),
+                        ..Default::default()
+                    }),
+                };
+                Done {
+                    mem: job.mem,
+                    result,
+                }
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn all_characters_play_at_the_same_time() {
+        // Starts are 2 to 6 seconds apart, so at least two overlap.
+        let all = Fake::new(true, 0);
+        assert!(all.run(1, None).await.is_none());
+        let seen = all.seen.lock().unwrap();
+        assert!(seen.most >= 2, "{}", seen.most);
+        assert_eq!(seen.visits.len(), 4);
+        for pair in seen.visits.windows(2) {
+            let apart = (pair[1].1 - pair[0].1).as_secs_f32();
+            assert!((2.0..10.0).contains(&apart), "{apart}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fewer_at_the_same_time_if_wanted() {
+        for (parallel, n, most) in [(false, 0, 1), (false, 3, 1), (true, 1, 1), (true, 2, 2)] {
+            let few = Fake::new(parallel, n);
+            assert!(few.run(2, None).await.is_none());
+            let seen = few.seen.lock().unwrap();
+            assert_eq!((seen.most, seen.visits.len()), (most, 4), "{parallel} {n}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn trouble_with_one_character_does_not_stop_the_others() {
+        let mut world = Fake::new(true, 0);
+        world.fails = |id| match id {
+            "s1_a" => Some(anyhow::anyhow!("mushrooms fell from 2 to 1")),
+            "s1_b" => Some(Problem::Conflict.into()),
+            "s2_c" => panic!("a test of a broken visit"),
+            _ => None,
+        };
+        assert!(world.run(2, None).await.is_none());
+        for id in ["s1_a", "s1_b", "s2_c", "s2_d"] {
+            assert_eq!(world.visits(id), 1, "{id}");
+        }
+        // Once everybody is off, the bot ends.
+        world.ids = vec!["s1_a", "s2_c"];
+        assert!(world.run(2, None).await.unwrap().is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_limit_of_actions_counts_for_all_together() {
+        let world = Fake::new(true, 0);
+        assert!(world.run(10, Some(3)).await.unwrap().is_ok());
+        assert_eq!(world.seen.lock().unwrap().actions, 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_logout_ends_only_this_account() {
+        let world = Fake::new(true, 0);
+        let logout = async {
+            tokio::time::sleep(StdDuration::from_secs(1)).await;
+            world.out.lock().unwrap().push("s1_a");
+        };
+        let (end, ()) = tokio::join!(world.run(2, None), logout);
+        assert!(end.is_none());
+        let seen = world.seen.lock().unwrap();
+        // Its visit was cut off, the others came to their end.
+        assert_eq!(seen.now, ["s1_a"]);
+        assert_eq!(seen.visits.len(), 4);
+    }
+
+    #[test]
+    fn a_wrong_password_is_not_sent_by_every_character() {
+        let now = Local::now();
+        let pool = Pool {
+            failed: Some((now, Problem::Credentials)),
+            ..Pool::default()
+        };
+        let after = |m| pool.recent_failure(now + Duration::minutes(m));
+        assert_eq!(after(1), Some(Problem::Credentials));
+        assert_eq!(after(FIRST_BACKOFF_MINUTES), None);
     }
 }

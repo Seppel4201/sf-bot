@@ -145,6 +145,8 @@ pub struct Memory {
     /// When the scrapbook looked something up.
     pub lookups: VecDeque<DateTime<Local>>,
     pub no_lookups_until: Option<DateTime<Local>>,
+    /// Another character looks up players on this server right now.
+    pub search_taken: bool,
     /// Good opponents that are known, and the lookups since they were counted.
     pub good: Option<(usize, usize)>,
     /// When the list of players was last written, None if there is nothing new.

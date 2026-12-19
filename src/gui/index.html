@@ -157,7 +157,7 @@ function still(f){
   f();view.scrollTop=mine&&a.isConnected?view.scrollTop+a.getBoundingClientRect().top-y:top}
 function refresh(){head();still(()=>{for(const[id,f]of LIVE){const e=document.getElementById('live_'+id);if(e)patch(e,h('div',{id:'live_'+id},f()))}});if(BOOK&&BOOK.el.isConnected)readBook()}
 // If this changes, the page is built again.
-const shape=()=>S&&JSON.stringify([S.id,!S.state,S.running,S.config,S.logins,S.presets,[...loading],S.characters.map(c=>[c.id,c.name,c.account,c.settings,c.mushrooms_paid])]);
+const shape=()=>S&&JSON.stringify([S.id,!S.state,S.running!=null,S.config,S.logins,S.presets,[...loading],S.characters.map(c=>[c.id,c.name,c.account,c.settings,c.mushrooms_paid])]);
 const facts=list=>h('div',{className:'facts'},list.map(([k,v])=>h('div',{},h('strong',{},v),k)));
 const planOf=m=>S.plan.find(p=>p.module===m);
 // What an area waits for, as a thing that happens.
@@ -188,19 +188,29 @@ const who_=()=>S.state?C().name:'deinem Charakter';
 // Who plays when the bot starts. Only this browser remembers it.
 const team=()=>{let ids=[];try{ids=JSON.parse(localStorage.getItem('team'))||[]}catch(e){}ids=ids.filter(id=>S.characters.some(c=>c.id===id));return ids.length?ids:[S.id]};
 const canPlay=c=>loginOf(c.account).state!=='out'&&S.config.accounts.some(a=>idOf(a)===c.account);
+const busy_=()=>{const ids=Object.keys(S.running||{});return S.running==null?'Bot steht':ids.length===1?'Bot läuft mit '+nameOf(ids[0]):ids.length?`Bot läuft mit ${ids.length} Charakteren`:'Bot läuft'};
+// The next one to play, if all of them wait.
+const pause_=()=>{const all=Object.values(S.running||{}).filter(d=>!d.off);return all.length&&all.every(d=>d.until&&Date.parse(d.until)>Date.now())?all.map(d=>d.until).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]:null};
 const nameOf=id=>(S.characters.find(c=>c.id===id)||{name:id}).name;
 // What the bot does now and what comes next, in plain words. The trace is in the log.
 function now_(){
-  const on=S.running!=null,w=S.waiting,waits=on&&w&&Date.parse(w.until)>Date.now(),last=on&&!waits&&S.log.find(l=>/\[\d+\]/.test(l)),at=p=>Date.parse(p.until);
+  const on=S.running!=null,w=on&&S.running[S.id],waits=w&&!w.off&&w.until&&Date.parse(w.until)>Date.now(),last=w&&!w.off&&!w.until&&lastStep(S.id),at=p=>Date.parse(p.until);
   const todo=(S.plan||[]).filter(p=>p.kind==='do'&&p.module!=='Scrapbook'||p.kind==='wait').sort((a,b)=>(a.kind==='wait')-(b.kind==='wait')||(a.kind==='wait'?at(a)-at(b):0)),first=todo[0];
   const then=todo.find(p=>p!==first&&p.kind==='wait');
   const row=(id,t,...x)=>h('div',{id:'now_'+id},h('b',{},t),' ',x);
-  const who=S.running&&S.running!==S.id?[' (',nameOf(S.running),')']:'';
   return h('div',{id:'now',className:'note plain'},
-    row('is','Jetzt:',!on?'Der Bot steht.':waits?['Der Bot wartet.',who]:last?[beLog(last).replace(/^\S+ \S+ \[\d+\] [^:]+: /,''),who]:['Der Bot legt los.',who]),
-    waits?row('next','Als Nächstes:',what_({kind:'wait',text:w.why,until:w.until}),who)
+    row('is','Jetzt:',!on?'Der Bot steht.':!w?Object.keys(S.running).length?'Dieser Charakter spielt gerade nicht mit.':'Der Bot legt los.':w.off?['Angehalten bis zum nächsten Start: ',be(w.why)]:waits?'Der Bot wartet.':w.until?'Ist gleich an der Reihe.':last||'Der Bot legt los.'),
+    waits?row('next','Als Nächstes:',what_({kind:'wait',text:w.why,until:w.until}))
      :first?row('next',on?'Als Nächstes:':'Nach dem Start:',what_(first)):row('next','Als Nächstes:','Gerade steht nichts an. Der Bot sieht regelmäßig nach.'),
     !waits&&then&&row('then','Danach:',what_(then)))}
+// The last real step of a character, without time and number.
+const lastStep=id=>{const l=S.log.find(x=>tag_(x)===id&&/\[\d+\]/.test(x));return l&&beLog(untag(l)).replace(/^\S+ \S+ \[\d+\] [^:]+: /,'')};
+// What all characters of a running bot do, side by side.
+function crowd(){
+  const all=Object.entries(S.running||{});if(all.length<2)return;
+  return[h('h3',{},'Alle Charaktere'),h('div',{className:'tiles',id:'crowd'},all.map(([id,d])=>h('div',{className:'tile'+(d.off?' off':'')},h('b',{},nameOf(id)),h('span',{className:'dim'},d.off?'aus':d.until?'wartet':'spielt'),
+    h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(id)||'Der Bot legt los.'))))]}
+const atOnce=()=>{const c=S.config;return!c.parallel||c.max_parallel===1?'Alle gewählten kommen nacheinander dran.':c.max_parallel?`Höchstens ${c.max_parallel} spielen gleichzeitig, die anderen warten.`:'Alle gewählten spielen gleichzeitig.'};
 const clock=t=>new Date(t).toLocaleTimeString(LANG==='de'?'de-DE':'en-GB',{hour:'2-digit',minute:'2-digit'});
 async function startBot(){
   const ids=team().filter(id=>canPlay(S.characters.find(c=>c.id===id)));
@@ -209,12 +219,12 @@ async function startBot(){
   if(await send('start',{characters:ids})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
-  return[now_(),h('div',{className:'tools'},
+  return[now_(),crowd(),h('div',{className:'tools'},
     S.running==null?button('go','Bot starten',startBot,'go big',!S.state||isOut()&&!S.characters.some(canPlay))
      :button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt big'),
     button('fresh','Spielstand holen',fetchNow,'',S.running!=null)),
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Er spielt, bis du stoppst. Ist nichts fällig, wartet er auf den nächsten Timer. ',lim&&button('toLimits','Limits ändern',()=>go('settings'),'small')),
-   S.characters.length>1&&[h('h3',{},'Wer spielt mit?'),h('p',{className:'dim'},'Alle gewählten kommen nacheinander dran.'),S.characters.map(x=>{const box=h('input',{type:'checkbox',role:'switch',id:'play_'+x.id,checked:team().includes(x.id),disabled:S.running!=null||!canPlay(x),onchange:()=>{const ids=team().filter(i=>i!==x.id);if(box.checked)ids.push(x.id);if(!ids.length){box.checked=true;return say('Mindestens einer muss mitspielen.')}localStorage.setItem('team',JSON.stringify(ids))}});return h('label',{className:'row'},h('span',{},label(x)),box)})],
+   S.characters.length>1&&[h('h3',{},'Wer spielt mit?'),h('p',{className:'dim'},atOnce(),' ',button('toParallel','Ändern',()=>go('settings'),'small')),S.characters.map(x=>{const box=h('input',{type:'checkbox',role:'switch',id:'play_'+x.id,checked:team().includes(x.id),disabled:S.running!=null||!canPlay(x),onchange:()=>{const ids=team().filter(i=>i!==x.id);if(box.checked)ids.push(x.id);if(!ids.length){box.checked=true;return say('Mindestens einer muss mitspielen.')}localStorage.setItem('team',JSON.stringify(ids))}});return h('label',{className:'row'},h('span',{},label(x)),box)})],
    accountNote()]}
 // One tile per area: its switch, what it does next, and the way to its settings.
 const tiles=()=>MENU.map(([group,items])=>[group,items.filter(([id])=>PAGE_OF[id])]).filter(x=>x[1].length).map(([group,items])=>[h('h3',{},group),h('div',{className:'tiles'},items.map(([id,name])=>{
@@ -223,7 +233,7 @@ const tiles=()=>MENU.map(([group,items])=>[group,items.filter(([id])=>PAGE_OF[id
   return h('div',{className:'tile'+(on?'':' off')},h('button',{type:'button',id:'open_'+id,className:'open',onclick:()=>go(id)},name,untested(k)),box,h('p',{},on?id==='potions'&&!c.settings.items?'Wartet: Dafür muss auch „Ausrüstung“ an sein.':line_(p.area):'Aus'))}))]);
 // What happened, without the numbers for the log.
 // Looking something up is no news.
-const diary=n=>{const l=S.log.filter(x=>!/ \[\d+\] \w+: (Look|Load|Refresh|Read) /.test(x)&&/ (\[\d+\] \w+:|Start:|End:|ERROR|STOPPED)/.test(x)).slice(0,n);
+const diary=n=>{const l=S.log.filter(x=>!tag_(x)||tag_(x)===S.id).map(untag).filter(x=>!/ \[\d+\] \w+: (Look|Load|Refresh|Read) /.test(x)&&/ (\[\d+\] \w+:|Start:|End:|ERROR|STOPPED)/.test(x)).slice(0,n);
   return l.length?h('ul',{id:'diary',className:'diary'},l.map(x=>{const[,time,rest]=x.match(/^\S+ (\d+:\d+)\S* ([\s\S]*)$/)||[,'',x],m=rest.match(/^\[\d+\] (\w+): ([\s\S]*)$/),o=rest.match(/^(Start|End): ([^|@]+)/);
     return h('li',{},h('time',{},time),h('span',{},m?[h('b',{},MOD[m[1]]||m[1]),': ',be(m[2])]:o?(o[1]==='Start'?'Der Bot spielt mit ':'Der Bot hat aufgehört mit ')+o[2].trim()+'.':be(rest)))})):h('p',{className:'dim'},'Noch nichts passiert.')};
 const todayFacts=()=>{const t=S.today;return[h('h3',{},'Heute'),facts([['Aktionen',num(t.steps)],['Erfahrung',num(t.xp)],['Gold verdient',gold(t.silver_earned)],['Gold ausgegeben',gold(t.silver_spent)],['Gold-Reserve',gold(S.reserve)],['Pilze gefunden',num(t.mushrooms_found)],['Pilze ausgegeben',me().mushrooms_paid.per_day?`${num(t.mushrooms_spent)} von ${num(me().mushrooms_paid.per_day)}`:num(t.mushrooms_spent)]])]};
@@ -324,7 +334,8 @@ function paintBook(){
      h('div',{className:'tools',id:'bookTools'},k.list.length>k.shown&&button('bookMore','Weitere zeigen',()=>{k.shown+=30;still(paintBook)},'small'),k.extra>0&&button('bookSort','Neu sortieren',()=>{k.sort=true;still(paintBook)},'small')),
      k.list.length>0&&h('p',{className:'dim'},'Siegchance geschätzt. Vor dem Kampf sieht der Bot noch einmal nach. Gekämpft wird nur, wenn der freie Kampf bereit ist.')])}
 // One element per line, so new lines push nothing around.
-const logBox=n=>{const seen={};return h('pre',{id:'log'},S.log.length?S.log.slice(0,n).map(l=>{seen[l]=(seen[l]||0)+1;return h('span',{'data-key':l+'#'+seen[l]},document.createTextNode(beLog(l)))}):tr('Noch kein Protokoll.'))};
+let only_='';
+const logBox=n=>{const seen={},list=S.log.filter(l=>!only_||tag_(l)===only_);return h('pre',{id:'log'},list.length?list.slice(0,n).map(l=>{seen[l]=(seen[l]||0)+1;return h('span',{'data-key':l+'#'+seen[l]},document.createTextNode(beLog(l)))}):tr('Noch kein Protokoll.'))};
 
 const FEATURES=[
 ['Taverne: Quests und Expeditionen','ja','Wählt nach XP oder Gold, Ziel und Kopfgeld; nutzt Sanduhren. Expeditionen live getestet, Quests nicht.'],
@@ -352,7 +363,7 @@ const FEATURES=[
 ['Weltboss','teil','Event. Ziel, Katapult, Verbesserungen, Geschosse, Truhen. Nicht live getestet.'],
 ['Einstellungen pro Charakter','ja','Jeder Bereich hat einen Schalter und eigene Werte. Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
 ['Login-Prüfung und Abmelden','ja','Prüft Name und Passwort sofort und zeigt den Grund, wenn es nicht klappt. Abmelden löscht das Passwort, die Einstellungen bleiben.'],
-['Dauerbetrieb','teil','Spielt, bis du stoppst, mehrere Charaktere nacheinander, und wartet dazwischen auf Timer. Weicht aus, wenn du selbst spielst.'],
+['Dauerbetrieb','teil','Spielt, bis du stoppst, alle Charaktere gleichzeitig oder nacheinander, und wartet dazwischen auf Timer. Weicht aus, wenn du selbst spielst.'],
 ['Sammelalbum','teil','Zeigt den Fortschritt, schlägt Spieler nach und greift die mit den meisten fehlenden Items an.']];
 
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
@@ -530,6 +541,7 @@ limit_actions:['Ein Start endet nach (Aktionen)','0 heißt ohne Limit','int',{mi
 min_delay_secs:['Kürzeste Pause (Sekunden)','Zwischen zwei Aktionen, mindestens 3','int',{min:3,max:600}],max_delay_secs:['Längste Pause (Sekunden)','','int',{min:3,max:600}],
 sleep_from_hour:['Nachtpause ab (Uhr)','','int',{min:0,max:23}],sleep_to_hour:['Nachtpause bis (Uhr)','Gleiche Zeit heißt keine Pause','int',{min:0,max:23}],
 daemon_check_minutes:['Nachsehen spätestens alle (Minuten)','Früher, sobald etwas fertig ist, aber nie öfter als alle 5 Minuten','int',{min:10,max:240}],
+parallel:['Charaktere gleichzeitig spielen','Aus heißt: einer nach dem anderen','bool'],max_parallel:['Höchstens gleichzeitig','0 heißt alle','int',{min:0,max:100}],
 gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,max:65535}]};
 // What may cost mushrooms. Belongs to one character and is never copied.
 const N=(t,d,max=100)=>[t,d,'int',{min:0,max}];
@@ -701,7 +713,7 @@ const controlPage=(id,info,top)=>()=>{
      saved('characters',{ids:[c.id],settings:mine},'Gespeichert.')},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
    more_(f),h('h3',{},'Aktueller Stand'),id==='scrapbook'?info():live('info',info)]};
-const GLOBAL=[['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['server','gui_port']]];
+const GLOBAL=[['Mehrere Charaktere',['parallel','max_parallel']],['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['server','gui_port']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
   return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live_(),
@@ -803,7 +815,7 @@ function setup(){
        h('label',{className:'row'},h('span',{},'Name',h('small',{},'Bei lokalen Accounts der Charaktername')),name),where,h('label',{className:'row'},h('span',{},'Passwort'),pw),
        h('div',{className:'tools'},button('wizNext','Anmelden',enter,'go'))]}
     :n===2?()=>{const boxes=S.characters.map(x=>h('input',{type:'checkbox',role:'switch',id:'wiz_'+x.id,value:x.id,checked:localStorage.getItem('team')?team().includes(x.id):true}));
-      return[h('p',{},'Mit wem soll der Bot spielen? Alle gewählten kommen nacheinander dran.'),S.characters.map((x,i)=>h('label',{className:'row'},h('span',{},x.name,h('small',{},`${CLASS[x.class]||x.class}, Level ${x.level}, ${x.server}`)),boxes[i])),
+      return[h('p',{},'Mit wem soll der Bot spielen?',' ',atOnce()),S.characters.map((x,i)=>h('label',{className:'row'},h('span',{},x.name,h('small',{},`${CLASS[x.class]||x.class}, Level ${x.level}, ${x.server}`)),boxes[i])),
        h('div',{className:'tools'},next('Weiter',()=>{const ids=boxes.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');localStorage.setItem('team',JSON.stringify(ids));toStep(3)}),skip)]}
     :n===3?()=>{const f=form(['goal'],{goal:same('goal')},false);
       return[h('p',{},'Worauf soll der Bot hinarbeiten? Training, Ausrüstung und Tränke richten sich von selbst nach der Klasse.'),f.rows,h('div',{className:'tools'},next('Weiter',()=>save(f.read(),4)),back,skip)]}
@@ -824,7 +836,7 @@ overview:()=>[loginResult&&resultBox(),live('all',()=>{const c=C(),t=S.state.tav
  h('h3',{},`Abenteuerlust ${num(Math.round(t.thirst_for_adventure_sec/60))} von 100 Minuten`),meter(t.thirst_for_adventure_sec,6000),
  h('h3',{},'Attribute'),facts(Object.keys(c.attribute_basis).map(a=>[ATTR[a],num(c.attribute_basis[a]+c.attribute_additions[a])])),
  h('h3',{},'Aktive Tränke'),potions()]})],
-log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),live('log',()=>logBox(300))],
+log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 600 Zeilen aus logs/bot.log.'),S.characters.length>1&&h('label',{className:'row'},h('span',{},'Zeigen'),h('select',{id:'logOf',onchange:e=>{only_=e.target.value;refresh()}},[['','Alle Charaktere'],...S.characters.map(c=>[c.id,label(c)])].map(([v,t])=>h('option',{value:v,selected:v===only_},t)))),live('log',()=>logBox(600))],
 settings,accounts,play,presets,mushrooms,
 stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[a===p.main?[tr(ATTR[a]),' ','(Hauptattribut)'].map(x=>h('span',{},x)):ATTR[a],num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),gold(p.costs[a])+' Gold']))]}),
 gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),gold(i.price)]),'Der Rucksack ist leer.')]),
@@ -928,7 +940,7 @@ function head(){
   const mine=myAccount(),busy=loading.size>0;
   fill(who,[h('div',{className:'card mine'},c&&face(c),h('div',{className:'what'},h('b',{},c?c.name:'Kein Charakter'),c&&h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),c&&h('span',{},me().server),mine?badge(mine):h('span',{className:'state off'},h('i',{}),h('span',{},'Nicht angemeldet')),c&&h('span',{},'Stand '+when(S.saved)))),
     h('div',{className:'tools'},isOut()?button('navIn','Anmelden',()=>go('accounts'),'go small'):[button('navFresh','Aktualisieren',fetchNow,'small',busy||S.running!=null),button('navOut','Abmelden',()=>logOut(mine),'small',busy)])]);
-  fill(bar,[h('span',{className:'dot '+(S.running!=null?'ok':'dim')},S.running!=null?'Bot läuft'+(S.running?' mit '+S.running.split('_').slice(1).join('_'):''):'Bot steht'),S.running!=null&&S.waiting&&Date.parse(S.waiting.until)>Date.now()&&h('span',{className:'dim'},`wartet bis ${clock(S.waiting.until)}`),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},gold(c.silver)),' Gold'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[])])}
+  fill(bar,[h('span',{className:'dot '+(S.running!=null?'ok':'dim')},busy_()),pause_()&&h('span',{className:'dim'},`wartet bis ${clock(pause_())}`),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},gold(c.silver)),' Gold'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[])])}
 function draw(){
   if(!PAGES[page])page='overview';
   head();LIVE.clear();const c=S.state&&C();
