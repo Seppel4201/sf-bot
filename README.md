@@ -1,6 +1,6 @@
 # sf-bot
 
-A bot for Shakes & Fidget with a GUI in your browser. It knows all 13 classes, plays several
+A bot for Shakes & Fidget with a window of its own. It knows all 13 classes, plays several
 characters and accounts, and every feature can be switched and tuned per character.
 Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
 
@@ -11,7 +11,10 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
 ## Quick start
 
 1. Download the file for your system from the Releases page. There is nothing to install.
-2. Double-click it. A small window opens, and the GUI appears in your browser. Keep the window open.
+2. Double-click it. The bot opens in its own window. If you close it while the bot plays, it asks whether to
+   go on in the background.
+   - The window needs the WebView2 Runtime on Windows, which Windows 10 and 11 normally have. Without it, or with
+     `sf-bot --browser`, the same page opens in your browser.
    - Windows may warn about an unknown publisher: "More info", then "Run anyway".
      If the file vanishes right after the download, look into the protection history of Windows Security.
    - macOS: in the terminal run `chmod +x` and `xattr -d com.apple.quarantine` on the file once.
@@ -54,7 +57,7 @@ Everything is in one folder of your user account, made on the first start:
 | macOS | `~/Library/Application Support/sf-bot` |
 | Linux | `~/.local/share/sf-bot` |
 
-If the program does not start, its window stays open with the reason, and `logs/startup.log` in that folder has
+If the program does not start, a message shows the reason, and `logs/startup.log` in that folder has
 more. The version is at the bottom of the menu, or run `sf-bot --version`.
 
 A `config.toml` next to the program or in the current folder wins over that, and `SF_BOT_HOME` over both.
