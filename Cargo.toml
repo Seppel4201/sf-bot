@@ -28,5 +28,8 @@ keyring = { version = "3", features = ["windows-native"] }
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 
+[profile.release]
+strip = true
+
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

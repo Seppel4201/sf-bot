@@ -1,53 +1,94 @@
 # sf-bot
 
-Shakes & Fidget bot built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
+A bot for Shakes & Fidget with a GUI in your browser. It knows all 13 classes, plays several
+characters and accounts, and every feature can be switched and tuned per character.
+Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
 
-Use only with a test account. Automation likely breaks the game's terms and can get an account banned.
+> **Use at your own risk.** Bots most likely break the terms of the game, and **your account can be
+> banned for good**. Do not use it with an account you care about. This project has nothing to do with
+> Playa Games and comes without any warranty.
 
-## Setup (macOS)
+## Quick start
 
-1. Install Rust: `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`
-2. Store the password once in the keychain (you will be asked for it, nothing is echoed):
-   `security add-generic-password -s sf-bot -a your-account -w`
-3. `cp config.example.toml config.toml`
-4. `cargo run --release -- explore` (rust-toolchain.toml picks nightly automatically; sf-api 0.5 needs it)
+1. Download the file for your system from the Releases page. There is nothing to install.
+2. Double-click it. A small window opens, and the GUI appears in your browser. Keep the window open.
+   - Windows may warn about an unknown publisher: "More info", then "Run anyway".
+   - macOS: in the terminal run `chmod +x` and `xattr -d com.apple.quarantine` on the file once.
+   - Linux: `chmod +x` the file. Passwords need a Secret Service (GNOME Keyring, KWallet).
+3. Open **Accounts** and add yours:
+   - **S&F account**: one login with all its characters.
+   - **Local account**: a character name that exists on one server only. Enter the server as it is in the
+     address bar, for example `s1.sfgame.eu`.
+4. Click **Spielstand holen** to load your characters. They start with the preset of their class.
+5. Look around. **Dry run is on**, so nothing is played yet. Switch it off under **Einstellungen**, then
+   start the bot on the overview.
 
-`explore` logs in, prints a summary per character and writes the full game state to `state/`.
-It sends only `Update`, nothing else.
+Do not open the game in the browser while the bot plays, or they log each other out.
 
-## Commands
+## What it does and does not do
+
+The GUI has a page for each feature with its switch, all its settings, the next step and the state.
+The list of finished, partly finished and missing features is under **Feature-Liste**.
+
+- It never spends mushrooms unless you allow it. Those switches are off, marked red, ask again, and are
+  never copied or part of a preset. If mushrooms go down for any other reason, the bot stops.
+- It never gambles, writes messages, joins guilds or changes your description.
+- What may be sent at all is an allow list, `is_allowed` in `src/bot/mod.rs`.
+- Passwords are in the keyring of your system (Windows Credential Manager, macOS Keychain, Secret
+  Service), never in a file or log. With a single account the variable `SF_PASSWORD` works as a fallback.
+- The GUI can be reached only from your own computer.
+
+## Files
+
+Everything is in one folder of your user account, made on the first start:
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\sf-bot\data` |
+| macOS | `~/Library/Application Support/sf-bot` |
+| Linux | `~/.local/share/sf-bot` |
+
+A `config.toml` next to the program or in the current folder wins over that, and `SF_BOT_HOME` over both.
+
+- `config.toml`: what is the same for all characters. Every value is explained in `config.example.toml`.
+- `characters/<server>_<name>.toml`: how a character plays. The name without `.toml` is its ID.
+- `presets/<Class>.toml`: your own presets, for characters that are new from then on.
+- `state/`: the last state of each character. `logs/bot.log`: what the bot did.
+
+The GUI can change every setting. The bot reads the files again before each decision, so changes work
+without a restart.
+
+### Notes on some settings
+
+- **Goal** (`xp`, `gold`, `balanced`) decides about quests, expedition paths and rewards.
+- **Training shares** are relative to the class, so settings can be copied between classes.
+- **Dungeon pause** is a leveling tactic: no dungeons between two levels. It is off. The default range
+  350 to 480 comes from a community analysis of 2023 and may be out of date.
+
+## Command line
+
+Without a command the GUI starts.
 
 | Command | What it does | What it sends |
 | --- | --- | --- |
-| `explore` | Summary and full state in `state/` | only `Update` |
-| `plan` | Next step of every module | only `Update` |
+| `gui [--port N]` | GUI without opening the browser | nothing by itself |
+| `password ACCOUNT` | Asks for a password and stores it. Local accounts are `name@server` | nothing |
+| `explore` | Summary and full state of every character | only `Update` |
+| `plan` | Next step of every area | only `Update` |
 | `dungeon` | Next Legendary Dungeon move with the reason | only `Update` |
 | `copy FROM TO...` | Gives TO the settings of FROM | nothing |
 | `preset CHARACTER...` | Back to the preset of the class | nothing |
-| `gui` | Local web GUI on http://127.0.0.1:8787 | nothing by itself, starts `run` or `explore` on click |
-| `run` | Plays for real, refuses to start while `dry_run = true` | game actions |
+| `run` | Plays, refuses while `dry_run = true` | game actions |
 
-`run` takes `--character ID`, `--max-actions N` and `--max-minutes M`. It logs to `logs/bot.log` and stops
-on an unexpected effect or when mushrooms go down.
+`run` takes `--character ID`, `--max-actions N`, `--max-minutes M`, and `--only AREA` with `--once` for a
+single step.
 
-The rules are in `src/bot/`, one file per area. `is_allowed` in `src/bot/mod.rs` is the list of
-commands that may be sent at all. Test everything offline with `cargo test`.
+## Development
 
-## GUI
+`cargo test` works offline. `rust-toolchain.toml` picks nightly, which sf-api 0.5 needs. The rules are in
+`src/bot/`, one file per area. `./build-exe.sh` builds the Windows program on a Mac. A tag like `v0.1.0`
+builds all systems on GitHub (`.github/workflows/release.yml`).
 
-`cargo run --release -- gui`, then open http://127.0.0.1:8787 on the Mac. From another computer
-use a tunnel: `ssh -L 8787:127.0.0.1:8787 your-mac`, then open the same address there.
-Only this Mac can reach the server. A running bot goes on when the GUI is closed.
+## License
 
-## Characters and presets
-
-`config.toml` holds what is the same for everyone: accounts, dry run, pauses, mushroom switches.
-How a character plays is in `characters/<server>_<name>.toml`. The file name without `.toml` is the ID.
-A new character gets the preset of its class on the first login, so nothing has to be set up by hand.
-
-- Presets for all 13 classes are built in. Your own go to `presets/<Class>.toml` and apply to characters
-  that are new from then on.
-- `copy` works between classes, because settings say "main attribute", not "Strength".
-- Mushroom switches are never copied.
-- For more accounts add `more_accounts = ["second"]` and store each password in the keychain:
-  `security add-generic-password -s sf-bot -a second -w`. One character plays at a time.
+MIT, see [LICENSE](LICENSE).

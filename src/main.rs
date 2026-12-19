@@ -347,6 +347,16 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
 #[tokio::main]
 async fn main() -> Result<()> {
     env_logger::init();
+    let result = start().await;
+    // After a double click the window would close before anyone can read this.
+    if let (Err(e), 1) = (&result, std::env::args().count()) {
+        eprintln!("Error: {e:#}\nPress Enter to close.");
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+    result
+}
+
+async fn start() -> Result<()> {
     home::enter()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg = Config::load()?;
