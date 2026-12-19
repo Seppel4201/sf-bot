@@ -377,7 +377,7 @@ pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
         C::SellShop { item_pos, .. }
         | C::ToiletDrop { item_pos }
         | C::WitchDropCauldron { item_pos } => {
-            find(*item_pos).is_some_and(|i| items::is_junk(c, i, play))
+            find(*item_pos).is_some_and(|i| items::is_junk(gs, i, play))
         }
         C::Blacksmith {
             item_pos,
@@ -415,6 +415,7 @@ pub mod tests {
         gs.tavern.expeditions.end = Some(now + Duration::days(1));
         gs.arena.next_free_fight = Some(now - Duration::hours(1));
         gs.specials.calendar.next_possible = Some(now + Duration::hours(5));
+        gs.specials.wheel.spins_today = 1;
         gs
     }
     /// No night break, so tests work at any hour.

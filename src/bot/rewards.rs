@@ -34,14 +34,17 @@ pub fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local
             Command::CollectAdventsCalendar,
         );
     }
-    // No timer means the wheel is locked or unknown, so leave it alone.
-    if play.reward_wheel && s.wheel.next_free_spin.is_some_and(|t| timer_done(t, now)) {
-        return act(
-            "Free spin on the wheel",
-            Command::SpinWheelOfFortune {
-                payment: FortunePayment::FreeTurn,
-            },
-        );
+    // Without a spin today there is no timer. The wheel can be locked as well
+    // then, so a refusal counts. This payment never costs anything.
+    let spin = Command::SpinWheelOfFortune {
+        payment: FortunePayment::FreeTurn,
+    };
+    let free = match s.wheel.next_free_spin {
+        Some(t) => timer_done(t, now),
+        None => s.wheel.spins_today == 0,
+    };
+    if play.reward_wheel && free && !mem.refused(&spin) {
+        return act("Free spin on the wheel", spin);
     }
     let daily = &s.tasks.daily;
     let event = &s.tasks.event;
@@ -87,15 +90,36 @@ mod tests {
 
     #[test]
     fn empty_event_chests_are_not_opened() {
+        let mut gs = state();
+        gs.specials.wheel.spins_today = 1;
         assert!(matches!(
-            decide(
-                &state(),
-                &Settings::default(),
-                &Memory::default(),
-                Local::now()
-            ),
+            decide(&gs, &Settings::default(), &Memory::default(), Local::now()),
             Decision::Nothing(_)
         ));
+    }
+
+    #[test]
+    fn the_wheel_is_spun_once_and_only_for_free() {
+        let (mut gs, mut mem, now) = (state(), Memory::default(), Local::now());
+        gs.specials.wheel.spins_today = 0;
+        let play = Settings::default();
+        let spin = Command::SpinWheelOfFortune {
+            payment: FortunePayment::FreeTurn,
+        };
+        let step = |gs: &GameState, mem: &Memory| match decide(gs, &play, mem, now) {
+            Decision::Do(a) => Some(a.command),
+            _ => None,
+        };
+        assert_eq!(step(&gs, &mem), Some(spin.clone()));
+        mem.refused.push(spin.clone());
+        assert_eq!(step(&gs, &mem), None);
+        mem.refused.clear();
+        gs.specials.wheel.spins_today = 1;
+        assert_eq!(step(&gs, &mem), None);
+        gs.specials.wheel.next_free_spin = Some(now + chrono::Duration::hours(1));
+        assert_eq!(step(&gs, &mem), None);
+        gs.specials.wheel.next_free_spin = Some(now - chrono::Duration::hours(1));
+        assert_eq!(step(&gs, &mem), Some(spin));
     }
 
     #[test]

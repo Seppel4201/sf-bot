@@ -33,7 +33,7 @@ fn junk<'a>(gs: &'a GameState, cfg: &Config) -> Vec<(PlayerItemPosition, &'a Ite
         .inventory
         .iter()
         .filter_map(|(pos, i)| Some((pos.into(), i?)))
-        .filter(|(_, i)| items::is_junk(c, i, &cfg.play))
+        .filter(|(_, i)| items::is_junk(gs, i, &cfg.play))
         .collect();
     list.sort_by_key(|(_, i)| i.price);
     list

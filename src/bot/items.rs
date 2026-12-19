@@ -6,6 +6,7 @@ use sf_api::{
     command::{AttributeType, Command},
     gamestate::{
         character::{Character, Class},
+        dungeons::CompanionClass,
         items::{GemSlot, Item, ItemType, Potion, PotionType},
         GameState,
     },
@@ -70,9 +71,33 @@ pub fn is_protected(item: &Item, play: &Settings) -> bool {
         || gems::holds_precious_gem(item)
 }
 
-/// Equipment that will never be worn and is not protected.
-pub fn is_junk(c: &Character, item: &Item, play: &Settings) -> bool {
-    item.typ.equipment_slot().is_some() && !is_upgrade(c, item, play) && !is_protected(item, play)
+/// Better than what one of the companions wears. The bot does not dress them,
+/// but their next item should not be sold.
+fn helps_companion(gs: &GameState, item: &Item, play: &Settings) -> bool {
+    let Some(slot) = item.typ.equipment_slot() else {
+        return false;
+    };
+    gs.dungeons.companions.iter().flatten().any(|(who, x)| {
+        let class = match who {
+            CompanionClass::Warrior => Class::Warrior,
+            CompanionClass::Mage => Class::Mage,
+            CompanionClass::Scout => Class::Scout,
+        };
+        let worn = x.equipment.0[slot].as_ref();
+        // Without the tower there are companions with level 0.
+        x.level > 0
+            && item.can_be_equipped_by(class)
+            && worn.is_none_or(|w| score(item, class, play) > score(w, class, play))
+    })
+}
+
+/// Equipment that nobody will ever wear and that is not protected.
+pub fn is_junk(gs: &GameState, item: &Item, play: &Settings) -> bool {
+    let c = &gs.character;
+    item.typ.equipment_slot().is_some()
+        && !is_upgrade(c, item, play)
+        && !is_protected(item, play)
+        && !helps_companion(gs, item, play)
 }
 
 pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision {
@@ -112,7 +137,7 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
                 },
             );
         }
-        if !play.sell_items || !is_junk(c, item, play) {
+        if !play.sell_items || !is_junk(gs, item, play) {
             continue;
         }
         return act(
@@ -171,6 +196,27 @@ mod tests {
             .unwrap()
             .model_id = 50;
         assert_eq!(command(&gs), None);
+    }
+
+    #[test]
+    fn items_for_a_companion_are_kept() {
+        let mut gs = state();
+        gs.character.inventory.backpack.fill(None);
+        gs.character.inventory.backpack[0] = Some(weapon(&gs, 1, 2));
+        let mut team: enum_map::EnumMap<_, sf_api::gamestate::dungeons::Companion> =
+            Default::default();
+        let mut sold = |gs: &mut GameState, level, worn| {
+            let x = &mut team[CompanionClass::Scout];
+            x.level = level;
+            x.equipment.0[EquipmentSlot::Weapon] = worn;
+            gs.dungeons.companions = Some(team.clone());
+            matches!(command(gs), Some(Command::SellShop { .. }))
+        };
+        let (worse, better) = (weapon(&gs, 0, 1), weapon(&gs, 5, 9));
+        let usable = worse.can_be_equipped_by(Class::Scout);
+        assert!(sold(&mut gs, 0, None));
+        assert_eq!(sold(&mut gs, 100, Some(worse)), !usable);
+        assert!(sold(&mut gs, 100, Some(better)));
     }
 
     #[test]

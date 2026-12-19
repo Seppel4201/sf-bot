@@ -288,8 +288,14 @@ fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
         .map(|k| (k.to_string(), false.into()))
         .collect();
     change.insert(key.into(), true.into());
-    if key == "scrapbook" {
-        change.insert("arena".into(), true.into());
+    match key {
+        "scrapbook" => drop(change.insert("arena".into(), true.into())),
+        "drink_potions" => {
+            change.insert("items".into(), true.into());
+            change.insert("equip_items".into(), false.into());
+            change.insert("sell_items".into(), false.into());
+        }
+        _ => {}
     }
     let cfg = Config {
         play: cfg.play.with(&change)?,
@@ -778,6 +784,27 @@ mod tests {
         for key in settings::EXPERIMENTAL.iter().chain(&settings::BASIC) {
             let d = would_do(&gs, &Config::default(), key);
             assert_eq!(d.is_ok(), !parts.contains(key), "{key}: {d:?}");
+        }
+    }
+
+    /// Real characters never go into the repository. But if there are some in
+    /// state/, no area may crash or plan something forbidden with them.
+    #[test]
+    fn saved_characters_are_safe_in_every_area() {
+        for k in known() {
+            let class = k.gs.character.class;
+            let cfg = Config {
+                play: Settings {
+                    extract_gems: true,
+                    ..Settings::builtin(class)
+                },
+                ..Config::default()
+            };
+            for key in settings::EXPERIMENTAL.iter().chain(&settings::BASIC) {
+                if area(key).is_some() {
+                    would_do(&k.gs, &cfg, key).unwrap_or_else(|e| panic!("{}, {key}: {e}", k.id));
+                }
+            }
         }
     }
 
