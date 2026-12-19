@@ -3,8 +3,8 @@
 use super::scrapbook::Cache;
 use super::wheel::{self, Wheel};
 use super::{
-    decide, is_allowed, next_action_with, scrapbook, spares_items, training, Action, Decision,
-    Lure, Memory, Module,
+    decide, gold, is_allowed, next_action_with, scrapbook, spares_items, training, Action,
+    Decision, Lure, Memory, Module,
 };
 use crate::player::Player;
 use crate::{config::Config, login::Problem, mushrooms, today::Today};
@@ -186,7 +186,7 @@ fn dungeon_line(gs: &GameState) -> Option<String> {
             .join(", ")
     };
     Some(format!(
-        "  dungeon floor {}/{} hp {:.1}% keys {} blessings [{}] curses [{}] items {} silver {}",
+        "  dungeon floor {}/{} hp {:.1}% keys {} blessings [{}] curses [{}] items {} {}",
         d.current_floor,
         d.max_floor,
         d.current_hp as f64 * 100.0 / d.max_hp.max(1) as f64,
@@ -194,7 +194,7 @@ fn dungeon_line(gs: &GameState) -> Option<String> {
         names(&d.blessings),
         names(&d.curses),
         d.stats.items_found,
-        d.stats.silver_found,
+        gold(d.stats.silver_found),
     ))
 }
 
@@ -426,10 +426,15 @@ fn compare_training_cost(cmd: &Command, old: &Snapshot, new: &Snapshot) {
     let guess = training::cost(old.bought[pos]);
     let real = old.silver.saturating_sub(new.silver);
     if guess == real {
-        log(&format!("  training cost {real} matches the formula"));
+        log(&format!(
+            "  training cost {} matches the formula",
+            gold(real)
+        ));
     } else {
         log(&format!(
-            "  WARNING training cost was {real}, formula said {guess} (n = {})",
+            "  WARNING training cost was {}, formula said {} (n = {})",
+            gold(real),
+            gold(guess),
             old.bought[pos]
         ));
     }
@@ -708,8 +713,8 @@ pub async fn run_with<G: Game>(
                         }
                         compare_training_cost(&command, &old, &new);
                         log(&format!(
-                            "  level {} xp {} silver {} mushrooms {} glasses {} thirst {} basis {:?} mount {:?} {:?}",
-                            new.level, new.xp, new.silver, new.mushrooms,
+                            "  level {} xp {} {} mushrooms {} glasses {} thirst {} basis {:?} mount {:?} {:?}",
+                            new.level, new.xp, gold(new.silver), new.mushrooms,
                             new.glasses, new.thirst, new.basis, new.mount, new.action
                         ));
                         if module == Module::Legendary {

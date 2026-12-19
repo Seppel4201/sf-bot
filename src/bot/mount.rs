@@ -1,6 +1,6 @@
 //! Rents the best mount for silver, or one for mushrooms if that is allowed. Comes before shopping and
 //! training, because shorter quests mean more quests a day.
-use super::{act, nothing, Decision, Memory};
+use super::{act, gold, nothing, Decision, Memory};
 use crate::{config::Config, settings::SilverMount, today::MOUNT};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
@@ -34,7 +34,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     };
     match mount {
         Some(mount) => act(format!("Rent {mount:?}"), Command::BuyMount { mount }),
-        None => nothing(format!("{} silver is not enough for a mount", c.silver)),
+        None => nothing(format!("{} is not enough for a mount", gold(c.silver))),
     }
 }
 

@@ -109,6 +109,13 @@ pub fn act(text: impl Into<String>, command: Command) -> Decision {
         command,
     })
 }
+/// The game shows 100 silver as one gold. Inside everything counts in silver.
+pub fn gold(silver: u64) -> String {
+    match silver % 100 {
+        0 => format!("{} gold", silver / 100),
+        rest => format!("{}.{rest:02} gold", silver / 100),
+    }
+}
 pub fn nothing(reason: impl Into<String>) -> Decision {
     Decision::Nothing(reason.into())
 }
@@ -691,6 +698,21 @@ pub mod tests {
         assert_eq!(m, Some(Module::Tavern));
         let Decision::Do(a) = d else { panic!("{d:?}") };
         assert_eq!(a.command, Command::StartWork { hours: 3 });
+    }
+
+    #[test]
+    fn money_is_shown_in_gold() {
+        let shown = [0, 5, 100, 5390, 1_083_964_224].map(gold);
+        assert_eq!(
+            shown,
+            [
+                "0 gold",
+                "0.05 gold",
+                "1 gold",
+                "53.90 gold",
+                "10839642.24 gold"
+            ]
+        );
     }
 
     #[test]

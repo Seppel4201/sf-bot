@@ -1,6 +1,6 @@
 //! The witch and the arcane toilet. Both take items the bot would sell
 //! otherwise, so they come before the backpack. Not live-tested.
-use super::{act, items, nothing, Decision, Memory};
+use super::{act, gold, items, nothing, Decision, Memory};
 use crate::config::Config;
 use sf_api::{
     command::Command,
@@ -55,7 +55,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
                 && !mem.refused(&command)
             {
                 return act(
-                    format!("Enchant with {e:?} for {} silver", w.enchantment_price),
+                    format!("Enchant with {e:?} for {}", gold(w.enchantment_price)),
                     command,
                 );
             }

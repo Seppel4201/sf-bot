@@ -25,8 +25,8 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
      address bar, for example `s1.sfgame.eu`.
    **Log in** checks name and password right away and says what is wrong. Only a login that works is
    stored. Your characters then load by themselves, with the preset of their class.
-4. Look at **Next steps** to see what the bot would do. Looking sends no game actions.
-5. Start the bot on the overview. **It plays for real from then on, until you stop it.** If nothing is
+4. The overview says what would come first. Looking sends no game actions.
+5. Start the bot there. **It plays for real from then on, until you stop it.** If nothing is
    due, it waits for the next timer and shows for what. With several characters you choose who takes turns.
    Limits for actions and minutes are optional, under **Settings**.
 
@@ -39,7 +39,7 @@ Do not open the game in the browser while the bot plays, or they log each other 
 
 Every area is on for a new character. The badge "experimental" only means that it did not run in the real
 game yet, or only in part. One button switches everything on or off. Training and shop leave half of the
-most silver of the day, change that with **silver reserve** on the training page.
+most gold of the day, change that with **gold reserve** on the training page.
 
 The GUI has a page for each feature with its switch, all its settings, the next step and the state.
 The list of finished, partly finished and missing features is under **Feature list**.

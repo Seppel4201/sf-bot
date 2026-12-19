@@ -392,6 +392,7 @@ fn plan(gs: &GameState, cfg: &Config) -> Value {
 }
 
 /// Which area a main switch belongs to.
+#[cfg(test)]
 fn area(key: &str) -> Option<bot::Module> {
     use bot::Module::*;
     Some(match key {
@@ -418,7 +419,8 @@ fn area(key: &str) -> Option<bot::Module> {
     })
 }
 
-/// What the bot would do with only this switch on. Nothing is sent.
+/// What the bot would do with only this switch on.
+#[cfg(test)]
 fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
     let module = area(key).context("unknown area")?;
     let mut change: serde_json::Map<_, _> = settings::AREAS
@@ -459,28 +461,6 @@ fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
     Ok(d)
 }
 
-async fn preview(Query(q): Query<HashMap<String, String>>) -> Answer {
-    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
-    let all = known();
-    let k = all
-        .iter()
-        .find(|k| Some(&k.id) == q.get("character"))
-        .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "unknown character"))?;
-    let file = match Store::new(".").character(&k.id).map_err(bad)? {
-        Some(f) => f,
-        None => CharacterFile::new("", Settings::builtin(k.gs.character.class)),
-    };
-    let cfg = Config {
-        play: file.settings,
-        mushrooms: file.mushrooms,
-        ..Config::load().map_err(bad)?
-    }
-    .for_now(&today(k), &k.gs);
-    let key = q.get("area").map_or("", String::as_str);
-    let d = would_do(&k.gs, &cfg, key).map_err(bad)?;
-    Ok(Json(describe(d)))
-}
-
 /// How full the scrapbook is and who has missing items.
 async fn scrapbook(Query(q): Query<HashMap<String, String>>) -> Answer {
     let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
@@ -506,7 +486,7 @@ async fn scrapbook(Query(q): Query<HashMap<String, String>>) -> Answer {
         "monsters": book.map(|b| b.monster.len()),
         "targets": cache.targets(&k.gs, &play, &Default::default(), true),
         "players": cache.players.len(),
-        "waiting": cache.queue.iter().filter(|(_, l)| *l <= k.gs.character.level).count(),
+        "waiting": cache.queue.iter().filter(|(_, l)| *l <= bot::scrapbook::reach(k.gs.character.level)).count(),
         "pages_done": cache.pages_done,
         "pages": cache.pages(),
         "changed": cache.changed,
@@ -884,7 +864,6 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
             }),
         )
         .route("/api/status", get(status))
-        .route("/api/preview", get(preview))
         .route("/api/scrapbook", get(scrapbook))
         .route("/api/config", post(set_config))
         .route("/api/login", post(log_in))

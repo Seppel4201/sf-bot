@@ -228,8 +228,12 @@ pub struct Target {
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Cache {
-    /// The page the round began with and how many are done.
+    /// The page the round began with, the last one read and the way to the next.
     first: usize,
+    last: usize,
+    step: usize,
+    /// Past the end of the list and on again from the top.
+    wrapped: bool,
     pub pages_done: usize,
     pub players_total: u32,
     round: Option<DateTime<Local>>,
@@ -237,6 +241,11 @@ pub struct Cache {
     /// Names and levels still to look up.
     pub queue: VecDeque<(String, u16)>,
     pub players: BTreeMap<String, Seen>,
+}
+
+/// Players up to this level may be weak enough. The simulation decides.
+pub fn reach(level: u16) -> u16 {
+    level + level / 10 + 1
 }
 
 fn path(host: &str) -> PathBuf {
@@ -262,14 +271,20 @@ impl Cache {
     pub fn pages(&self) -> usize {
         (self.players_total as usize).div_ceil(PER_PAGE)
     }
-    /// All pages are read. The rest of the queue is too strong for now.
-    fn round_done(&self) -> bool {
-        self.players_total > 0 && self.pages_done >= self.pages()
+    /// The next page of this round. None if the whole list is through.
+    fn page(&self) -> Option<usize> {
+        let next = self.last + self.step.max(1);
+        match (next < self.pages(), self.wrapped) {
+            (true, false) => Some(next),
+            (false, false) if self.first > 0 => Some(0),
+            (_, true) if next < self.first => Some(next),
+            _ => None,
+        }
     }
 
     /// The next thing to look up for a character of this level and rank.
     fn next(&self, level: u16, rank: u32, now: DateTime<Local>) -> Option<Command> {
-        if let Some((name, _)) = self.queue.iter().find(|(_, l)| *l <= level) {
+        if let Some((name, _)) = self.queue.iter().find(|(_, l)| *l <= reach(level)) {
             return Some(Command::ViewPlayer {
                 ident: name.clone(),
             });
@@ -279,14 +294,15 @@ impl Cache {
             let page = (rank.max(1) as usize - 1) / PER_PAGE;
             return Some(Command::HallOfFamePage { page });
         }
-        if self.round_done() {
-            let old = self
-                .round
-                .is_some_and(|t| now - t > Duration::days(ROUND_DAYS));
-            return old.then_some(Command::HallOfFamePage { page: self.first });
+        if let Some(page) = self.page() {
+            return Some(Command::HallOfFamePage { page });
         }
-        let page = (self.first + self.pages_done) % self.pages().max(1);
-        Some(Command::HallOfFamePage { page })
+        let old = self
+            .round
+            .is_some_and(|t| now - t > Duration::days(ROUND_DAYS));
+        old.then(|| Command::HallOfFamePage {
+            page: (rank.max(1) as usize - 1) / PER_PAGE,
+        })
     }
 
     /// Takes in what a command showed. True if there was something to learn.
@@ -294,11 +310,23 @@ impl Cache {
         let day = now.date_naive();
         match cmd {
             Command::HallOfFamePage { page } => {
-                if self.round.is_none() || self.round_done() {
+                if self.round.is_none() || self.page().is_none() {
                     (self.first, self.pages_done, self.round) = (*page, 0, Some(now));
+                    self.wrapped = false;
+                } else if *page < self.last {
+                    self.wrapped = true;
                 }
-                self.pages_done += 1;
+                (self.last, self.pages_done) = (*page, self.pages_done + 1);
                 self.players_total = gs.hall_of_fames.players_total;
+                // A big server has a million players, most of them out of reach.
+                // Pages without anyone to beat are passed in longer and longer steps.
+                let most = u32::from(reach(gs.character.level));
+                let some = gs.hall_of_fames.players.iter().any(|p| p.level <= most);
+                self.step = if some {
+                    1
+                } else {
+                    (self.step.max(1) * 2).min(512)
+                };
                 let waiting: HashSet<_> = self.queue.iter().map(|(n, _)| n.clone()).collect();
                 for p in &gs.hall_of_fames.players {
                     let known = self
@@ -350,7 +378,7 @@ impl Cache {
             .players
             .iter()
             .filter(|(name, s)| {
-                s.level <= gs.character.level
+                s.level <= reach(gs.character.level)
                     && **name != gs.character.name
                     && !skip.contains(*name)
                     && !(play.arena_spare_guild && s.guild.is_some() && s.guild.as_ref() == ours)
@@ -361,7 +389,8 @@ impl Cache {
         list.sort_by_key(|(n, _, s)| (std::cmp::Reverse(*n), s.level));
         let me = [Fighter::from(&PlayerFighterSquad::new(gs).character)];
         let limit = f64::from(play.scrapbook_min_chance) / 100.0;
-        list.into_iter()
+        let mut list: Vec<_> = list
+            .into_iter()
             .take(CANDIDATES)
             .map(|(missing, name, s)| Target {
                 name: name.clone(),
@@ -372,7 +401,10 @@ impl Cache {
                 day: s.day,
             })
             .filter(|t| all || t.chance >= limit)
-            .collect()
+            .collect();
+        // Who can be beaten comes first, the order stays otherwise.
+        list.sort_by_key(|t| t.chance < limit);
+        list
     }
 }
 
@@ -491,16 +523,42 @@ mod tests {
         let mut cache: Cache = serde_json::from_str(&text).unwrap();
         // The player is gone, so the next page is due.
         cache.learn(&view, &gs, now);
+        gs.hall_of_fames.players = vec![player("weak", 12)];
+        cache.players.insert("weak".into(), seen(&gs, 12, vec![]));
         for page in [3, 0, 1] {
             let next = Command::HallOfFamePage { page };
             assert_eq!(cache.next(20, 120, now), Some(next.clone()));
-            gs.hall_of_fames.players.clear();
             cache.learn(&next, &gs, now);
         }
         assert_eq!(cache.next(20, 120, now), None);
         assert!(cache.next(99, 120, now).is_some());
         let later = now + Duration::days(15);
         assert!(cache.next(20, 120, later).is_some());
+    }
+
+    #[test]
+    fn jumps_over_pages_full_of_stronger_players() {
+        let now = Local::now();
+        let (mut gs, _) = ready();
+        gs.hall_of_fames.players_total = 51 * 1000;
+        let mut cache = Cache::default();
+        let mut read = |gs: &GameState| {
+            let Some(cmd @ Command::HallOfFamePage { page }) = cache.next(20, 120, now) else {
+                panic!()
+            };
+            cache.learn(&cmd, gs, now);
+            page
+        };
+        gs.hall_of_fames.players = vec![HallOfFamePlayer {
+            name: "strong".into(),
+            level: 300,
+            ..HallOfFamePlayer::default()
+        }];
+        assert_eq!([0; 5].map(|_| read(&gs)), [2, 4, 8, 16, 32]);
+        // Someone within reach, so every page counts from here on.
+        gs.hall_of_fames.players[0].level = 22;
+        gs.hall_of_fames.players[0].name = gs.character.name.clone();
+        assert_eq!([0; 3].map(|_| read(&gs)), [64, 65, 66]);
     }
 
     #[test]
@@ -530,7 +588,7 @@ mod tests {
         for (name, level, items) in [
             ("two", 5, vec![0, 1]),
             ("three", 6, vec![0, 1, ring]),
-            ("above", 21, vec![0, 1, 2, 3]),
+            ("above", 24, vec![0, 1, 2, 3]),
             ("nothing", 5, vec![]),
         ] {
             cache.players.insert(name.into(), seen(&gs, level, items));

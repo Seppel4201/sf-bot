@@ -184,11 +184,11 @@ fn host(s: &Player) -> String {
 fn headline(host: &str, gs: &GameState) -> String {
     let c = &gs.character;
     format!(
-        "{} @ {host} | class {:?} | level {} | silver {} | mushrooms {} | main {:?}",
+        "{} @ {host} | class {:?} | level {} | {} | mushrooms {} | main {:?}",
         c.name,
         c.class,
         c.level,
-        c.silver,
+        bot::gold(c.silver),
         c.mushrooms,
         profiles::profile(c.class).main
     )

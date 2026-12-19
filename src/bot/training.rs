@@ -1,5 +1,5 @@
 //! Buys the attribute that is furthest below its target share.
-use super::{act, nothing, Decision};
+use super::{act, gold, nothing, Decision};
 use crate::{config::Config, settings::Settings};
 use sf_api::{
     command::{AttributeType, Command},
@@ -68,13 +68,17 @@ pub fn decide(gs: &GameState, cfg: &Config) -> Decision {
     let price = cost(c.attribute_times_bought[attribute]);
     if c.silver < price + p.silver_reserve {
         return nothing(format!(
-            "{attribute:?} costs about {price}, have {} silver",
-            c.silver
+            "{attribute:?} costs about {}, have {}",
+            gold(price),
+            gold(c.silver)
         ));
     }
     let increase_to = c.attribute_basis[attribute] + 1;
     act(
-        format!("Train {attribute:?} to {increase_to} for about {price} silver"),
+        format!(
+            "Train {attribute:?} to {increase_to} for about {}",
+            gold(price)
+        ),
         Command::IncreaseAttribute {
             attribute,
             increase_to,

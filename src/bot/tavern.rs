@@ -1,5 +1,5 @@
 //! Quests, expeditions and the city guard.
-use super::{act, arena, is_night, night_left, nothing, Decision, Memory, Module};
+use super::{act, arena, gold, is_night, night_left, nothing, Decision, Memory, Module};
 use crate::{
     config::Config,
     mushrooms::Spend,
@@ -395,10 +395,10 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
                 let q = &quests[quest_pos];
                 return act(
                     format!(
-                        "Start quest {}: {} XP, {} silver, {} s",
+                        "Start quest {}: {} XP, {}, {} s",
                         quest_pos + 1,
                         q.base_experience,
-                        q.base_silver,
+                        gold(q.base_silver.into()),
                         q.base_length
                     ),
                     Command::StartQuest {
