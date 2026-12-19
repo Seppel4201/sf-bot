@@ -14,6 +14,8 @@ use std::{fs, path::{Path, PathBuf}};
 pub enum Goal {
     Xp,
     Gold,
+    /// Both count the same, each measured against the best offer.
+    Balanced,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,6 +36,10 @@ pub struct Settings {
     /// Fight only above this simulated chance, in percent.
     pub arena_min_chance: u8,
     pub dungeon_min_chance: u8,
+    /// Optional leveling tactic: no dungeon fights from one level to the other.
+    pub dungeon_pause: bool,
+    pub dungeon_pause_from: u16,
+    pub dungeon_pause_to: u16,
     /// Worth of a point on items, in percent of a main attribute point.
     pub item_constitution: u8,
     pub item_luck: u8,
@@ -55,6 +61,9 @@ impl Default for Settings {
             potion_luck: true,
             arena_min_chance: 50,
             dungeon_min_chance: 30,
+            dungeon_pause: false,
+            dungeon_pause_from: 350,
+            dungeon_pause_to: 480,
             item_constitution: 70,
             item_luck: 35,
             item_armor: 30,
@@ -77,6 +86,10 @@ impl Settings {
         ensure!(
             self.arena_min_chance <= 100 && self.dungeon_min_chance <= 100,
             "chances must be 0-100"
+        );
+        ensure!(
+            self.dungeon_pause_from < self.dungeon_pause_to,
+            "the dungeon pause must end after it starts"
         );
         Ok(())
     }

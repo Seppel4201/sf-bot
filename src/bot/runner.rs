@@ -207,7 +207,7 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         // Both fights leave their old data behind.
         Command::Fight { .. } => mem.arena_checked = None,
         Command::UpdateDungeons => mem.dungeons_checked = Some(now),
-        Command::FightDungeon { .. } => mem.dungeons_checked = None,
+        Command::FightDungeon { .. } | Command::FightTower { .. } => mem.dungeons_checked = None,
         _ => {}
     }
 }

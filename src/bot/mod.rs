@@ -191,6 +191,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => {
             !use_mushroom
         }
+        C::FightTower { use_mush, .. } => !use_mush,
         C::SpinWheelOfFortune { payment } => *payment == FortunePayment::FreeTurn,
         C::BuyMount { mount } => {
             mount.cost().mushrooms == 0 || (cfg.spend_mushrooms && cfg.allow_dragon)
@@ -255,6 +256,7 @@ pub mod tests {
             Command::FinishQuest { skip: Some(TimeSkip::Mushroom) },
             Command::ExpeditionSkipWait { typ: TimeSkip::Mushroom },
             Command::Fight { name: "x".into(), use_mushroom: true },
+            Command::FightTower { current_level: 1, use_mush: true },
             Command::SpinWheelOfFortune { payment: FortunePayment::Mushrooms },
             Command::GambleSilver { amount: 1 },
             Command::GambleMushrooms { amount: 1 },

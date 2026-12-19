@@ -1,6 +1,6 @@
 //! Normal dungeons and the player portal.
 use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
-use crate::config::Config;
+use crate::{config::Config, settings::Settings};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -17,11 +17,29 @@ fn open_dungeons(gs: &GameState) -> Vec<Dungeon> {
     let light = gs.dungeons.light.iter().filter(|(_, p)| is_open(p));
     let shadow = gs.dungeons.shadow.iter().filter(|(_, p)| is_open(p));
     light
-        // TODO: the tower needs its own command (FightTower).
-        .filter(|(d, _)| *d != LightDungeon::Tower)
         .map(|(d, _)| Dungeon::Light(d))
         .chain(shadow.map(|(d, _)| Dungeon::Shadow(d)))
         .collect()
+}
+
+/// The tower has its own command. sf-api calls its argument the current level;
+/// the number of beaten floors is a guess that is not live-tested.
+fn fight(gs: &GameState, dungeon: Dungeon) -> Option<Command> {
+    if dungeon != Dungeon::Light(LightDungeon::Tower) {
+        return Some(Command::FightDungeon { dungeon, use_mushroom: false });
+    }
+    match gs.dungeons.light[LightDungeon::Tower] {
+        DungeonProgress::Open { finished } => Some(Command::FightTower {
+            current_level: u8::try_from(finished).ok()?,
+            use_mush: false,
+        }),
+        _ => None,
+    }
+}
+
+fn is_paused(level: u16, play: &Settings) -> bool {
+    play.dungeon_pause
+        && (play.dungeon_pause_from..play.dungeon_pause_to).contains(&level)
 }
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -30,6 +48,12 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     }
     if gs.dungeons.portal.as_ref().is_some_and(|p| p.can_fight) {
         return act("Fight the portal", Command::FightPortal);
+    }
+    if is_paused(gs.character.level, &cfg.play) {
+        return nothing(format!(
+            "dungeon pause until level {}",
+            cfg.play.dungeon_pause_to
+        ));
     }
     let open = open_dungeons(gs);
     if open.is_empty() {
@@ -72,14 +96,18 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             }
             let us = if d.is_with_companions() { &group } else { &alone };
             let chance = simulate_battle(us, &[Fighter::from(enemy)], 1000, false);
-            Some((chance.win_ratio, d, enemy.name))
+            Some((chance.win_ratio, d, enemy.name, fight(gs, d)?))
         })
         .max_by(|a, b| a.0.total_cmp(&b.0));
     match best {
-        Some((chance, dungeon, name)) if chance * 100.0 >= f64::from(cfg.play.dungeon_min_chance) => act(
+        Some((chance, dungeon, name, command))
+            if chance * 100.0 >= f64::from(cfg.play.dungeon_min_chance) =>
+        {
+            act(
             format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
-            Command::FightDungeon { dungeon, use_mushroom: false },
-        ),
+                command,
+            )
+        }
         Some((chance, ..)) => {
             nothing(format!("best dungeon chance is only {:.0}%", chance * 100.0))
         }
@@ -121,5 +149,24 @@ mod tests {
             a.command,
             Command::FightDungeon { use_mushroom: false, .. }
         ));
+
+        // The tower goes through its own command, the pause stops both.
+        // Its first enemies are level 200 with millions of hit points.
+        for v in gs.character.attribute_basis.values_mut() {
+            *v = 500_000;
+        }
+        gs.dungeons.light[LightDungeon::DesecratedCatacombs] = DungeonProgress::Finished;
+        gs.dungeons.light[LightDungeon::Tower] = DungeonProgress::Open { finished: 3 };
+        let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) else { panic!() };
+        assert_eq!(a.command, Command::FightTower { current_level: 3, use_mush: false });
+        assert!(super::super::is_allowed(&a.command, &cfg()));
+        let mut pause = cfg();
+        pause.play.dungeon_pause = true;
+        assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Do(_)));
+        gs.character.level = 350;
+        assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Nothing(_)));
+        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Do(_)));
+        gs.character.level = 480;
+        assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Do(_)));
     }
 }

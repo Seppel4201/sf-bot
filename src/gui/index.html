@@ -118,7 +118,7 @@ const FEATURES=[
 ['Legendary Dungeon','teil','Ab Level 50. Zeigt den nächsten Zug, spielt noch nicht selbst.'],
 ['Sockel, Steine ausbauen, Schmied','offen','Befehle sind in sf-api vorhanden. Schmied ab Level 90.'],
 ['Edelsteinmine','offen','Teil der Festung, Befehle sind vorhanden.'],
-['Turm','offen','Braucht einen eigenen Kampfbefehl.'],
+['Turm','teil','Kämpft wie in Dungeons nach simulierter Chance. Nicht live getestet.'],
 ['Festung','offen','Ab Level 25.'],['Hexe','offen','Ab Level 66.'],['Haustiere','offen','Ab Level 75.'],
 ['Unterwelt','offen','Braucht Turm und Edelsteinmine.'],
 ['Gilde','offen','Der Bot tritt nie selbst einer Gilde bei.'],
@@ -131,11 +131,11 @@ const PLAY=[['goal','Ziel','Wonach Quests ausgesucht werden','sel'],['use_glasse
 ['train_main','Training: Hauptattribut (%)','Die drei Anteile ergeben zusammen 100','int'],['train_constitution','Training: Ausdauer (%)','','int'],['train_luck','Training: Glück (%)','','int'],
 ['item_constitution','Items: Wert von Ausdauer (%)','Im Vergleich zu einem Punkt Hauptattribut','int'],['item_luck','Items: Wert von Glück (%)','','int'],['item_armor','Items: Wert von Rüstung (%)','','int'],
 ['potion_main','Trank für das Hauptattribut','','bool'],['potion_constitution','Trank für Ausdauer','','bool'],['potion_luck','Trank für Glück','','bool'],
-['arena_min_chance','Arena ab Siegchance (%)','','int'],['dungeon_min_chance','Dungeon ab Siegchance (%)','','int']];
+['arena_min_chance','Arena ab Siegchance (%)','','int'],['dungeon_min_chance','Dungeon ab Siegchance (%)','','int'],['dungeon_pause','Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine Dungeons und kein Turm','bool'],['dungeon_pause_from','Pause ab Level','','int'],['dungeon_pause_to','Pause bis Level','','int']];
 // Builds the rows for a list of settings. read() gives the values back.
 function form(list,values,off){
   const f={},rows=list.map(([k,t,d,kind])=>{const v=values[k],on={oninput:()=>dirty=true,id:'set_'+k,disabled:!!off};
-    f[k]=kind==='bool'||kind==='mush'?h('input',{...on,type:'checkbox',checked:v}):kind==='sel'?h('select',on,[['xp','Erfahrung'],['gold','Gold']].map(([x,n])=>h('option',{value:x,selected:v===x},n))):h('input',{...on,type:kind==='int'?'number':'text',min:0,value:kind==='list'?v.join(', '):v});
+    f[k]=kind==='bool'||kind==='mush'?h('input',{...on,type:'checkbox',checked:v}):kind==='sel'?h('select',on,[['xp','Erfahrung'],['gold','Gold'],['balanced','Ausgewogen']].map(([x,n])=>h('option',{value:x,selected:v===x},n))):h('input',{...on,type:kind==='int'?'number':'text',min:0,value:kind==='list'?v.join(', '):v});
     return h('label',{className:'row'},h('span',{},t,d&&h('small',{},d)),f[k])});
   return{rows,
     read:()=>Object.fromEntries(list.map(([k,,,kind])=>[k,kind==='bool'||kind==='mush'?f[k].checked:kind==='int'?Number(f[k].value):kind==='list'?f[k].value.split(',').map(x=>x.trim()).filter(Boolean):f[k].value])),

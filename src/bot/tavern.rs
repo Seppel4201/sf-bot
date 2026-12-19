@@ -180,16 +180,12 @@ pub fn best_quest(
     quests: &[Quest; 3],
     thirst: u32,
     free_slot: bool,
-    prio: Goal,
+    goal: Goal,
 ) -> Option<usize> {
-    let value = |q: &Quest| {
-        let gain = match prio {
-            Goal::Xp => q.base_experience,
-            Goal::Gold => q.base_silver,
-        };
-        f64::from(gain) / f64::from(q.base_length)
-    };
-    (0..3)
+    // Gain per second of thirst.
+    let xp = |i: usize| f64::from(quests[i].base_experience) / f64::from(quests[i].base_length);
+    let gold = |i: usize| f64::from(quests[i].base_silver) / f64::from(quests[i].base_length);
+    let possible: Vec<usize> = (0..3)
         .rev()
         .filter(|i| {
             let q = &quests[*i];
@@ -197,7 +193,17 @@ pub fn best_quest(
                 && q.base_length <= thirst
                 && (q.item.is_none() || free_slot)
         })
-        .max_by(|a, b| value(&quests[*a]).total_cmp(&value(&quests[*b])))
+        .collect();
+    let best = |f: &dyn Fn(usize) -> f64| {
+        possible.iter().map(|i| f(*i)).fold(f64::MIN_POSITIVE, f64::max)
+    };
+    let (top_xp, top_gold) = (best(&xp), best(&gold));
+    let value = |i: usize| match goal {
+        Goal::Xp => xp(i),
+        Goal::Gold => gold(i),
+        Goal::Balanced => xp(i) / top_xp + gold(i) / top_gold,
+    };
+    possible.iter().copied().max_by(|a, b| value(*a).total_cmp(&value(*b)))
 }
 
 fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -298,6 +304,9 @@ mod tests {
         use Goal::*;
         assert_eq!(best_quest(&q, 6000, true, Xp), Some(1));
         assert_eq!(best_quest(&q, 6000, true, Gold), Some(2));
+        // Quest 3 has by far the most silver per second, quest 1 is good in both.
+        assert_eq!(best_quest(&q, 6000, true, Balanced), Some(2));
+        assert_eq!(best_quest(&q, 6000, false, Balanced), Some(0));
         // Quest 3 drops an item.
         assert_eq!(best_quest(&q, 6000, false, Gold), Some(0));
         assert_eq!(best_quest(&q, 10, true, Xp), None);
