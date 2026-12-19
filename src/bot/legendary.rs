@@ -1,16 +1,18 @@
-//! Legendary Dungeon planner. Pure decision logic: it looks at the current
-//! state and names the next move. It never sends anything itself.
+//! Legendary Dungeon. The planner looks at the current state and names the next
+//! move, `decide` turns that into a step for the bot. Not live-tested.
+use super::{act, nothing, Decision};
+use crate::config::Config;
+use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
     gamestate::{
         character::Class,
         items::{BagPosition, Item},
         legendary_dungeon::*,
+        GameState,
     },
 };
 
-/// Below this HP share the bot avoids fights and traps.
-pub const LOW_HP: f64 = 0.40;
 /// Optional rooms that cost HP are only used above this share.
 const HIGH_HP: f64 = 0.70;
 /// The wishing well costs gold. Skip it while we are poor.
@@ -42,6 +44,38 @@ pub struct Ctx {
     pub theme: Option<LegendaryDungeonEventTheme>,
     pub silver: u64,
     pub free_slot: Option<BagPosition>,
+    /// Below this HP share the bot avoids fights and traps.
+    pub low_hp: f64,
+}
+impl Ctx {
+    pub fn new(gs: &GameState, cfg: &Config) -> Self {
+        let c = &gs.character;
+        Self {
+            class: c.class,
+            level: c.level,
+            theme: gs.legendary_dungeon.theme,
+            silver: c.silver,
+            free_slot: c.inventory.free_slot(),
+            low_hp: f64::from(cfg.play.legendary_min_hp) / 100.0,
+        }
+    }
+}
+
+pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
+    use LegendaryDungeonStatus as S;
+    let ctx = Ctx::new(gs, cfg);
+    let status = gs.legendary_dungeon.status();
+    let plan = plan(&status, &ctx);
+    match plan.next {
+        Move::Send(command) => act(plan.reason, command),
+        Move::Wait => Decision::WaitUntil(now + Duration::minutes(30), plan.reason),
+        Move::Stop => match status {
+            S::Unavailable | S::Ended(_) | S::NotEntered(_) | S::TakeItem { .. } => {
+                nothing(plan.reason)
+            }
+            _ => Decision::Halt(plan.reason),
+        },
+    }
 }
 
 fn send(cmd: Command, reason: impl Into<String>) -> Plan {
@@ -114,7 +148,7 @@ pub fn plan(status: &LegendaryDungeonStatus<'_>, ctx: &Ctx) -> Plan {
         }
         S::TakeItem { items, .. } => plan_item(items, ctx),
         S::PickGem { available_gems, .. } => plan_gem(available_gems),
-        S::DoorSelect { dungeon, doors } => plan_door(dungeon, doors),
+        S::DoorSelect { dungeon, doors } => plan_door(dungeon, doors, ctx.low_hp),
         S::Room {
             dungeon,
             status,
@@ -224,12 +258,12 @@ fn key_cost(d: &LegendaryDungeon, typ: DoorType) -> u32 {
 }
 
 /// `None` means the door must not or cannot be taken.
-fn door_score(d: &LegendaryDungeon, door: &Door) -> Option<i32> {
+fn door_score(d: &LegendaryDungeon, door: &Door, low_hp: f64) -> Option<i32> {
     use DoorType::*;
     if key_cost(d, door.typ) > d.keys {
         return None;
     }
-    let low = hp_share(d) < LOW_HP;
+    let low = hp_share(d) < low_hp;
     let mut score = match door.typ {
         Blocked | Unknown => return None,
         EpicDoor => 100,
@@ -267,8 +301,8 @@ fn door_score(d: &LegendaryDungeon, door: &Door) -> Option<i32> {
     Some(score)
 }
 
-fn plan_door(d: &LegendaryDungeon, doors: &[Door; 2]) -> Plan {
-    let scores = [door_score(d, &doors[0]), door_score(d, &doors[1])];
+fn plan_door(d: &LegendaryDungeon, doors: &[Door; 2], low_hp: f64) -> Plan {
+    let scores = [0, 1].map(|i| door_score(d, &doors[i], low_hp));
     let pos = match scores {
         [None, None] => {
             return stop(format!("No usable door: {doors:?}, keys {}", d.keys));
@@ -329,7 +363,7 @@ fn plan_entered(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType, c
 
     match typ {
         Generic | Encounter | BossRoom | FinalBossRoom | MonsterCat1 | MonsterCat2 => {
-            plan_encounter(d, encounter, typ)
+            plan_encounter(d, encounter, typ, ctx.low_hp)
         }
         Empty => send(Command::LegendaryDungeonForcedContinue, "Empty room"),
 
@@ -357,7 +391,12 @@ fn plan_entered(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType, c
     }
 }
 
-fn plan_encounter(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType) -> Plan {
+fn plan_encounter(
+    d: &LegendaryDungeon,
+    encounter: RoomEncounter,
+    typ: RoomType,
+    low_hp: f64,
+) -> Plan {
     use RoomEncounter::*;
     let hp = hp_share(d);
     let boss = matches!(typ, RoomType::BossRoom | RoomType::FinalBossRoom);
@@ -370,7 +409,7 @@ fn plan_encounter(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType)
                     Command::LegendaryDungeonMonsterFight,
                     format!("Monster {id}, dies in one hit"),
                 )
-            } else if hp >= LOW_HP {
+            } else if hp >= low_hp {
                 send(
                     Command::LegendaryDungeonMonsterFight,
                     format!("Monster {id}, {:.0}% HP is enough", hp * 100.0),
@@ -446,6 +485,7 @@ mod tests {
             theme: Some(LegendaryDungeonEventTheme::LordOfTheThings),
             silver: 100,
             free_slot: None,
+            low_hp: 0.4,
         }
     }
     fn dungeon(hp: i64, keys: u32) -> LegendaryDungeon {

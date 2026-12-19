@@ -227,7 +227,7 @@ async fn save_preset(Json(new): Json<SavePreset>) -> Answer {
 
 fn plan(gs: &GameState, cfg: &Config) -> Value {
     let (mem, now) = (bot::Memory::default(), Local::now());
-    let mut list: Vec<Value> = cfg
+    let list: Vec<Value> = cfg
         .play
         .order
         .iter()
@@ -242,22 +242,6 @@ fn plan(gs: &GameState, cfg: &Config) -> Value {
             json!({"module": format!("{m:?}"), "kind": kind, "text": text, "until": until})
         })
         .collect();
-    let c = &gs.character;
-    let ld = &gs.legendary_dungeon;
-    let move_ = bot::legendary::plan(
-        &ld.status(),
-        &bot::legendary::Ctx {
-            class: c.class,
-            level: c.level,
-            theme: ld.theme,
-            silver: c.silver,
-            free_slot: c.inventory.free_slot(),
-        },
-    );
-    list.push(json!({
-        "module": "Legendary", "kind": "preview", "until": null,
-        "text": format!("{:?}: {}", move_.next, move_.reason),
-    }));
     json!(list)
 }
 

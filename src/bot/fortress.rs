@@ -1,0 +1,328 @@
+//! Fortress: collect, build, mine gems, train defenders. Not live-tested.
+//! Attacks on other fortresses are left out, their strength is not in the state.
+use super::{act, after_timer, nothing, timer_done, Decision, Memory};
+use crate::{config::Config, settings::Settings};
+use chrono::{DateTime, Local};
+use sf_api::{
+    command::Command,
+    gamestate::{fortress::*, GameState},
+};
+
+/// The state only holds the amount of the last update, production goes on.
+pub fn produced(
+    last: u64,
+    limit: u64,
+    per_hour: u64,
+    updated: Option<DateTime<Local>>,
+    now: DateTime<Local>,
+) -> u64 {
+    let secs = updated.map_or(0, |t| (now - t).num_seconds().max(0) as u64);
+    last.saturating_add(per_hour.saturating_mul(secs) / 3600)
+        .min(limit)
+}
+
+/// Full enough to be worth a trip.
+pub fn is_full(amount: u64, limit: u64, percent: u8) -> bool {
+    limit > 0 && amount > 0 && amount * 100 >= limit * u64::from(percent)
+}
+
+fn gather(f: &Fortress, play: &Settings, now: DateTime<Local>) -> Option<Decision> {
+    f.resources.iter().find_map(|(resource, r)| {
+        let p = &r.production;
+        let amount = produced(
+            p.last_collectable,
+            p.limit,
+            p.per_hour,
+            f.last_collectable_updated,
+            now,
+        );
+        // Experience needs no storage. The rest must fit or the storage must at
+        // least be half empty.
+        let fits = resource == FortressResourceType::Experience
+            || r.current + amount <= r.limit
+            || r.current * 2 <= r.limit;
+        (fits && is_full(amount, p.limit, play.fortress_collect_pct)).then(|| {
+            act(
+                format!("Collect about {amount} {resource:?}"),
+                Command::FortressGather { resource },
+            )
+        })
+    })
+}
+
+/// How often the resources pay for this.
+fn times(f: &Fortress, c: &FortressCost, silver: u64) -> u64 {
+    let per = |have: u64, price: u64| have.checked_div(price).unwrap_or(u64::MAX);
+    per(f.resources[FortressResourceType::Wood].current, c.wood)
+        .min(per(
+            f.resources[FortressResourceType::Stone].current,
+            c.stone,
+        ))
+        .min(per(silver, c.silver))
+}
+/// Finished or locked things come with a price of zero.
+fn has_price(c: &FortressCost) -> bool {
+    c.wood > 0 || c.stone > 0 || c.silver > 0
+}
+
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
+    let Some(f) = &gs.fortress else {
+        return nothing("the fortress is still locked");
+    };
+    let play = &cfg.play;
+    let silver = gs.character.silver.saturating_sub(play.silver_reserve);
+    let mut wait: Option<(DateTime<Local>, &str)> = None;
+
+    if let (Some(f_type), Some(end)) = (f.building_upgrade.target, f.building_upgrade.finish) {
+        if timer_done(end, now) {
+            return act(
+                format!("Finish building {f_type:?}"),
+                Command::FortressBuildFinish {
+                    f_type,
+                    mushrooms: 0,
+                },
+            );
+        }
+        wait = Some((end, "fortress building"));
+    }
+    if let Some(end) = f.gem_search.finish {
+        if !timer_done(end, now) {
+            if wait.is_none_or(|(t, _)| end < t) {
+                wait = Some((end, "gem mine"));
+            }
+        } else if gs.character.inventory.free_slot().is_some() {
+            return act(
+                "Collect the gem from the mine",
+                Command::FortressGemStoneSearchFinish { mushrooms: 0 },
+            );
+        }
+    }
+    if let Some(d) = gather(f, play, now) {
+        return d;
+    }
+    if play.fortress_build {
+        let next = play.fortress_order.iter().copied().find(|b| {
+            has_price(&f.buildings[*b].upgrade_cost)
+                && f.can_build(*b, silver)
+                && !mem.refused(&Command::FortressBuild { f_type: *b })
+        });
+        if let Some(f_type) = next {
+            return act(
+                format!(
+                    "Build {f_type:?} to level {}",
+                    f.buildings[f_type].level + 1
+                ),
+                Command::FortressBuild { f_type },
+            );
+        }
+    }
+    if play.fortress_gems
+        && f.buildings[FortressBuildingType::GemMine].level > 0
+        && f.building_upgrade.target != Some(FortressBuildingType::GemMine)
+        && f.gem_search.finish.is_none()
+        && has_price(&f.gem_search.cost)
+        && times(f, &f.gem_search.cost, silver) > 0
+    {
+        return act("Search for a gem", Command::FortressGemStoneSearch);
+    }
+    if let Some(d) = units(f, play, silver, mem, now) {
+        return d;
+    }
+    if play.fortress_hall
+        && gs.guild.is_some()
+        && has_price(&f.hall_of_knights_upgrade_price)
+        && times(f, &f.hall_of_knights_upgrade_price, silver) > 0
+        && !mem.refused(&Command::FortressUpgradeHallOfKnights)
+    {
+        return act(
+            format!(
+                "Upgrade the hall of knights to level {}",
+                f.hall_of_knights_level + 1
+            ),
+            Command::FortressUpgradeHallOfKnights,
+        );
+    }
+    match wait {
+        Some((t, why)) => Decision::WaitUntil(after_timer(t), why.into()),
+        None => nothing("nothing due in the fortress"),
+    }
+}
+
+fn units(
+    f: &Fortress,
+    play: &Settings,
+    silver: u64,
+    mem: &Memory,
+    now: DateTime<Local>,
+) -> Option<Decision> {
+    // Archers and mages defend, soldiers only attack.
+    let wanted = [
+        (FortressUnitType::Archer, play.fortress_units),
+        (FortressUnitType::Magician, play.fortress_units),
+        (FortressUnitType::Soldier, play.fortress_soldiers),
+    ];
+    for (unit, _) in wanted.into_iter().filter(|w| w.1) {
+        let (u, home) = (&f.units[unit], unit.training_building());
+        let busy = u.training.finish.is_some_and(|t| !timer_done(t, now))
+            || f.building_upgrade.target == Some(home);
+        // The limit in the state can be old, sf-api works it out on login.
+        let free = u.limit.saturating_sub(u.count + u.in_training);
+        let cost = &u.training.cost;
+        if busy || free == 0 || f.buildings[home].level == 0 || !has_price(cost) {
+            continue;
+        }
+        let count = times(f, cost, silver).min(u64::from(free)) as u32;
+        let command = Command::FortressBuildUnit { unit, count };
+        if count > 0 && !mem.refused(&command) {
+            return Some(act(format!("Train {count} {unit:?}"), command));
+        }
+    }
+    if play.fortress_unit_upgrades && f.buildings[FortressBuildingType::Smithy].level > 0 {
+        for (unit, _) in wanted.into_iter().filter(|w| w.1) {
+            let u = &f.units[unit];
+            let command = Command::FortressUpgradeUnit { unit };
+            if u.count > 0
+                && u.upgrade_next_lvl > u64::from(u.level)
+                && has_price(&u.upgrade_cost)
+                && times(f, &u.upgrade_cost, silver) > 0
+                && !mem.refused(&command)
+            {
+                return Some(act(
+                    format!("Upgrade {unit:?} to level {}", u.upgrade_next_lvl),
+                    command,
+                ));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{cfg, state};
+    use super::*;
+    use chrono::Duration;
+
+    fn cost(n: u64) -> FortressCost {
+        FortressCost {
+            time: std::time::Duration::from_secs(600),
+            wood: n,
+            stone: n,
+            silver: n,
+        }
+    }
+    fn built() -> GameState {
+        let mut gs = state();
+        gs.character.level = 30;
+        gs.character.silver = 1000;
+        let mut f = Fortress::default();
+        for (b, x) in &mut f.buildings {
+            x.upgrade_cost = cost(50);
+            x.level = u16::from(b == FortressBuildingType::Fortress) * 3;
+        }
+        for (_, r) in &mut f.resources {
+            (r.current, r.limit) = (100, 500);
+        }
+        gs.fortress = Some(f);
+        gs
+    }
+    fn step(gs: &GameState, cfg: &Config) -> Decision {
+        decide(gs, cfg, &Memory::default(), Local::now())
+    }
+    fn command(d: Decision) -> Command {
+        let Decision::Do(a) = d else { panic!("{d:?}") };
+        a.command
+    }
+
+    #[test]
+    fn locked_means_nothing() {
+        assert!(matches!(step(&state(), &cfg()), Decision::Nothing(_)));
+    }
+
+    #[test]
+    fn collects_when_full_enough_and_there_is_room() {
+        let (mut gs, now) = (built(), Local::now());
+        let f = gs.fortress.as_mut().unwrap();
+        let wood = &mut f.resources[FortressResourceType::Wood];
+        (wood.production.limit, wood.production.per_hour) = (100, 30);
+        f.last_collectable_updated = Some(now - Duration::hours(1));
+        assert!(gather(f, &cfg().play, now).is_none());
+        f.last_collectable_updated = Some(now - Duration::hours(2));
+        let want = Command::FortressGather {
+            resource: FortressResourceType::Wood,
+        };
+        assert_eq!(command(gather(f, &cfg().play, now).unwrap()), want);
+        f.resources[FortressResourceType::Wood].current = 480;
+        assert!(gather(f, &cfg().play, now).is_none());
+    }
+
+    #[test]
+    fn builds_in_the_chosen_order_and_skips_refused_ones() {
+        let (gs, mut cfg) = (built(), cfg());
+        let build = |f_type| Command::FortressBuild { f_type };
+        use FortressBuildingType::*;
+        assert_eq!(command(step(&gs, &cfg)), build(LaborersQuarters));
+        let mut mem = Memory::default();
+        mem.refused.push(build(LaborersQuarters));
+        let d = decide(&gs, &cfg, &mem, Local::now());
+        assert_eq!(command(d), build(GemMine));
+        cfg.play.fortress_order.reverse();
+        // The smithy needs other buildings, the mages' tower a higher level.
+        assert_eq!(command(step(&gs, &cfg)), build(Fortress));
+        cfg.play.silver_reserve = 990;
+        assert!(matches!(step(&gs, &cfg), Decision::Nothing(_)));
+    }
+
+    #[test]
+    fn finishes_only_after_the_timer_and_without_mushrooms() {
+        let (mut gs, cfg, now) = (built(), cfg(), Local::now());
+        let up = &mut gs.fortress.as_mut().unwrap().building_upgrade;
+        up.target = Some(FortressBuildingType::Quarry);
+        up.finish = Some(now + Duration::minutes(5));
+        assert!(matches!(step(&gs, &cfg), Decision::WaitUntil(..)));
+        let up = &mut gs.fortress.as_mut().unwrap().building_upgrade;
+        up.finish = Some(now - Duration::minutes(1));
+        let want = Command::FortressBuildFinish {
+            f_type: FortressBuildingType::Quarry,
+            mushrooms: 0,
+        };
+        assert_eq!(command(step(&gs, &cfg)), want);
+    }
+
+    #[test]
+    fn gem_mine_search_wait_collect() {
+        let (mut gs, mut cfg, now) = (built(), cfg(), Local::now());
+        cfg.play.fortress_build = false;
+        let f = gs.fortress.as_mut().unwrap();
+        f.buildings[FortressBuildingType::GemMine].level = 1;
+        f.gem_search.cost = cost(10);
+        assert_eq!(command(step(&gs, &cfg)), Command::FortressGemStoneSearch);
+        let search = |gs: &mut GameState, t| {
+            gs.fortress.as_mut().unwrap().gem_search.finish = Some(t);
+        };
+        search(&mut gs, now + Duration::hours(1));
+        assert!(matches!(step(&gs, &cfg), Decision::WaitUntil(..)));
+        search(&mut gs, now - Duration::hours(1));
+        assert_eq!(
+            command(step(&gs, &cfg)),
+            Command::FortressGemStoneSearchFinish { mushrooms: 0 }
+        );
+    }
+
+    #[test]
+    fn trains_as_many_defenders_as_it_can_pay() {
+        let (mut gs, mut cfg) = (built(), cfg());
+        cfg.play.fortress_build = false;
+        let f = gs.fortress.as_mut().unwrap();
+        f.buildings[FortressBuildingType::ArcheryGuild].level = 3;
+        f.units[FortressUnitType::Archer].limit = 6;
+        f.units[FortressUnitType::Archer].training.cost = cost(40);
+        let unit = FortressUnitType::Archer;
+        assert_eq!(
+            command(step(&gs, &cfg)),
+            Command::FortressBuildUnit { unit, count: 2 }
+        );
+        cfg.play.fortress_units = false;
+        assert!(matches!(step(&gs, &cfg), Decision::Nothing(_)));
+    }
+}

@@ -2,16 +2,22 @@
 //! config, the time and a small memory. Sending happens in runner.rs.
 pub mod arena;
 pub mod dungeons;
+pub mod events;
+pub mod fortress;
 pub mod gems;
+pub mod guild;
+pub mod idle;
 pub mod items;
 pub mod legendary;
 pub mod mount;
+pub mod pets;
 pub mod rewards;
 pub mod runner;
 pub mod shop;
-pub mod stubs;
 pub mod tavern;
 pub mod training;
+pub mod underworld;
+pub mod witch;
 
 use crate::config::Config;
 use chrono::{DateTime, Duration, Local, Timelike};
@@ -21,7 +27,7 @@ use sf_api::{
     gamestate::{tavern::CurrentAction, GameState},
     PlayerId,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// In the default priority order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -29,25 +35,47 @@ pub enum Module {
     Rewards,
     /// Before the items, so a gem is out before its old item could go.
     Gems,
+    /// The witch and the toilet take items that would be sold otherwise.
+    Witch,
+    Toilet,
     Items,
     Mount,
+    Hellevator,
+    WorldBoss,
+    Legendary,
+    Pets,
+    Guild,
+    Fortress,
+    Underworld,
     Shop,
     Training,
     Arena,
     Dungeons,
     Tavern,
+    /// Always has something to buy, so it comes last.
+    Idle,
 }
 impl Module {
-    pub const ALL: [Module; 9] = [
+    pub const ALL: [Module; 19] = [
         Module::Rewards,
         Module::Gems,
+        Module::Witch,
+        Module::Toilet,
         Module::Items,
         Module::Mount,
+        Module::Hellevator,
+        Module::WorldBoss,
+        Module::Legendary,
+        Module::Pets,
+        Module::Guild,
+        Module::Fortress,
+        Module::Underworld,
         Module::Shop,
         Module::Training,
         Module::Arena,
         Module::Dungeons,
         Module::Tavern,
+        Module::Idle,
     ];
 }
 
@@ -76,6 +104,15 @@ pub fn nothing(reason: impl Into<String>) -> Decision {
     Decision::Nothing(reason.into())
 }
 
+/// How far the search for a hero to lure is.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Lure {
+    #[default]
+    Start,
+    Asked,
+    Found,
+}
+
 /// What the bot remembers within one run.
 #[derive(Debug, Default)]
 pub struct Memory {
@@ -85,6 +122,19 @@ pub struct Memory {
     pub viewed: HashSet<PlayerId>,
     /// The scrapbook is loaded at most once per run, even if that fails.
     pub scrapbook_asked: bool,
+    pub lure: Lure,
+    /// Arena manager purchases.
+    pub idle_buys: Vec<DateTime<Local>>,
+    /// The last time an area was refreshed.
+    pub asked: HashMap<Module, DateTime<Local>>,
+    /// Commands the server answered with an error. The late areas try something
+    /// else then, because not every requirement is in the state.
+    pub refused: Vec<Command>,
+}
+impl Memory {
+    pub fn refused(&self, cmd: &Command) -> bool {
+        self.refused.contains(cmd)
+    }
 }
 
 /// Timers get a margin, because fighting too early would cost a mushroom.
@@ -136,6 +186,16 @@ pub fn decide(
         Module::Shop => play.buy_items,
         Module::Training => play.training,
         Module::Arena => play.arena,
+        Module::Witch => play.witch,
+        Module::Toilet => play.toilet,
+        Module::Hellevator => play.hellevator,
+        Module::WorldBoss => play.world_boss,
+        Module::Legendary => play.legendary,
+        Module::Pets => play.pets,
+        Module::Guild => play.guild,
+        Module::Fortress => play.fortress,
+        Module::Underworld => play.underworld,
+        Module::Idle => play.idle,
         // These have one switch per part.
         Module::Dungeons | Module::Tavern => true,
     };
@@ -152,6 +212,16 @@ pub fn decide(
         Module::Arena => arena::decide(gs, cfg, mem, now),
         Module::Dungeons => dungeons::decide(gs, cfg, mem, now),
         Module::Tavern => tavern::decide(gs, cfg, mem, now),
+        Module::Witch => witch::decide(gs, cfg, mem),
+        Module::Toilet => witch::toilet(gs, cfg, mem),
+        Module::Hellevator => events::hellevator(gs, cfg, mem, now),
+        Module::WorldBoss => events::world_boss(gs, cfg, mem, now),
+        Module::Legendary => legendary::decide(gs, cfg, now),
+        Module::Pets => pets::decide(gs, cfg, mem, now),
+        Module::Guild => guild::decide(gs, cfg, mem, now),
+        Module::Fortress => fortress::decide(gs, cfg, mem, now),
+        Module::Underworld => underworld::decide(gs, cfg, mem, now),
+        Module::Idle => idle::decide(gs, cfg, mem, now),
     }
 }
 
@@ -209,7 +279,61 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::ExpeditionStart { .. }
         | C::ExpeditionContinue
         | C::ExpeditionPickEncounter { .. }
-        | C::ExpeditionPickReward { .. } => true,
+        | C::ExpeditionPickReward { .. }
+        | C::FortressGather { .. }
+        | C::FortressBuild { .. }
+        | C::FortressBuildUnit { .. }
+        | C::FortressGemStoneSearch
+        | C::FortressUpgradeHallOfKnights
+        | C::FortressUpgradeUnit { .. }
+        | C::UnderworldCollect { .. }
+        | C::UnderworldUnitUpgrade { .. }
+        | C::UpdateLureSuggestion
+        | C::ViewLureSuggestion { .. }
+        | C::UnderworldAttack { .. }
+        | C::PetFeed { .. }
+        | C::FightPetOpponent { .. }
+        | C::GuildJoinAttack
+        | C::GuildJoinDefense
+        | C::GuildPortalBattle
+        | C::WitchDropCauldron { .. }
+        | C::WitchEnchant { .. }
+        | C::ToiletOpen
+        | C::ToiletFlush
+        | C::ToiletDrop { .. }
+        | C::IdleUpgrade { .. }
+        | C::IdleSacrifice
+        | C::HellevatorEnter
+        | C::HellevatorClaimDaily
+        | C::HellevatorClaimDailyYesterday
+        | C::HellevatorClaimFinal
+        | C::WorldBossEnter
+        | C::WorldBossUpdate
+        | C::WorldBossChangeTarget { .. }
+        | C::WorldBossCollectDailyChests
+        | C::WorldBossCollectBattleRewards
+        | C::WorldBossBuyCatapult { .. }
+        | C::WorldBossProjectileBuy { .. } => true,
+        C::FortressBuildFinish { mushrooms, .. }
+        | C::FortressGemStoneSearchFinish { mushrooms }
+        | C::UnderworldUpgradeStart { mushrooms, .. }
+        | C::UnderworldUpgradeFinish { mushrooms, .. } => *mushrooms == 0,
+        C::GuildPetBattle { use_mushroom } | C::HellevatorFight { use_mushroom } => !use_mushroom,
+        C::FightPetDungeon { use_mush, .. } => !use_mush,
+        C::WorldBossBuyUpgrade { use_mushrooms, .. } => !use_mushrooms,
+        C::LegendaryDungeonEnter { .. }
+        | C::LegendaryDungeonBuyBlessing { .. }
+        | C::LegendaryDungeonEncounterInteract
+        | C::LegendaryDungeonEncounterLeave
+        | C::LegendaryDungeonForcedContinue
+        | C::LegendaryDungeonMonsterCollectKey
+        | C::LegendaryDungeonMonsterEscape
+        | C::LegendaryDungeonMonsterFight
+        | C::LegendaryDungeonPickDoor { .. }
+        | C::LegendaryDungeonPickGem { .. }
+        | C::LegendaryDungeonRoomInteract
+        | C::LegendaryDungeonRoomLeave
+        | C::LegendaryDungeonTakeItem { .. } => cfg.play.legendary,
         C::FinishQuest { skip } => matches!(skip, None | Some(TimeSkip::Glass)),
         C::ExpeditionSkipWait { typ } => *typ == TimeSkip::Glass,
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
@@ -279,13 +403,29 @@ pub mod tests {
         let cfg = cfg();
         for cmd in [
             Command::BuyBeer,
-            Command::BuyMount { mount: Mount::Tiger },
-            Command::BuyMount { mount: Mount::Dragon },
-            Command::FinishQuest { skip: Some(TimeSkip::Mushroom) },
-            Command::ExpeditionSkipWait { typ: TimeSkip::Mushroom },
-            Command::Fight { name: "x".into(), use_mushroom: true },
-            Command::FightTower { current_level: 1, use_mush: true },
-            Command::SpinWheelOfFortune { payment: FortunePayment::Mushrooms },
+            Command::BuyMount {
+                mount: Mount::Tiger,
+            },
+            Command::BuyMount {
+                mount: Mount::Dragon,
+            },
+            Command::FinishQuest {
+                skip: Some(TimeSkip::Mushroom),
+            },
+            Command::ExpeditionSkipWait {
+                typ: TimeSkip::Mushroom,
+            },
+            Command::Fight {
+                name: "x".into(),
+                use_mushroom: true,
+            },
+            Command::FightTower {
+                current_level: 1,
+                use_mush: true,
+            },
+            Command::SpinWheelOfFortune {
+                payment: FortunePayment::Mushrooms,
+            },
             Command::Blacksmith {
                 item_pos: sf_api::gamestate::items::EquipmentSlot::Weapon.into(),
                 action: BlacksmithAction::GemExtractWithMushrooms,
@@ -297,9 +437,26 @@ pub mod tests {
             },
             Command::GambleSilver { amount: 1 },
             Command::GambleMushrooms { amount: 1 },
-            Command::SetDescription { description: "x".into() },
-            Command::LegendaryDungeonEnter {
-                theme: sf_api::gamestate::legendary_dungeon::LegendaryDungeonEventTheme::LordOfTheThings,
+            Command::SetDescription {
+                description: "x".into(),
+            },
+            Command::LegendaryDungeonMerchantNewGoods,
+            Command::FortressGemStoneSearchFinish { mushrooms: 1 },
+            Command::UnderworldUpgradeFinish {
+                building: sf_api::gamestate::underworld::UnderworldBuildingType::Gate,
+                mushrooms: 1,
+            },
+            Command::HellevatorFight { use_mushroom: true },
+            Command::GuildPetBattle { use_mushroom: true },
+            Command::WorldBossBuyUpgrade {
+                offer_idx: 0,
+                use_mushrooms: true,
+            },
+            Command::FortressAttack { soldiers: 1 },
+            Command::GuildLoadMushrooms,
+            Command::GuildAttack { guild: "x".into() },
+            Command::GuildSendChat {
+                message: "x".into(),
             },
         ] {
             assert!(!is_allowed(&cmd, &cfg), "{cmd:?}");
@@ -331,7 +488,7 @@ pub mod tests {
     fn every_area_can_be_switched_off_and_sorted() {
         let (gs, mem, now) = (state(), Memory::default(), Local::now());
         let mut cfg = cfg();
-        cfg.play.order.rotate_left(4);
+        cfg.play.order.rotate_left(13);
         assert_eq!(cfg.play.order[0], Module::Shop);
         let first = next_action(&gs, &cfg, &mem, now).0;
         assert_ne!(first, Some(Module::Mount));
@@ -349,6 +506,16 @@ pub mod tests {
             "quests",
             "expeditions",
             "guard",
+            "witch",
+            "toilet",
+            "hellevator",
+            "world_boss",
+            "legendary",
+            "pets",
+            "guild",
+            "fortress",
+            "underworld",
+            "idle",
         ] {
             let off = serde_json::Map::from_iter([(key.to_string(), false.into())]);
             cfg.play = cfg.play.with(&off).unwrap();

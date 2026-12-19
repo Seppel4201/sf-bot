@@ -63,6 +63,15 @@ pub fn is_upgrade(c: &Character, item: &Item, play: &Settings) -> bool {
     usable && old.is_none_or(|old| score(item, c.class, play) > old)
 }
 
+/// Equipment that will never be worn. Epics, legendaries and items with a rare
+/// gem stay.
+pub fn is_junk(c: &Character, item: &Item, play: &Settings) -> bool {
+    item.typ.equipment_slot().is_some()
+        && !is_upgrade(c, item, play)
+        && !item.is_epic()
+        && !gems::holds_precious_gem(item)
+}
+
 pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision {
     let c = &gs.character;
     for (pos, item) in c.inventory.iter() {
@@ -100,8 +109,7 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
                 },
             );
         }
-        // This also covers legendaries.
-        if !play.sell_items || item.is_epic() || gems::holds_precious_gem(item) {
+        if !play.sell_items || !is_junk(c, item, play) {
             continue;
         }
         return act(

@@ -6,7 +6,12 @@
 use crate::{bot::Module, profiles::profile};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use sf_api::{command::AttributeType, gamestate::character::Class};
+use sf_api::{
+    command::AttributeType,
+    gamestate::{
+        character::Class, fortress::FortressBuildingType, underworld::UnderworldBuildingType,
+    },
+};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -42,13 +47,72 @@ pub enum SilverMount {
     Horse,
 }
 
+/// Which pet of a habitat gets the fruits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PetFocus {
+    Strongest,
+    Even,
+}
+
+/// Every area is in the list, but a file can be older than an area. Those come
+/// in behind their neighbour in the standard order.
+fn order<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Module>, D::Error> {
+    let mut list = Vec::<Module>::deserialize(d)?;
+    for (i, m) in Module::ALL.iter().enumerate() {
+        if !list.contains(m) {
+            let before = i.checked_sub(1).map(|i| Module::ALL[i]);
+            let pos = list.iter().position(|x| Some(*x) == before);
+            list.insert(pos.map_or(0, |p| p + 1), *m);
+        }
+    }
+    Ok(list)
+}
+
+/// Laborers shorten all other buildings, the mine gives gems. Nothing can be
+/// higher than the fortress itself, so it gets its turn when the rest is done.
+const FORTRESS_ORDER: [FortressBuildingType; 12] = {
+    use FortressBuildingType::*;
+    [
+        LaborersQuarters,
+        GemMine,
+        WoodcuttersHut,
+        Quarry,
+        Treasury,
+        Fortress,
+        Academy,
+        Wall,
+        ArcheryGuild,
+        MagesTower,
+        Barracks,
+        Smithy,
+    ]
+};
+/// Community advice: the heart, then everything that brings souls.
+const UNDERWORLD_ORDER: [UnderworldBuildingType; 10] = {
+    use UnderworldBuildingType::*;
+    [
+        HeartOfDarkness,
+        SoulExtractor,
+        Gate,
+        TortureChamber,
+        Keeper,
+        GladiatorTrainer,
+        GoldPit,
+        GoblinPit,
+        TrollBlock,
+        Adventuromatic,
+    ]
+};
+
 /// Every feature has a switch. Switched off means nothing new is started, a
 /// running quest or shift is still finished.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub goal: Goal,
     /// Which area gets its turn first.
+    #[serde(deserialize_with = "order")]
     pub order: Vec<Module>,
     pub rewards: bool,
     pub reward_unlocks: bool,
@@ -119,6 +183,62 @@ pub struct Settings {
     pub item_constitution: u8,
     pub item_luck: u8,
     pub item_armor: u8,
+    pub fortress: bool,
+    /// Collect from this fill level on, in percent.
+    pub fortress_collect_pct: u8,
+    pub fortress_build: bool,
+    /// The first one that can be built and paid wins.
+    pub fortress_order: Vec<FortressBuildingType>,
+    pub fortress_gems: bool,
+    /// Archers and mages, they defend.
+    pub fortress_units: bool,
+    pub fortress_soldiers: bool,
+    pub fortress_unit_upgrades: bool,
+    /// Needs the same resources as the buildings, so it is off at first.
+    pub fortress_hall: bool,
+    pub underworld: bool,
+    pub underworld_collect_pct: u8,
+    pub underworld_thirst: bool,
+    pub underworld_build: bool,
+    pub underworld_order: Vec<UnderworldBuildingType>,
+    pub underworld_units: bool,
+    pub underworld_lure: bool,
+    pub pets: bool,
+    pub pets_feed: bool,
+    pub pets_focus: PetFocus,
+    pub pets_explore: bool,
+    pub pets_min_chance: u8,
+    pub pets_arena: bool,
+    /// Only takes part, never joins a guild.
+    pub guild: bool,
+    pub guild_battles: bool,
+    pub guild_portal: bool,
+    pub guild_hydra: bool,
+    pub witch: bool,
+    pub witch_cauldron: bool,
+    pub witch_enchant: bool,
+    pub witch_epic_only: bool,
+    pub toilet: bool,
+    /// Arena manager.
+    pub idle: bool,
+    /// Purchases per hour.
+    pub idle_upgrades: u8,
+    pub idle_sacrifice: bool,
+    /// Sacrifice when the new runes are this many percent of the old ones.
+    pub idle_sacrifice_pct: u16,
+    pub hellevator: bool,
+    pub hellevator_rewards: bool,
+    /// Key cards to keep.
+    pub hellevator_reserve: u32,
+    pub world_boss: bool,
+    pub world_boss_catapult: bool,
+    pub world_boss_upgrades: bool,
+    pub world_boss_ammo: bool,
+    /// Catalysts to keep for the next catapult.
+    pub world_boss_reserve: u32,
+    pub legendary: bool,
+    /// Below this share of hit points the bot runs from monsters.
+    pub legendary_min_hp: u8,
 }
 
 impl Default for Settings {
@@ -179,6 +299,51 @@ impl Default for Settings {
             item_constitution: 70,
             item_luck: 35,
             item_armor: 30,
+            fortress: true,
+            fortress_collect_pct: 50,
+            fortress_build: true,
+            fortress_order: FORTRESS_ORDER.to_vec(),
+            fortress_gems: true,
+            fortress_units: true,
+            fortress_soldiers: false,
+            fortress_unit_upgrades: true,
+            fortress_hall: false,
+            underworld: true,
+            underworld_collect_pct: 50,
+            underworld_thirst: true,
+            underworld_build: true,
+            underworld_order: UNDERWORLD_ORDER.to_vec(),
+            underworld_units: true,
+            underworld_lure: true,
+            pets: true,
+            pets_feed: true,
+            pets_focus: PetFocus::Strongest,
+            pets_explore: true,
+            pets_min_chance: 40,
+            pets_arena: true,
+            guild: true,
+            guild_battles: true,
+            guild_portal: true,
+            guild_hydra: true,
+            witch: true,
+            witch_cauldron: true,
+            witch_enchant: true,
+            witch_epic_only: true,
+            toilet: true,
+            idle: true,
+            idle_upgrades: 10,
+            idle_sacrifice: true,
+            idle_sacrifice_pct: 100,
+            hellevator: true,
+            hellevator_rewards: true,
+            hellevator_reserve: 0,
+            world_boss: true,
+            world_boss_catapult: true,
+            world_boss_upgrades: true,
+            world_boss_ammo: true,
+            world_boss_reserve: 10,
+            legendary: true,
+            legendary_min_hp: 40,
         }
     }
 }
@@ -206,6 +371,7 @@ impl Settings {
                 self.dungeon_min_chance,
                 self.scrapbook_min_chance,
                 self.tower_min_chance,
+                self.pets_min_chance,
             ]
             .iter()
             .all(|c| *c <= 100),
@@ -219,6 +385,29 @@ impl Settings {
         ensure!(
             (1..=10).contains(&self.guard_hours),
             "city guard hours must be 1-10"
+        );
+        ensure!(
+            [
+                self.fortress_collect_pct,
+                self.underworld_collect_pct,
+                self.legendary_min_hp,
+            ]
+            .iter()
+            .all(|c| (1..=100).contains(c)),
+            "fill levels and hit points must be 1-100"
+        );
+        ensure!(
+            self.idle_upgrades <= 60,
+            "arena manager upgrades must be 0-60 per hour"
+        );
+        ensure!(
+            (1..=1000).contains(&self.idle_sacrifice_pct),
+            "the sacrifice must bring 1-1000 percent"
+        );
+        ensure!(
+            complete(&self.fortress_order, &FORTRESS_ORDER)
+                && complete(&self.underworld_order, &UNDERWORLD_ORDER),
+            "the building order must name every building once"
         );
         ensure!(
             complete(&self.order, &Module::ALL),
@@ -262,7 +451,7 @@ fn complete<T: PartialEq>(list: &[T], all: &[T]) -> bool {
     list.len() == all.len() && all.iter().all(|x| list.contains(x))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct CharacterFile {
     /// The S&F account this character belongs to.
     pub account: String,
@@ -455,6 +644,19 @@ pub mod tests {
         assert_eq!(s.potions(Class::Mage), [Intelligence, Constitution]);
     }
 
+    /// Files from before an area existed must still load.
+    #[test]
+    fn new_areas_are_added_to_an_old_order() {
+        let old = r#"order = ["Rewards", "Gems", "Items", "Tavern", "Mount", "Shop",
+            "Training", "Arena", "Dungeons"]"#;
+        let s: Settings = toml::from_str(old).unwrap();
+        s.check().unwrap();
+        let at = |m| s.order.iter().position(|x| *x == m).unwrap();
+        assert!(at(Module::Witch) < at(Module::Items));
+        assert!(at(Module::Tavern) < at(Module::Mount));
+        assert_eq!(at(Module::Idle), at(Module::Tavern) + 1);
+    }
+
     #[test]
     fn nonsense_is_refused() {
         let store = temp_store("bad");
@@ -486,7 +688,10 @@ pub mod tests {
             r#"{"dungeon_pause_from": 480}"#,
             r#"{"goal": "fun"}"#,
             r#"{"mount_best": "dragon"}"#,
-            r#"{"order": ["Arena"]}"#,
+            r#"{"order": ["Arena", "Arena"]}"#,
+            r#"{"fortress_order": ["Quarry"]}"#,
+            r#"{"idle_upgrades": 61}"#,
+            r#"{"fortress_collect_pct": 0}"#,
             r#"{"expedition_loot": ["egg", "egg", "goal", "mushrooms"]}"#,
         ] {
             assert!(change(bad).is_err(), "{bad}");

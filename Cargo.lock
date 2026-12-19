@@ -2448,6 +2448,7 @@ dependencies = [
  "axum",
  "chrono",
  "directories",
+ "enum-map",
  "env_logger",
  "fastrand",
  "keyring",

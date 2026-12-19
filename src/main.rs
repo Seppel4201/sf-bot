@@ -204,16 +204,6 @@ async fn plan(cfg: &Config) -> Result<()> {
         }
         let (first, _) = bot::next_action(gs, cfg, &mem, now);
         println!("  first in line: {first:?}");
-        for (name, there) in bot::stubs::locked_features(gs) {
-            println!(
-                "  {name}: {}",
-                if there {
-                    "there, not built yet"
-                } else {
-                    "locked"
-                }
-            );
-        }
         save_state(&host, gs)?;
     }
     Ok(())
@@ -224,15 +214,8 @@ async fn dungeon(cfg: &Config) -> Result<()> {
     for (_, mut s) in login_all(cfg).await? {
         let host = host(&s);
         let gs = update(&mut s).await?;
-        let c = &gs.character;
         let ld = &gs.legendary_dungeon;
-        let ctx = bot::legendary::Ctx {
-            class: c.class,
-            level: c.level,
-            theme: ld.theme,
-            silver: c.silver,
-            free_slot: c.inventory.free_slot(),
-        };
+        let ctx = bot::legendary::Ctx::new(gs, cfg);
         let plan = bot::legendary::plan(&ld.status(), &ctx);
         println!("{}", headline(&host, gs));
         println!("  theme {:?}, new runs until {:?}", ld.theme, ld.end);

@@ -1,5 +1,5 @@
 //! The live loop: pick an action, pause, send it, check what it did.
-use super::{decide, is_allowed, next_action, training, Action, Decision, Memory, Module};
+use super::{decide, is_allowed, next_action, training, Action, Decision, Lure, Memory, Module};
 use crate::config::Config;
 use anyhow::bail;
 use chrono::Local;
@@ -9,6 +9,7 @@ use sf_api::{
         character::Mount,
         items::{GemSlot, ItemCommandIdent},
         tavern::CurrentAction,
+        unlockables::HellevatorStatus,
         GameState,
     },
     session::SimpleSession,
@@ -103,6 +104,8 @@ pub struct Snapshot {
     /// Floor, items and encounters. Without this, taking the same road on two
     /// floors in a row looks like a command that did nothing.
     expedition: String,
+    /// What the late areas change, without clocks that move by themselves.
+    late: String,
 }
 const ATTRIBUTES: [AttributeType; 5] = [
     AttributeType::Strength,
@@ -140,8 +143,74 @@ impl Snapshot {
                 .collect(),
             action: gs.tavern.current_action,
             expedition: format!("{:?}", gs.tavern.expeditions.active()),
+            late: late(gs),
         }
     }
+}
+
+fn late(gs: &GameState) -> String {
+    let mut out = Vec::new();
+    if let Some(f) = &gs.fortress {
+        let levels: Vec<_> = f.buildings.values().map(|b| b.level).collect();
+        let stock: Vec<_> = f.resources.values().map(|r| r.current).collect();
+        let units: Vec<_> = f
+            .units
+            .values()
+            .map(|u| (u.level, u.count, u.in_training))
+            .collect();
+        let (building, gem) = (f.building_upgrade.target, f.gem_search.finish);
+        let hall = f.hall_of_knights_level;
+        out.push(format!(
+            "fortress {levels:?} {stock:?} {units:?} {building:?} {gem:?} {hall}"
+        ));
+    }
+    if let Some(u) = &gs.underworld {
+        let levels: Vec<_> = u.buildings.values().map(|b| b.level).collect();
+        let units: Vec<_> = u.units.values().map(|u| u.level).collect();
+        out.push(format!(
+            "underworld {levels:?} {units:?} {} {:?} {} {:?}",
+            u.souls_current, u.upgrade_building, u.lured_today, u.lure_suggestion
+        ));
+    }
+    if let Some(p) = &gs.pets {
+        for h in p.habitats.values() {
+            let pets: Vec<_> = h.pets.iter().map(|p| (p.level, p.fruits_today)).collect();
+            out.push(format!(
+                "pets {} {} {:?} {pets:?}",
+                h.fruits, h.battled_opponent, h.exploration
+            ));
+        }
+    }
+    if let Some(g) = &gs.guild {
+        let me = g.members.iter().find(|m| m.name == gs.character.name);
+        out.push(format!(
+            "guild {:?} {}",
+            me.map(|m| (m.battles_joined, m.portal_fought)),
+            g.hydra.remaining_fights
+        ));
+    }
+    if let Some(w) = &gs.witch {
+        out.push(format!("witch {} {:?}", w.progress, w.required_item));
+    }
+    if let Some(i) = &gs.idle_game {
+        let levels: Vec<_> = i.buildings.values().map(|b| b.level).collect();
+        out.push(format!("idle {levels:?} {}", i.resets));
+    }
+    if let HellevatorStatus::Active(h) = gs.hellevator.status() {
+        out.push(format!(
+            "hellevator {} {} {}",
+            h.key_cards, h.current_floor, h.points
+        ));
+    }
+    if let Some(w) = &gs.world_boss {
+        out.push(format!(
+            "world boss {} {:?} {} {:?}",
+            w.catalysts, w.current_segment, w.battle_reward_chests, w.projectile
+        ));
+    }
+    out.push(format!("{:?}", gs.tavern.toilet));
+    out.push(format!("{:?}", gs.legendary_dungeon.status()));
+    out.join(", ")
 }
 
 fn type_and_model(ident: &ItemCommandIdent) -> String {
@@ -230,6 +299,13 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         // Both fights leave their old data behind.
         Command::Fight { .. } => mem.arena_checked = None,
         Command::UpdateDungeons => mem.dungeons_checked = Some(now),
+        Command::UpdateLureSuggestion => mem.lure = Lure::Asked,
+        Command::ViewLureSuggestion { .. } => mem.lure = Lure::Found,
+        Command::UnderworldAttack { .. } => mem.lure = Lure::Start,
+        Command::IdleUpgrade { .. } => mem.idle_buys.push(now),
+        Command::WorldBossEnter | Command::WorldBossUpdate => {
+            mem.asked.insert(Module::WorldBoss, now);
+        }
         Command::FightDungeon { .. } | Command::FightTower { .. } => mem.dungeons_checked = None,
         _ => {}
     }
@@ -261,6 +337,9 @@ fn is_lookup(cmd: &Command) -> bool {
             | Command::CheckArena
             | Command::ViewPlayer { .. }
             | Command::ViewScrapbook
+            | Command::UpdateLureSuggestion
+            | Command::ViewLureSuggestion { .. }
+            | Command::WorldBossUpdate
     )
 }
 
@@ -388,6 +467,7 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
                         let n = errors.entry(module).or_default();
                         *n += 1;
                         log(&format!("  ERROR {n} in {module:?}: {e}"));
+                        mem.refused.push(command.clone());
                         if *n >= 2 {
                             log(&format!("{module:?} is off for this run"));
                             mem.disabled.insert(module);
@@ -567,6 +647,44 @@ mod tests {
     }
     fn is_quest(c: &Command) -> bool {
         matches!(c, Command::FinishQuest { .. })
+    }
+
+    /// The state does not tell every requirement of the late areas, so the bot
+    /// must get past a refused building and must see that a step did something.
+    #[tokio::test(start_paused = true)]
+    async fn late_areas_try_the_next_thing_after_a_refusal() {
+        use sf_api::gamestate::fortress::*;
+        let mut g = Fake::new();
+        g.gs.character.level = 30;
+        let mut f = Fortress::default();
+        f.buildings[FortressBuildingType::Fortress].level = 1;
+        for b in f.buildings.values_mut() {
+            b.upgrade_cost.wood = 1;
+        }
+        f.resources[FortressResourceType::Wood].current = 10;
+        g.gs.fortress = Some(f);
+        g.fail = |c| {
+            let f_type = FortressBuildingType::LaborersQuarters;
+            *c == Command::FortressBuild { f_type }
+        };
+        let only = Limits {
+            only: Some(Module::Fortress),
+            ..limits(20, 60)
+        };
+        run(&mut g, &live(), only).await.unwrap();
+        let built: Vec<_> = g
+            .sent
+            .iter()
+            .filter_map(|c| match c {
+                Command::FortressBuild { f_type } => Some(*f_type),
+                _ => None,
+            })
+            .collect();
+        use FortressBuildingType::{LaborersQuarters, WoodcuttersHut};
+        // The fake never really builds. The second try of the same command
+        // without any change switches the area off.
+        assert_eq!(built, [LaborersQuarters, WoodcuttersHut]);
+        assert_eq!(g.count(|c| matches!(c, Command::Update)), 1);
     }
 
     #[tokio::test(start_paused = true)]

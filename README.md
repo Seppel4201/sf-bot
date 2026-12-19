@@ -65,6 +65,11 @@ without a restart.
 - **Dungeon pause** is a leveling tactic: no dungeons between two levels. It is off. The default range
   350 to 480 comes from a community analysis of 2023 and may be out of date.
 
+- **Late areas** (Legendary Dungeon, Hellevator, world boss, fortress, underworld, pets, guild, witch,
+  toilet, arena manager) are tested only with made-up game states so far. Their pages say so. Watch the
+  log during the first runs. If the server refuses a step, the bot tries the next one, and after two
+  errors the area is off for that run.
+
 ## Command line
 
 Without a command the GUI starts.
