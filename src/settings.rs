@@ -60,6 +60,25 @@ pub enum SilverMount {
     Horse,
 }
 
+/// What to buy next in the arena manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IdleStrategy {
+    /// What pays for itself first.
+    Payback,
+    /// The building with the cheapest next milestone.
+    Milestones,
+}
+
+/// When to start over in the arena manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IdleRule {
+    Percent,
+    Runes,
+    Hours,
+}
+
 /// For which plain of the Hellevator the bot signs up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -548,11 +567,16 @@ pub struct Settings {
     pub toilet_flush: bool,
     /// Arena manager.
     pub idle: bool,
+    pub idle_strategy: IdleStrategy,
     /// Purchases per hour.
     pub idle_upgrades: u8,
     pub idle_sacrifice: bool,
+    pub idle_sacrifice_rule: IdleRule,
     /// Sacrifice when the new runes are this many percent of the old ones.
     pub idle_sacrifice_pct: u16,
+    pub idle_sacrifice_runes: u64,
+    /// Hours since the last one.
+    pub idle_sacrifice_hours: u16,
     pub hellevator: bool,
     pub hellevator_rewards: bool,
     /// Key cards to keep.
@@ -849,9 +873,13 @@ impl Default for Settings {
             toilet_drop: true,
             toilet_flush: true,
             idle: true,
+            idle_strategy: IdleStrategy::Payback,
             idle_upgrades: 10,
             idle_sacrifice: false,
+            idle_sacrifice_rule: IdleRule::Percent,
             idle_sacrifice_pct: 100,
+            idle_sacrifice_runes: 100,
+            idle_sacrifice_hours: 24,
             hellevator: true,
             hellevator_rewards: true,
             hellevator_reserve: 0,
@@ -988,6 +1016,11 @@ impl Settings {
         ensure!(
             (1..=1000).contains(&self.idle_sacrifice_pct),
             "the sacrifice must bring 1-1000 percent"
+        );
+        ensure!(
+            (20..=1_000_000_000_000).contains(&self.idle_sacrifice_runes)
+                && (1..=720).contains(&self.idle_sacrifice_hours),
+            "the sacrifice needs at least 20 runes and 1-720 hours"
         );
         ensure!(
             complete(&self.fortress_order, &FORTRESS_ORDER)

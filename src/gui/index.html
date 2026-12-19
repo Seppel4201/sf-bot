@@ -13,6 +13,8 @@ body{display:grid;grid-template-columns:250px minmax(0,1fr);background:var(--bg)
 nav{background:var(--side);border-right:1px solid var(--line);overflow-y:auto;padding:18px 10px 24px}
 nav h1{font-size:19px;margin:0 10px 2px}
 nav .who{margin:0 10px 14px;font-size:13px;color:var(--dim)}
+#find{margin:0 10px 12px;width:calc(100% - 20px)}#found h4{margin:12px 10px 2px;font-size:13px;color:var(--dim)}#found button{display:block;padding-left:10px}#found button small{display:block;color:var(--dim);font-size:12px;line-height:1.35}#found p{margin:8px 10px;color:var(--dim);font-size:13px}
+.hit{animation:hit 2.4s ease-out}@keyframes hit{0%,60%{background:var(--hover);box-shadow:0 0 0 6px var(--hover)}}@media(prefers-reduced-motion:reduce){.hit{animation:none;outline:3px solid var(--accent)}}
 #pick{margin:0 10px 12px;width:calc(100% - 20px)}
 .look{display:block;margin:0 10px 12px;font-size:13px;color:var(--dim)}
 nav details{margin-bottom:4px}
@@ -84,10 +86,11 @@ dialog{background:var(--bg);color:var(--ink);border:1px solid var(--accent);bord
 <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||''</script>
 </head>
 <body>
-<nav aria-label="Menü"><h1>SF-Bot</h1><div class="who" id="who">Lade …</div><select id="pick" aria-label="Charakter"></select><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><label class="look">Ansicht<select id="mode"><option value="">Einfach</option><option value="1">Erweitert</option></select></label><div id="menu"></div><p class="who" id="version"></p></nav>
+<nav aria-label="Menü"><h1>SF-Bot</h1><div class="who" id="who">Lade …</div><input id="find" type="search" autocomplete="off" spellcheck="false" aria-controls="found"><select id="pick" aria-label="Charakter"></select><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><label class="look">Ansicht<select id="mode"><option value="">Einfach</option><option value="1">Erweitert</option></select></label><div id="found" hidden></div><div id="menu"></div><p class="who" id="version"></p></nav>
 <main><div id="bar"></div><div id="view" tabindex="-1"></div></main>
 <div id="msg" role="status"></div>
 <script src="/lang.js"></script>
+<script src="/search.js"></script>
 <script>
 {
 // Everything from the server goes through text nodes, never through markup.
@@ -410,9 +413,13 @@ witch_epic_only:['Nur epische und legendäre verzaubern','Beim Wechsel des Items
 witch_max_price:['Höchstpreis pro Zauber (Gold)','0 heißt ohne Limit','gold'],
 toilet:['Arkane Toilette','Ab Level 100','bool'],toilet_drop:['Items opfern','Nur Items, die der Bot sonst verkaufen würde','bool'],toilet_flush:['Spülen, wenn sie voll ist','Bringt ein Item und braucht einen freien Platz im Rucksack','bool'],
 idle:['Arena-Manager','Ab Level 105','bool'],
+idle_strategy:['Strategie','','sel',{payback:'Schnellster Gewinn',milestones:'Meilensteine'}],
 idle_upgrades:['Käufe pro Stunde','Dort gibt es immer etwas zu kaufen, das Limit hält den Bot davon ab, nur das zu tun','int',{min:0,max:60}],
 idle_sacrifice:['Opfern für Runen','Setzt den Arena-Manager zurück und bringt Runen. Deshalb ist es aus, bis du es selbst einschaltest.','bool'],
-idle_sacrifice_pct:['Opfern ab Runen-Zuwachs (Prozent)','100 heißt, dass sich deine Runen verdoppeln','int',{min:1,max:1000}],
+idle_sacrifice_rule:['Wann opfern?','Nie unter 20 Runen, so rät es die offizielle FAQ','sel',{percent:'Ab Runen-Zuwachs in Prozent',runes:'Ab fester Runenzahl',hours:'In festem Abstand'}],
+idle_sacrifice_pct:['Runen-Zuwachs (Prozent)','100 heißt, dass sich deine Runen verdoppeln','int',{min:1,max:1000}],
+idle_sacrifice_runes:['Runenzahl','So viele neue Runen muss ein Opfer bringen','int',{min:20,max:1e12}],
+idle_sacrifice_hours:['Abstand (Stunden)','Gezählt ab dem letzten Opfer des Bots','int',{min:1,max:720}],
 hellevator:['Hellevator','Event. Braucht Level 10 und eine Gilde.','bool'],
 hellevator_rewards:['Truhen abholen','Tagestruhen und die Belohnung am Ende','bool'],
 hell_attack:['Höllenangriff der Gilde','Meldet dich einmal am Tag für 5 Schlüsselkarten an, sobald du 50 Etagen geschafft hast. Bis dahin hält der Bot 5 Karten zurück.','bool'],
@@ -486,7 +493,7 @@ pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance
 guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','guild_portal','guild_hydra']},
 witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_max_price',...SILVER]},
 toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet','toilet_drop','toilet_flush']},
-idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_upgrades','idle_sacrifice','~idle_sacrifice_pct']}};
+idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_strategy','~idle_upgrades','#Opfern','idle_sacrifice','idle_sacrifice_rule','idle_sacrifice_pct','~idle_sacrifice_runes','~idle_sacrifice_hours']}};
 const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~max_steps'];
 // The attribute a class fights with, and the two it does not need. As in settings.rs.
 const mainOf=c=>/^(Warrior|BattleMage|Berserker|Paladin|BloodWeaver)$/.test(c)?'Strength':/^(Scout|Assassin|DemonHunter|PlagueDoctor)$/.test(c)?'Dexterity':'Intelligence';
@@ -651,6 +658,9 @@ const potions=()=>table(['Trank','Größe','Läuft ab'],C().active_potions.filte
 const doing=()=>{const a=S.state.tavern.current_action,[k,v]=typeof a==='string'?[a]:Object.entries(a)[0],end=v&&v.busy_until,left=end?Math.ceil((Date.parse(end)-Date.now())/60000):0;
   return h('p',{className:'note'},h('b',{},'Gerade: '),{Idle:'frei',Expedition:'Expedition',Quest:'Quest',CityGuard:'Stadtwache'}[k]||k,end&&(left>0?` (noch ${num(left)} min)`:' (fertig)'))};
 
+const milestone=l=>{for(let x=1;;x*=10)for(const m of[25,50,100])if(m*x>l)return m*x};
+// The big numbers of the arena manager come as a sign and 32 bit digits, the lowest first.
+const big=n=>{const x=n[1].reduceRight((a,d)=>a*2**32+d,0)*n[0];return x<1e6?num(x):x<1e15?x.toLocaleString(LANG==='de'?'de-DE':'en-GB',{notation:'compact',maximumFractionDigits:2}):x.toExponential(2).replace('.',LANG==='de'?',':'.').replace('e+',' × 10^')};
 const PAGES={
 overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
  control(),
@@ -694,7 +704,13 @@ pets:controlPage('pets',()=>{const p=S.state.pets;return p?[facts([['Tiere gesam
 guild:controlPage('guild',()=>{const g=S.state.guild;return g?facts([['Gilde',g.name],['Mitglieder',num(g.members.length)],['Verteidigung',when(g.defending&&g.defending.date)],['Angriff',when(g.attacking&&g.attacking.date)]]):h('p',{},'Der Charakter ist in keiner Gilde.')}),
 witch:controlPage('witch',()=>{const w=S.state.witch;return w?facts([['Kessel',num(w.progress)+' %'],['Gesucht',w.required_item?SLOT[w.required_item]:'–'],['Preis pro Zauber',gold(w.enchantment_price)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 66.')}),
 toilet:controlPage('toilet',()=>{const x=S.state.tavern.toilet;return x&&x.aura?facts([['Aura',num(x.aura)],['Mana',`${num(x.mana_currently)} / ${num(x.mana_total)}`],['Opfer heute übrig',num(x.sacrifices_left)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 100.')}),
-idle:controlPage('idle',()=>{const i=S.state.idle_game;return i?table(['Gebäude','#Stufe'],Object.entries(i.buildings).map(([k,x])=>[name_(k),num(x.level)])):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 105.')}),
+idle:controlPage('idle',()=>{const i=S.state.idle_game,link=(t,u)=>h('a',{href:u,target:'_blank',rel:'noreferrer'},t);return[
+ i?[facts([['Runen',big(i.current_runes)],['Runen beim Opfern',big(i.sacrifice_runes)],['Schon geopfert',num(i.resets)]]),table(['Gebäude','#Stufe','#Nächster Meilenstein'],Object.entries(i.buildings).map(([k,x])=>[name_(k),num(x.level),num(milestone(x.level))]))]:h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 105.'),
+ h('h3',{},'Die Strategien'),
+ h('p',{},h('b',{},'Schnellster Gewinn: '),'Der Bot kauft, was sich am schnellsten bezahlt macht. Meilensteine rechnet er mit. Das ist eine eigene Rechnung, keine Empfehlung aus einer Quelle.'),
+ h('p',{},h('b',{},'Meilensteine: '),'Immer das Gebäude, dessen nächster Meilenstein am billigsten ist. Bei 25, 50, 100, 250, 500, 1.000 und so weiter verdoppelt sich der Gewinn. ',link('number13.de, Stand 10.01.2026','https://www.number13.de/shakes-fidget-level-guide-zum-arena-manager/')),
+ h('p',{},h('b',{},'Opfern: '),'number13 opfert, wenn sich die Runen verdoppeln oder verdreifachen, die offizielle FAQ rät zu mindestens 20 Runen. ',link('Playa-FAQ','https://playa-games.helpshift.com/hc/faq/30-arena-manager')),
+ h('p',{className:'note'},h('b',{},'Händler: '),'Seine Angebote für Pilze kann der Bot nicht kaufen. Die Spielschnittstelle kennt dafür keinen Befehl.')]}),
 features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
 const MENU=[['Bot',[['overview','Übersicht'],['log','Protokoll'],['accounts','Accounts'],['settings','Einstellungen'],['features','Feature-Liste']]],
 ['Charakter',[['play','Ziel und Reihenfolge'],['presets','Klassen-Presets'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['mushrooms','Pilze']]],
@@ -704,7 +720,53 @@ const MENU=[['Bot',[['overview','Übersicht'],['log','Protokoll'],['accounts','A
 const FREE=['accounts','log','settings','features','presets'];
 
 for(const[name,items]of MENU)menu.append(h('details',{open:true},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
-async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0}
+async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return false;dirty=false;loginResult=null;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0;return true}
+// The search knows every page, setting, help text and a few buttons, in both languages.
+const both=t=>{const x=[t].flat(3).filter(y=>typeof y==='string').join('');return x?[x,keep_(x,en_)]:[]};
+const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['now']],['Spielstand holen','overview',['fresh']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
+ ['Alle Bereiche an- oder ausschalten','play',['allOn']],['Einstellungen von einem anderen Charakter kopieren','play',['copyFrom','from']],['Klassen-Preset laden','play',['usePreset']],['Sprache','',['lang']],['Farben','',['theme']],['Ansicht: einfach oder erweitert','',['mode']]];
+function findable(){
+  const list=[],names=Object.fromEntries(MENU.flatMap(m=>m[1])),cls=S.state?C().class:'',seen=new Set();
+  const add=(title,where,help,to,more=[])=>list.push(prepared({title:both(title),where:where?both(names[where]):[],help:[...both(help||''),...more.flatMap(both)],text:help&&tr(help),...to}));
+  for(const[id,t]of Object.entries(names))add(t,'','',{go:id,page:true});
+  const fields=(id,keys,from,pre='')=>{for(const mark of keys){const k=mark.replace('~','');if(mark[0]==='#'||!from[k]||seen.has(id+pre+k))continue;seen.add(id+pre+k);const[t,d,kind,o]=from[k];
+    add(titleOf(k,t,cls),id,d,{go:id,ids:['set_'+pre+k]},/^(set|sel|order)$/.test(kind)&&o?Object.values(o):[])}};
+  fields('play',PLAY,FIELD);
+  for(const[id,p]of Object.entries(PAGE_OF))fields(id,p.keys,FIELD);
+  for(const[,keys]of MUSH_PARTS)fields('mushrooms',keys,MUSH);
+  fields('mount',['mount'],MUSH,'m_');
+  for(const[,keys]of GLOBAL)fields('settings',keys,FIELD);
+  for(const[t,id,ids]of ACTIONS)add(t,id,'',{go:id,ids});
+  return list}
+async function jump(hit){
+  if(hit.go&&hit.go!==page&&!await go(hit.go))return;
+  box_.value='';seek();
+  const e=(hit.ids||[]).map(i=>document.getElementById(i)).find(Boolean);
+  if(!e)return view.focus();
+  const box=e.closest('.row,.kind,.note,.look')||e;
+  if(e.closest('.adv'))detailed(true);
+  for(let d=e.closest('details');d;d=d.parentElement.closest('details'))d.open=true;
+  box.scrollIntoView({block:'center'});box.classList.remove('hit');void box.offsetWidth;box.classList.add('hit');
+  (e.matches('input,select,button')?e:e.querySelector('input,select,button')||view).focus({preventScroll:true})}
+// Not `find`, every browser has a function of that name.
+const box_=document.getElementById('find');
+// Results take the place of the menu, grouped by page.
+let known=null;
+function seek(){
+  const text=box_.value.trim();menu.hidden=!!text;found.hidden=!text;
+  if(!text||!S){known=null;return found.replaceChildren()}
+  const hits=search(known=known||findable(),text).slice(0,30),groups=new Map(),names=Object.fromEntries(MENU.flatMap(m=>m[1]));
+  for(const x of hits)groups.set(x.go,[...groups.get(x.go)||[],x]);
+  found.replaceChildren(h('p',{role:'status'},hits.length?`${hits.length} Treffer`:'Nichts gefunden. Versuch es mit einem anderen Wort.'),...[...groups].flatMap(([id,l])=>[h('h4',{},names[id]||'Menü'),...l.map((x,i)=>h('button',{id:`hit_${id}_${i}`,onclick:()=>jump(x)},h('span',{},LANG==='de'?x.title[0]:x.title[1],x.page?h('small',{},'Seite öffnen'):x.text&&h('small',{},x.text.slice(0,90)))))]))}
+box_.placeholder=tr('Suchen')+(/Mac/.test(navigator.platform)?' (⌘K)':' (Ctrl+K)');box_.setAttribute('aria-label',tr('Suchen'));
+box_.oninput=seek;
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();box_.focus();return box_.select()}
+  if(found.hidden||!document.activeElement.closest('#find,#found'))return;
+  const all=[box_,...found.querySelectorAll('button')],at=all.indexOf(document.activeElement);
+  if(e.key==='Escape'){e.preventDefault();box_.value='';seek();box_.focus()}
+  else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();all[Math.max(0,Math.min(all.length-1,at+(e.key==='ArrowDown'?1:-1)))].focus()}
+  else if(e.key==='Enter'&&at===0&&all[1]){e.preventDefault();all[1].click()}});
 function draw(){
   if(!PAGES[page])page='overview';
   pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},`${x.name}, ${x.server}: `,status_(x.account)[1])));pick.hidden=!S.characters.length;
@@ -726,7 +788,7 @@ pick.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){pick.val
 async function load(force){
   try{const r=await fetch('/api/status?character='+encodeURIComponent(chosen),{headers:HEAD});if(!r.ok)throw Error(await r.text());const t=await r.text();
     // Do not redraw under the user's hands.
-    const typing=/^(INPUT|SELECT)$/.test(document.activeElement.tagName);
+    const typing=/^(INPUT|SELECT)$/.test(document.activeElement.tagName)&&document.activeElement!==box_;
     if(force||t!==last&&!dirty&&!typing||!S){last=t;S=JSON.parse(t);draw()}
   }catch(e){who.textContent=tr('Keine Verbindung');say('GUI-Server antwortet nicht: '+e.message)}}
 document.documentElement.lang=LANG;

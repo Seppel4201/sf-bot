@@ -26,6 +26,7 @@ use std::{collections::HashMap, fs, process::Stdio, sync::OnceLock};
 
 const PAGE: &str = include_str!("index.html");
 const TEXTS: &str = include_str!("lang.js");
+const SEARCH: &str = include_str!("search.js");
 const LOCK: &str = "logs/run.lock";
 const PLAYER: &str = "logs/run.player";
 const STOP: &str = "logs/stop";
@@ -107,7 +108,7 @@ fn is_trusted(headers: &HeaderMap, path: &str, query: Option<&str>) -> bool {
     let name = host.rsplit_once(':').map_or(host, |(n, _)| n);
     let allowed = match path {
         // Only texts.
-        "/lang.js" => true,
+        "/lang.js" | "/search.js" => true,
         // The page passes the key on. The answer does not contain it.
         "/" => query.is_some_and(|q| q.split('&').any(|p| p.strip_prefix("key=") == Some(key()))),
         _ => headers.get("x-sf-bot").is_some_and(|h| h == key()),
@@ -784,6 +785,13 @@ async fn refresh() -> Answer {
     spawn(&["explore".to_string()])
 }
 
+fn script(text: &'static str) -> impl axum::response::IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        text,
+    )
+}
+
 /// The process outlives the GUI on purpose.
 fn spawn(args: &[String]) -> Answer {
     let err = |e: std::io::Error| fail(StatusCode::INTERNAL_SERVER_ERROR, e);
@@ -855,15 +863,8 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
     }
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
-        .route(
-            "/lang.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    TEXTS,
-                )
-            }),
-        )
+        .route("/lang.js", get(|| async { script(TEXTS) }))
+        .route("/search.js", get(|| async { script(SEARCH) }))
         .route("/api/status", get(status))
         .route("/api/scrapbook", get(scrapbook))
         .route("/api/config", post(set_config))
@@ -1080,6 +1081,7 @@ mod tests {
         let page = format!("a=b&key={key}");
         let local = h(&[("host", "127.0.0.1:8787")]);
         assert!(is_trusted(&local, "/lang.js", None));
+        assert!(is_trusted(&local, "/search.js", None));
         assert!(is_trusted(&local, "/", Some(&page)));
         assert!(!is_trusted(&local, "/", None));
         assert!(!is_trusted(&local, "/", Some("key=")));

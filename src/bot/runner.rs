@@ -460,6 +460,7 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         Command::ViewLureSuggestion { .. } => mem.lure = Lure::Found,
         Command::UnderworldAttack { .. } => mem.lure = Lure::Start,
         Command::IdleUpgrade { .. } => mem.idle_buys.push(now),
+        Command::IdleSacrifice => mem.today.idle_reset = Some(now),
         Command::ClaimableClaim { msg_id } => {
             mem.claimed.insert(*msg_id);
         }
