@@ -6,6 +6,7 @@ use crate::{
     config::Config,
     creds, login, profiles,
     settings::{CharacterFile, Settings, Store},
+    startup,
 };
 use anyhow::{bail, Context, Result};
 use axum::{
@@ -151,6 +152,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         );
     }
     let mut out = json!({
+        "version": startup::version(),
         "running": running(), "logins": login::all(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,
@@ -534,8 +536,13 @@ async fn stop() -> Answer {
 
 const GUI_LOCK: &str = "logs/gui.lock";
 const GUI_ADDRESS: &str = "logs/gui.address";
+const GUI_VERSION: &str = "logs/gui.version";
 
 pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
+    let version = startup::version();
+    let folder = std::env::current_dir()?;
+    startup::note(&format!("sf-bot {version}, data in {}", folder.display()));
+    println!("sf-bot {version}");
     fs::create_dir_all("logs")?;
     let lock = fs::OpenOptions::new()
         .create(true)
@@ -544,6 +551,10 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
         .open(GUI_LOCK)?;
     // A second double click shows the GUI that is already open.
     if lock.try_lock().is_err() {
+        // Otherwise a new download would show the old program without a word.
+        if fs::read_to_string(GUI_VERSION).unwrap_or_default() != version {
+            bail!("another version of sf-bot is still open. Close its window, then start this one again");
+        }
         let url = fs::read_to_string(GUI_ADDRESS)?;
         println!("The GUI is already open: {url}");
         if open_browser {
@@ -587,10 +598,13 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
     .context("could not open a local port")?;
     let url = format!("http://{}", listener.local_addr()?);
     fs::write(GUI_ADDRESS, &url)?;
+    fs::write(GUI_VERSION, &version)?;
+    startup::note(&format!("GUI ready at {url}"));
     println!("GUI: {url}");
     println!("Keep this window open. Closing it ends the GUI, a running bot goes on.");
     if open_browser {
         if let Err(e) = open::that(&url) {
+            startup::note(&format!("could not open the browser: {e}"));
             println!("Could not open the browser ({e}), please open the address yourself.");
         }
     }

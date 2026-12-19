@@ -8,6 +8,7 @@ mod home;
 mod login;
 mod profiles;
 mod settings;
+mod startup;
 
 use account::Account;
 use anyhow::{bail, Context, Result};
@@ -356,16 +357,13 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
     Ok((limits, character))
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
     env_logger::init();
-    let result = start().await;
-    // After a double click the window would close before anyone can read this.
-    if let (Err(e), 1) = (&result, std::env::args().count()) {
-        eprintln!("Error: {e:#}\nPress Enter to close.");
-        let _ = std::io::stdin().read_line(&mut String::new());
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("sf-bot {}", startup::version());
+        return Ok(());
     }
-    result
+    startup::run(|| tokio::runtime::Runtime::new()?.block_on(start()))
 }
 
 async fn start() -> Result<()> {

@@ -13,6 +13,7 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
 1. Download the file for your system from the Releases page. There is nothing to install.
 2. Double-click it. A small window opens, and the GUI appears in your browser. Keep the window open.
    - Windows may warn about an unknown publisher: "More info", then "Run anyway".
+     If the file vanishes right after the download, look into the protection history of Windows Security.
    - macOS: in the terminal run `chmod +x` and `xattr -d com.apple.quarantine` on the file once.
    - Linux: `chmod +x` the file. Passwords need a Secret Service (GNOME Keyring, KWallet).
 3. Open **Accounts** and add yours:
@@ -52,6 +53,9 @@ Everything is in one folder of your user account, made on the first start:
 | Windows | `%APPDATA%\sf-bot\data` |
 | macOS | `~/Library/Application Support/sf-bot` |
 | Linux | `~/.local/share/sf-bot` |
+
+If the program does not start, its window stays open with the reason, and `logs/startup.log` in that folder has
+more. The version is at the bottom of the menu, or run `sf-bot --version`.
 
 A `config.toml` next to the program or in the current folder wins over that, and `SF_BOT_HOME` over both.
 

@@ -1,7 +1,11 @@
 //! The folder with config, states and logs. All paths in the program are
 //! relative to it.
 use anyhow::{Context, Result};
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 const EXAMPLE: &str = include_str!("../config.example.toml");
 
@@ -24,6 +28,12 @@ fn find() -> Result<PathBuf> {
     Ok(dirs.data_dir().to_path_buf())
 }
 
+/// True once the current folder is the data folder.
+static READY: AtomicBool = AtomicBool::new(false);
+pub fn is_ready() -> bool {
+    READY.load(Ordering::Relaxed)
+}
+
 pub fn enter() -> Result<()> {
     let dir = match env::var_os("SF_BOT_HOME") {
         Some(dir) => PathBuf::from(dir),
@@ -31,6 +41,7 @@ pub fn enter() -> Result<()> {
     };
     prepare(&dir).with_context(|| format!("could not use the folder {}", dir.display()))?;
     env::set_current_dir(&dir)?;
+    READY.store(true, Ordering::Relaxed);
     Ok(())
 }
 

@@ -74,7 +74,7 @@ input:invalid{border-color:var(--bad)}
 <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||''</script>
 </head>
 <body>
-<nav aria-label="Menü"><h1>SF-Bot</h1><p class="who" id="who">Lade …</p><select id="pick" aria-label="Charakter"></select><div id="acc"></div><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><div id="menu"></div></nav>
+<nav aria-label="Menü"><h1>SF-Bot</h1><p class="who" id="who">Lade …</p><select id="pick" aria-label="Charakter"></select><div id="acc"></div><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><div id="menu"></div><p class="who" id="version"></p></nav>
 <main><div id="bar"></div><div id="view" tabindex="-1"></div></main>
 <div id="msg" role="status"></div>
 <script src="/lang.js"></script>
@@ -480,6 +480,7 @@ function go(id){if(dirty&&!ask('Änderungen verwerfen?'))return;dirty=false;page
 function draw(){
   if(!PAGES[page])page='overview';
   pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},label(x))));pick.hidden=!S.characters.length;
+  version.textContent='sf-bot '+S.version;
   const mine=myAccount();acc.replaceChildren(...(mine?[h('span',{className:loginOf(mine).state==='error'?'bad':''},mine+': ',loginText(mine)),isOut()?button('navIn','Anmelden',()=>go('accounts'),'small'):button('navOut','Abmelden',()=>logOut(mine),'small')]:[]));
   for(const b of menu.querySelectorAll('button'))b.toggleAttribute('aria-current',b.id==='nav_'+page);
   for(const[id,p]of Object.entries(PAGE_OF)){const m=document.getElementById('nav_'+id).lastChild,on=S.state&&me().settings[p.keys[0]];m.textContent=tr(S.state?on?'an':'aus':'');m.className=on?'on':''}
