@@ -32,6 +32,8 @@ pub struct Mushrooms {
     pub wheel_spins: u32,
     pub shop_refreshes: u32,
     pub gem_extracts: u32,
+    /// Potions of eternal life from the magic shop.
+    pub life_potions: u32,
     pub fortress_finishes: u32,
     pub gem_mine_finishes: u32,
     pub underworld_finishes: u32,
@@ -55,6 +57,7 @@ impl Default for Mushrooms {
             wheel_spins: 0,
             shop_refreshes: 0,
             gem_extracts: 0,
+            life_potions: 0,
             fortress_finishes: 0,
             gem_mine_finishes: 0,
             underworld_finishes: 0,
@@ -81,6 +84,7 @@ impl Mushrooms {
             self.wheel_spins,
             self.shop_refreshes,
             self.gem_extracts,
+            self.life_potions,
             self.fortress_finishes,
             self.gem_mine_finishes,
             self.underworld_finishes,
@@ -122,6 +126,7 @@ impl Mushrooms {
             Spend::Wheel => self.wheel_spins,
             Spend::Shop => self.shop_refreshes,
             Spend::GemExtract => self.gem_extracts,
+            Spend::LifePotion => self.life_potions,
             Spend::Fortress => self.fortress_finishes,
             Spend::GemMine => self.gem_mine_finishes,
             Spend::Underworld => self.underworld_finishes,
@@ -144,11 +149,24 @@ pub enum Spend {
     Wheel,
     Shop,
     GemExtract,
+    LifePotion,
     Fortress,
     GemMine,
     Underworld,
     Tiger,
     Dragon,
+}
+
+/// The dearest one. Offers for 15 mushrooms and gold exist too.
+const LIFE_POTION_MAX: u32 = 25;
+
+/// Reads "type/model/silver/mushrooms" of an offer. Potions have type 12, the
+/// one of eternal life has model 16. Nothing else is bought for mushrooms.
+fn life_potion_price(ident: &str) -> Option<u32> {
+    let (silver, mushrooms) = ident.strip_prefix("12/16/")?.split_once('/')?;
+    silver.parse::<u32>().ok()?;
+    let cost = mushrooms.parse().ok()?;
+    (1..=LIFE_POTION_MAX).contains(&cost).then_some(cost)
 }
 
 /// What a command costs. `None` if it is free. Commands whose price is not
@@ -179,6 +197,10 @@ pub fn price(cmd: &Command) -> Option<(Spend, u32)> {
             action: BlacksmithAction::GemExtractWithMushrooms,
             ..
         } => (Spend::GemExtract, 10),
+        C::BuyShop { item_ident, .. } => (
+            Spend::LifePotion,
+            life_potion_price(&item_ident.to_string())?,
+        ),
         C::FortressBuildFinish { mushrooms, .. } if *mushrooms > 0 => (Spend::Fortress, *mushrooms),
         C::FortressGemStoneSearchFinish { mushrooms } if *mushrooms > 0 => {
             (Spend::GemMine, *mushrooms)

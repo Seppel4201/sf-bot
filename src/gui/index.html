@@ -547,6 +547,7 @@ hellevator_fights:N('Hellevator ohne Schlüsselkarte','1 Pilz pro Kampf, erst we
 wheel_spins:N('Glücksrad, zusätzliche Drehung','1 Pilz, nach der kostenlosen',20),
 shop_refreshes:N('Neue Angebote im Laden','1 Pilz. Nur, wenn kein Angebot etwas taugt.'),
 gem_extracts:N('Seltenen Stein beim Schmied retten','10 Pilze. Nur, wenn Metall und Splitter nicht reichen.'),
+life_potions:N('Trank des ewigen Lebens kaufen','Bis 25 Pilze, oft kommt Gold dazu. Auf der Seite „Tränke“ muss Kaufen an sein.'),
 fortress_finishes:N('Festung: Bau sofort beenden','1 Pilz je angefangene 10 Minuten'),
 gem_mine_finishes:N('Edelsteinmine sofort beenden','1 Pilz je angefangene 10 Minuten'),
 underworld_finishes:N('Unterwelt: Bau sofort beenden','1 Pilz je angefangene 10 Minuten'),
@@ -600,11 +601,11 @@ const RULE={
 drink:['Trinken','','bool'],drink_from:['Trinken ab Größe','Kleinere bleiben liegen','sel',SIZE],replace:['Kleineren ersetzen','Ein größerer darf einen kleineren derselben Sorte verdrängen','bool'],
 buy:['Kaufen','Nur, was der Bot auch trinken darf','bool'],buy_from:['Kaufen ab Größe','','sel',SIZE],max_price:['Höchstpreis (Gold)','0 heißt ohne Limit','gold'],max_share:['Höchstens so viel vom Gold','Anteil am Gold, das gerade da ist','pct',{min:1,max:100}],
 stock:['Vorrat im Rucksack','So viele kauft der Bot im Voraus','int',{min:0,max:10}],sell:['Verkaufen, was er nicht trinkt','Sonst bleiben gefundene Tränke liegen','bool']};
-const KINDS=[['main','Deine Klasse kämpft damit'],['constitution','Mehr Lebenspunkte'],['life','Mehr Lebenspunkte, wirkt neben Ausdauer'],['luck','Mehr kritische Treffer'],['side1','Bringt deiner Klasse wenig'],['side2','Bringt deiner Klasse wenig']];
+const KINDS=[['main','Deine Klasse kämpft damit'],['constitution','Mehr Lebenspunkte'],['life','Mehr Lebenspunkte, wirkt neben Ausdauer. Gibt es nur in groß. Kaufen für Pilze erlaubst du auf der Seite „Pilze“.'],['luck','Mehr kritische Treffer'],['side1','Bringt deiner Klasse wenig'],['side2','Bringt deiner Klasse wenig']];
 function potionRules(start,off,changed,cls){
   const m=mainOf(cls),side=['Strength','Dexterity','Intelligence'].filter(a=>a!==m),name={main:ATTR[m],constitution:'Ausdauer',life:'Ewiges Leben',luck:'Glück',side1:ATTR[side[0]],side2:ATTR[side[1]]};
   const all=KINDS.map(([kind,why])=>{
-    const f=form(Object.keys(RULE),start[kind],off,RULE,'',kind+'_',changed),line=h('small',{});
+    const f=form(Object.keys(RULE).filter(k=>k in start[kind]),start[kind],off,RULE,'',kind+'_',changed),line=h('small',{});
     const tell=()=>{const v=f.read();line.textContent=tr(v.drink?v.buy?'trinken und kaufen':'nur trinken, nicht kaufen':v.sell?'wird verkauft':'aus')};tell();
     const box=h('details',{className:'kind',id:'kind_'+kind,oninput:tell},h('summary',{},h('b',{},name[kind]),line),h('p',{className:'dim'},why),f.rows);
     return[kind,f,tell,box]});
@@ -633,7 +634,7 @@ function form(list,values,off,fields=FIELD,cls='',pre='',told){
   const f={},sum=h('p',{className:'dim',role:'status'}),keys=[],usual=cls&&S.presets[cls].builtin;
   const changed=()=>{dirty=true;const n=document.getElementById('unsaved');if(n)n.hidden=false;if(told)told();total()};
   // What differs from the preset is always visible.
-  const same=k=>!usual||JSON.stringify(values[k])===JSON.stringify(usual[k]);
+  const same=k=>!usual||text_(values[k])===text_(usual[k]);
   const lastSplit=SPLIT.filter(k=>list.some(x=>x.endsWith(k))).pop();
   const rows=list.map((mark,i)=>{
     if(mark[0]==='#'){let n=i+1,some=false;for(;list[n]&&list[n][0]!=='#';n++)some=some||list[n][0]!=='~'||!same(list[n].slice(1));return h('h4',{className:some?'':'adv'},mark.slice(1))}
@@ -667,9 +668,11 @@ const isDetailed=()=>document.body.classList.contains('detailed');
 const detailed=on=>{document.body.classList.toggle('detailed',on);localStorage.setItem('detailed',on?'1':'');mode.value=on?'1':'';for(const b of document.querySelectorAll('.more'))b.textContent=tr(on?'Weniger Einstellungen zeigen':'Alle Einstellungen zeigen')};
 const more_=f=>f.rows.flat(9).some(r=>r&&r.classList&&r.classList.contains('adv'))&&h('div',{className:'tools'},button('more',isDetailed()?'Weniger Einstellungen zeigen':'Alle Einstellungen zeigen',()=>detailed(!isDetailed()),'small more'));
 const unsaved=()=>h('span',{id:'unsaved',className:'bad',hidden:!dirty},'Noch nicht gespeichert');
-const diff=(now,old)=>Object.fromEntries(Object.entries(now).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(old[k])));
+// The order of the keys does not matter.
+const text_=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1)):x);
+const diff=(now,old)=>Object.fromEntries(Object.entries(now).filter(([k,v])=>text_(v)!==text_(old[k])));
 // Mushrooms can be bought with real money, so they get a page and a question of their own.
-const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']]];
+const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts','life_potions']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']]];
 // Asks once more before the bot may spend more than until now.
 async function allow(forms){
   if(!forms.every(f=>f.ok()))return;

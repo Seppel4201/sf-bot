@@ -395,7 +395,10 @@ fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), Str
                 || new.sockets[slot] != old.sockets[slot]
         }
         C::BuyMount { mount } => new.mount == Some(*mount),
-        C::BuyShop { .. } => new.backpack > old.backpack && new.silver < old.silver,
+        C::BuyShop { .. } => {
+            let paid = new.silver < old.silver || new.mushrooms < old.mushrooms;
+            new.backpack > old.backpack && paid
+        }
         C::SellShop { .. } => new.backpack < old.backpack && new.silver > old.silver,
         C::UsePotion { .. }
         | C::Blacksmith {

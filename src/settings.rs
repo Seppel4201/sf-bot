@@ -227,12 +227,26 @@ impl Default for PotionRule {
     }
 }
 
+fn without_sizes<S: serde::Serializer>(rule: &PotionRule, s: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeStruct;
+    let mut s = s.serialize_struct("PotionRule", 6)?;
+    s.serialize_field("drink", &rule.drink)?;
+    s.serialize_field("buy", &rule.buy)?;
+    s.serialize_field("max_price", &rule.max_price)?;
+    s.serialize_field("max_share", &rule.max_share)?;
+    s.serialize_field("stock", &rule.stock)?;
+    s.serialize_field("sell", &rule.sell)?;
+    s.end()
+}
+
 /// By what a potion is for the class, so a copy fits every class.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Potions {
     pub main: PotionRule,
     pub constitution: PotionRule,
+    /// Only exists in large, so its sizes are no choice and not in the file.
+    #[serde(serialize_with = "without_sizes")]
     pub life: PotionRule,
     pub luck: PotionRule,
     /// The main attributes of other classes, see `Settings::attributes`.
@@ -853,6 +867,16 @@ fn migrate(settings: &mut toml::Table) {
             }
         }
         settings.insert("potions".into(), potions.into());
+    }
+    // The potion of eternal life once had sizes to choose from.
+    if let Some(life) = settings
+        .get_mut("potions")
+        .and_then(|p| p.get_mut("life"))
+        .and_then(toml::Value::as_table_mut)
+    {
+        for key in ["drink_from", "buy_from", "replace"] {
+            life.remove(key);
+        }
     }
     // Someone who chose a fixed amount gets exactly that.
     let fixed = settings
@@ -1585,6 +1609,23 @@ pub mod tests {
         // A file of today stays what it is.
         let mut now = toml::Table::try_from(&s).unwrap();
         migrate(&mut now);
+        assert_eq!(now.try_into::<Settings>().unwrap(), s);
+    }
+
+    #[test]
+    fn the_potion_of_eternal_life_has_no_sizes() {
+        let mut file: toml::Table = "[potions.life]\ndrink = true\ndrink_from = \"medium\"\n\
+            replace = false\nbuy = false\nbuy_from = \"small\"\nstock = 2"
+            .parse()
+            .unwrap();
+        migrate(&mut file);
+        let s: Settings = file.try_into().unwrap();
+        let life = &s.potions.life;
+        assert!(life.drink && !life.buy && life.stock == 2);
+        assert_eq!(life.drink_from, MinSize::Small);
+        let now = toml::Table::try_from(&s).unwrap();
+        let sizes = |kind: &str| now["potions"][kind].get("buy_from").is_some();
+        assert!(sizes("main") && !sizes("life"));
         assert_eq!(now.try_into::<Settings>().unwrap(), s);
     }
 
