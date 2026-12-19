@@ -521,6 +521,24 @@ pub async fn run_with<G: Game>(
     limits: Limits,
     mem: &mut Memory,
 ) -> anyhow::Result<Pause> {
+    let end = run_with_until_done(s, cfg, limits, mem).await;
+    // However it ended, what was looked up last is kept.
+    if let Some(players) = mem
+        .players
+        .as_ref()
+        .filter(|_| mem.players_unsaved.is_some())
+    {
+        s.keep_players(players);
+    }
+    mem.players_unsaved = None;
+    end
+}
+async fn run_with_until_done<G: Game>(
+    s: &mut G,
+    cfg: &Config,
+    limits: Limits,
+    mem: &mut Memory,
+) -> anyhow::Result<Pause> {
     let mut on_disk = cfg.clone();
     let mut broken = false;
     let started = Instant::now();
@@ -872,6 +890,8 @@ mod tests {
         broken_equip: bool,
         /// New settings that show up after this many commands.
         edit: Option<(usize, Config)>,
+        /// How many players were known when the list was last kept.
+        kept: std::cell::Cell<usize>,
     }
     impl Fake {
         fn new() -> Self {
@@ -885,6 +905,7 @@ mod tests {
                 eat_mushroom: false,
                 broken_equip: false,
                 edit: None,
+                kept: Default::default(),
             }
         }
         fn count(&self, f: fn(&Command) -> bool) -> usize {
@@ -892,6 +913,9 @@ mod tests {
         }
     }
     impl Game for Fake {
+        fn keep_players(&self, players: &Cache) {
+            self.kept.set(players.queue.len());
+        }
         fn state(&self) -> Option<&GameState> {
             self.logged_in.then_some(&self.gs)
         }
@@ -991,6 +1015,30 @@ mod tests {
             ..Limits::default()
         }
     }
+    #[tokio::test(start_paused = true)]
+    async fn the_list_of_players_is_kept_at_the_limit() {
+        let mut g = Fake::new();
+        g.gs.character.level = 20;
+        g.gs.character.scrapbook = Some(sf_api::gamestate::unlockables::ScrapBook {
+            items: Default::default(),
+            monster: Default::default(),
+        });
+        g.gs.hall_of_fames.players_total = 51;
+        g.gs.hall_of_fames.players = vec![sf_api::gamestate::social::HallOfFamePlayer {
+            name: "someone".into(),
+            level: 5,
+            ..Default::default()
+        }];
+        let limits = Limits {
+            only: Some(Module::Scrapbook),
+            ..limits(1, 10)
+        };
+        g.gs.character.rank = 1;
+        run(&mut g, &live(), limits).await.unwrap();
+        assert_eq!(g.sent.last(), Some(&Command::HallOfFamePage { page: 0 }));
+        assert_eq!(g.kept.get(), 1);
+    }
+
     fn is_training(c: &Command) -> bool {
         matches!(c, Command::IncreaseAttribute { .. })
     }
