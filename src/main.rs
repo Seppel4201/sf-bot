@@ -1,0 +1,310 @@
+mod bot;
+mod config;
+mod creds;
+mod gui;
+mod profiles;
+mod settings;
+
+use anyhow::{bail, Context, Result};
+use bot::{runner::Limits, Decision};
+use chrono::Local;
+use config::Config;
+use settings::Store;
+use sf_api::{command::Command, gamestate::GameState, session::SimpleSession};
+use std::{fs, path::PathBuf};
+
+async fn login(cfg: &Config, account: &str) -> Result<Vec<SimpleSession>> {
+    let pw = creds::password_for(account)?;
+    let mut sessions = SimpleSession::login_sf_account(account, &pw)
+        .await
+        .map_err(|e| anyhow::anyhow!("login failed: {e:?}"))?;
+    if !cfg.server.is_empty() {
+        sessions.retain(|s| s.server_url().as_str().contains(&cfg.server));
+    }
+    if sessions.is_empty() {
+        println!("No matching characters on the account {account}.");
+    }
+    Ok(sessions)
+}
+
+/// Names the files of a character in state/ and characters/.
+fn id(host: &str, name: &str) -> String {
+    format!("{host}_{name}")
+}
+
+/// The config with the settings of this character. A new character gets the
+/// preset of its class, so there is nothing to set up by hand.
+fn config_for(cfg: &Config, account: &str, host: &str, gs: &GameState) -> Result<Config> {
+    let c = &gs.character;
+    let play = Store::new(".").ensure(&id(host, &c.name), account, c.class)?;
+    Ok(Config { play, ..cfg.clone() })
+}
+
+/// `copy FROM TO...`: gives TO the settings of FROM. No login needed.
+fn copy(cfg: &Config, args: &[String]) -> Result<()> {
+    let [from, to @ ..] = args else { bail!("usage: copy FROM TO [TO...]") };
+    if to.is_empty() {
+        bail!("usage: copy FROM TO [TO...]");
+    }
+    let store = Store::new(".");
+    check_known(std::slice::from_ref(from))?;
+    check_known(to)?;
+    let settings = match store.character(from)? {
+        Some(file) => file.settings,
+        None => bail!("{from} has no settings yet, run `explore` or `preset {from}` first"),
+    };
+    store.apply(to, &cfg.username, &settings)?;
+    println!("Copied the settings of {from} to {}", to.join(", "));
+    Ok(())
+}
+
+/// `preset CHARACTER...`: back to the preset of the class.
+fn preset(cfg: &Config, ids: &[String]) -> Result<()> {
+    if ids.is_empty() {
+        bail!("usage: preset CHARACTER [CHARACTER...]");
+    }
+    check_known(ids)?;
+    let store = Store::new(".");
+    for k in gui::known().iter().filter(|k| ids.contains(&k.id)) {
+        let class = k.gs.character.class;
+        let ids = std::slice::from_ref(&k.id);
+        store.apply(ids, &cfg.username, &store.preset(class)?)?;
+        println!("{} now has the {class:?} preset", k.id);
+    }
+    Ok(())
+}
+
+fn check_known(ids: &[String]) -> Result<()> {
+    let known: Vec<String> = gui::known().into_iter().map(|k| k.id).collect();
+    for id in ids {
+        if !known.contains(id) {
+            bail!("{id} is unknown. Known: {}. `explore` finds new ones", known.join(", "));
+        }
+    }
+    Ok(())
+}
+
+/// Logs in to every account in turn. One broken account does not stop the rest.
+async fn login_all(cfg: &Config) -> Result<Vec<(String, SimpleSession)>> {
+    let (mut all, mut last_error) = (Vec::new(), None);
+    for (i, account) in cfg.accounts().into_iter().enumerate() {
+        if i > 0 {
+            bot::runner::pause(cfg).await;
+        }
+        match login(cfg, account).await {
+            Ok(list) => all.extend(list.into_iter().map(|s| (account.to_string(), s))),
+            Err(e) => {
+                bot::runner::log(&format!("Account {account}: {e:#}"));
+                last_error = Some(e);
+            }
+        }
+    }
+    match last_error {
+        Some(e) if all.is_empty() => Err(e),
+        _ => Ok(all),
+    }
+}
+
+/// Fetches the state. Retries once, because another login on the same character
+/// (the browser, for example) makes the fresh session invalid. The library logs
+/// in again on the next command after an error.
+async fn update(s: &mut SimpleSession) -> Result<&GameState> {
+    if let Err(e) = s.send_command(Command::Update).await {
+        eprintln!("First update failed ({e}), trying once more in 10 s");
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        s.send_command(Command::Update)
+            .await
+            .map_err(|e| anyhow::anyhow!("update failed twice: {e:?}"))?;
+    }
+    s.game_state().context("no game state after the update")
+}
+
+/// Writes the full game state to state/<server>_<name>.json.
+fn save_state(host: &str, gs: &GameState) -> Result<PathBuf> {
+    fs::create_dir_all("state")?;
+    let file = PathBuf::from(format!("state/{}.json", id(host, &gs.character.name)));
+    // Write and rename, so the GUI never reads half a file.
+    let tmp = file.with_extension("tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(gs)?)?;
+    fs::rename(&tmp, &file)?;
+    Ok(file)
+}
+
+fn host(s: &SimpleSession) -> String {
+    s.server_url().host_str().unwrap_or("server").to_string()
+}
+
+fn headline(host: &str, gs: &GameState) -> String {
+    let c = &gs.character;
+    format!(
+        "{} @ {host} | class {:?} | level {} | silver {} | mushrooms {} | main {:?}",
+        c.name, c.class, c.level, c.silver, c.mushrooms,
+        profiles::profile(c.class).main
+    )
+}
+
+/// Phase 0: log in and save the full state of every character.
+async fn explore(cfg: &Config) -> Result<()> {
+    for (account, mut s) in login_all(cfg).await? {
+        let host = host(&s);
+        let gs = update(&mut s).await?;
+        println!("{}", headline(&host, gs));
+        println!("  full state -> {}", save_state(&host, gs)?.display());
+        config_for(cfg, &account, &host, gs)?;
+    }
+    Ok(())
+}
+
+/// Shows what every module would do next. Sends only `Update`.
+async fn plan(cfg: &Config) -> Result<()> {
+    for (account, mut s) in login_all(cfg).await? {
+        let host = host(&s);
+        let gs = update(&mut s).await?;
+        println!("{}", headline(&host, gs));
+        let cfg = &config_for(cfg, &account, &host, gs)?;
+        let (mem, now) = (bot::Memory::default(), Local::now());
+        for module in bot::Module::ALL {
+            let line = match bot::decide(module, gs, cfg, &mem, now) {
+                Decision::Do(a) => format!("would do: {} | {:?}", a.text, a.command),
+                Decision::WaitUntil(t, why) => {
+                    format!("waits until {}: {why}", t.format("%F %T"))
+                }
+                Decision::Nothing(why) => format!("nothing: {why}"),
+                Decision::Halt(why) => format!("STOP: {why}"),
+            };
+            println!("  {module:?}: {line}");
+        }
+        let (first, _) = bot::next_action(gs, cfg, &mem, now);
+        println!("  first in line: {first:?}");
+        for (name, there) in bot::stubs::locked_features(gs) {
+            println!("  {name}: {}", if there { "there, not built yet" } else { "locked" });
+        }
+        save_state(&host, gs)?;
+    }
+    Ok(())
+}
+
+/// Shows the next Legendary Dungeon move. Never sends a dungeon command.
+async fn dungeon(cfg: &Config) -> Result<()> {
+    for (_, mut s) in login_all(cfg).await? {
+        let host = host(&s);
+        let gs = update(&mut s).await?;
+        let c = &gs.character;
+        let ld = &gs.legendary_dungeon;
+        let ctx = bot::legendary::Ctx {
+            class: c.class,
+            level: c.level,
+            theme: ld.theme,
+            silver: c.silver,
+            free_slot: c.inventory.free_slot(),
+        };
+        let plan = bot::legendary::plan(&ld.status(), &ctx);
+        println!("{}", headline(&host, gs));
+        println!("  theme {:?}, new runs until {:?}", ld.theme, ld.end);
+        println!("  status: {:?}", ld.status());
+        println!("  [dry run, not sent] next move: {:?}", plan.next);
+        println!("  reason: {}", plan.reason);
+        save_state(&host, gs)?;
+    }
+    Ok(())
+}
+
+async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<()> {
+    if cfg.dry_run {
+        bail!("`run` plays for real. Set dry_run = false in config.toml first");
+    }
+    // Two runs at once would log each other out.
+    let _lock = gui::lock_run(character.as_deref().unwrap_or_default())?;
+    let account = match &character {
+        Some(want) => match Store::new(".").character(want)? {
+            Some(file) => file.account,
+            None => bail!("{want} is unknown, run `explore` first"),
+        },
+        None => cfg.username.clone(),
+    };
+    let mut sessions = match login(cfg, &account).await {
+        Ok(s) => s,
+        Err(e) => {
+            bot::runner::log(&format!("STOPPED: {e:#}"));
+            return Err(e);
+        }
+    };
+    if let Some(want) = &character {
+        sessions.retain(|s| {
+            id(&host(s), s.username()).to_lowercase() == want.to_lowercase()
+        });
+        if sessions.is_empty() {
+            bot::runner::log(&format!("STOPPED: {want} is not on the account {account}"));
+            bail!("{want} is not on the account {account}");
+        }
+    }
+    if sessions.len() > 1 {
+        bail!("more than one character, choose one with --character");
+    }
+    let Some(s) = sessions.first_mut() else { return Ok(()) };
+    let host = host(s);
+    let line = match update(s).await {
+        Ok(gs) => headline(&host, gs),
+        Err(e) => {
+            bot::runner::log(&format!("STOPPED: {e:#}"));
+            return Err(e);
+        }
+    };
+    bot::runner::log(&format!("Start: {line}"));
+    let cfg = &match s.game_state() {
+        Some(gs) => config_for(cfg, &account, &host, gs)?,
+        None => bail!("no game state after the update"),
+    };
+    // Ctrl-C ends the run cleanly, so the state below still gets saved.
+    let result = tokio::select! {
+        r = bot::runner::run(s, cfg, limits) => r,
+        _ = tokio::signal::ctrl_c() => {
+            bot::runner::log("Stopped with Ctrl-C");
+            Ok(())
+        }
+    };
+    if let Err(e) = &result {
+        bot::runner::log(&format!("STOPPED: {e}"));
+    }
+    if let Some(gs) = s.game_state() {
+        bot::runner::log(&format!("End: {}", headline(&host, gs)));
+        save_state(&host, gs)?;
+    }
+    result
+}
+
+fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
+    let (mut limits, mut character) = (Limits::default(), None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let value = it.next().with_context(|| format!("{arg} needs a number"))?;
+        match arg.as_str() {
+            "--max-actions" => limits.max_actions = Some(value.parse()?),
+            "--max-minutes" => limits.max_minutes = Some(value.parse()?),
+            "--character" => character = Some(value.clone()),
+            other => bail!("unknown option {other}"),
+        }
+    }
+    Ok((limits, character))
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    env_logger::init();
+    let cfg = Config::load()?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("explore") | None => explore(&cfg).await,
+        Some("plan") => plan(&cfg).await,
+        Some("dungeon") => dungeon(&cfg).await,
+        Some("copy") => copy(&cfg, &args[1..]),
+        Some("preset") => preset(&cfg, &args[1..]),
+        Some("gui") => gui::serve().await,
+        Some("run") => {
+            let (limits, character) = parse_run(&args[1..])?;
+            run(&cfg, limits, character).await
+        }
+        Some(other) => bail!("unknown command {other}. Available: \
+             explore, plan, dungeon, run, copy, preset, gui"),
+    }
+}

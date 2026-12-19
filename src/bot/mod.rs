@@ -1,0 +1,285 @@
+//! Decision logic. Everything here is a pure function of the game state, the
+//! config, the time and a small memory. Sending happens in runner.rs.
+pub mod arena;
+pub mod dungeons;
+pub mod gems;
+pub mod items;
+pub mod legendary;
+pub mod mount;
+pub mod rewards;
+pub mod runner;
+pub mod shop;
+pub mod stubs;
+pub mod tavern;
+pub mod training;
+
+use crate::config::Config;
+use chrono::{DateTime, Duration, Local, Timelike};
+use sf_api::{
+    command::{Command, FortunePayment, TimeSkip},
+    gamestate::{tavern::CurrentAction, GameState},
+    PlayerId,
+};
+use std::collections::HashSet;
+
+/// In scheduler priority order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Module {
+    Rewards,
+    Items,
+    Gems,
+    Mount,
+    Shop,
+    Training,
+    Arena,
+    Dungeons,
+    Tavern,
+}
+impl Module {
+    pub const ALL: [Module; 9] = [
+        Module::Rewards,
+        Module::Items,
+        Module::Gems,
+        Module::Mount,
+        Module::Shop,
+        Module::Training,
+        Module::Arena,
+        Module::Dungeons,
+        Module::Tavern,
+    ];
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Action {
+    pub text: String,
+    pub command: Command,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Decision {
+    Do(Action),
+    WaitUntil(DateTime<Local>, String),
+    Nothing(String),
+    /// Unknown state. The module is switched off and the reason is logged.
+    Halt(String),
+}
+
+pub fn act(text: impl Into<String>, command: Command) -> Decision {
+    Decision::Do(Action { text: text.into(), command })
+}
+pub fn nothing(reason: impl Into<String>) -> Decision {
+    Decision::Nothing(reason.into())
+}
+
+/// What the bot remembers within one run.
+#[derive(Debug, Default)]
+pub struct Memory {
+    pub disabled: HashSet<Module>,
+    pub arena_checked: Option<DateTime<Local>>,
+    pub dungeons_checked: Option<DateTime<Local>>,
+    pub viewed: HashSet<PlayerId>,
+}
+
+/// Timers get a margin, because fighting too early would cost a mushroom.
+pub fn timer_done(t: DateTime<Local>, now: DateTime<Local>) -> bool {
+    t + Duration::seconds(10) <= now
+}
+pub fn after_timer(t: DateTime<Local>) -> DateTime<Local> {
+    t + Duration::seconds(11)
+}
+
+/// Quests and the city guard block fights, unless the character owns the magic
+/// mirror. sf-api does not expose the mirror, so assume it is missing.
+/// Expeditions do not block fights.
+pub fn blocks_fights(gs: &GameState) -> bool {
+    matches!(
+        gs.tavern.current_action,
+        CurrentAction::Quest { .. }
+            | CurrentAction::CityGuard { .. }
+            | CurrentAction::Unknown(_)
+    )
+}
+
+pub fn is_night(cfg: &Config, now: DateTime<Local>) -> bool {
+    let (from, to, h) = (cfg.sleep_from_hour, cfg.sleep_to_hour, now.hour());
+    if from <= to {
+        (from..to).contains(&h)
+    } else {
+        h >= from || h < to
+    }
+}
+
+pub fn decide(
+    module: Module,
+    gs: &GameState,
+    cfg: &Config,
+    mem: &Memory,
+    now: DateTime<Local>,
+) -> Decision {
+    if mem.disabled.contains(&module) {
+        return nothing("switched off for this run");
+    }
+    if is_night(cfg, now) && module != Module::Tavern {
+        return nothing("night break");
+    }
+    match module {
+        Module::Rewards => rewards::decide(gs, now),
+        Module::Items => items::decide(gs, &cfg.play, now),
+        Module::Shop => shop::decide(gs, cfg, now),
+        Module::Training => training::decide(gs, cfg),
+        Module::Gems => gems::decide(gs, &cfg.play),
+        Module::Mount => mount::decide(gs, cfg, now),
+        Module::Arena => arena::decide(gs, cfg, mem, now),
+        Module::Dungeons => dungeons::decide(gs, cfg, mem, now),
+        Module::Tavern => tavern::decide(gs, cfg, mem, now),
+    }
+}
+
+/// The first module with something to do wins, otherwise the earliest timer.
+pub fn next_action(
+    gs: &GameState,
+    cfg: &Config,
+    mem: &Memory,
+    now: DateTime<Local>,
+) -> (Option<Module>, Decision) {
+    let mut wait: Option<(Module, DateTime<Local>, String)> = None;
+    for module in Module::ALL {
+        match decide(module, gs, cfg, mem, now) {
+            d @ (Decision::Do(_) | Decision::Halt(_)) => return (Some(module), d),
+            Decision::WaitUntil(t, why) => {
+                if wait.as_ref().is_none_or(|w| t < w.1) {
+                    wait = Some((module, t, why));
+                }
+            }
+            Decision::Nothing(_) => {}
+        }
+    }
+    match wait {
+        Some((m, t, why)) => (Some(m), Decision::WaitUntil(t, why)),
+        None => (None, nothing("nothing to do")),
+    }
+}
+
+/// Last line of defence before anything is sent: an allow list. Commands that
+/// can cost mushrooms need an explicit config switch, all others are refused.
+pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
+    use Command as C;
+    match cmd {
+        C::Update
+        | C::UpdateDungeons
+        | C::CheckArena
+        | C::ViewPlayer { .. }
+        | C::StartQuest { overwrite_inv: false, .. }
+        | C::StartWork { .. }
+        | C::FinishWork
+        | C::IncreaseAttribute { .. }
+        | C::CollectCalendar
+        | C::CollectAdventsCalendar
+        | C::CollectDailyQuestReward { .. }
+        | C::CollectEventTaskReward { .. }
+        | C::UnlockFeature { .. }
+        | C::SellShop { .. }
+        | C::UsePotion { .. }
+        | C::Equip { .. }
+        | C::FightPortal
+        | C::ExpeditionStart { .. }
+        | C::ExpeditionContinue
+        | C::ExpeditionPickEncounter { .. }
+        | C::ExpeditionPickReward { .. } => true,
+        C::FinishQuest { skip } => matches!(skip, None | Some(TimeSkip::Glass)),
+        C::ExpeditionSkipWait { typ } => *typ == TimeSkip::Glass,
+        C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => {
+            !use_mushroom
+        }
+        C::SpinWheelOfFortune { payment } => *payment == FortunePayment::FreeTurn,
+        C::BuyMount { mount } => {
+            mount.cost().mushrooms == 0 || (cfg.spend_mushrooms && cfg.allow_dragon)
+        }
+        // The ident ends with the mushroom price.
+        C::BuyShop { item_ident, .. } => item_ident.to_string().ends_with("/0"),
+        C::BuyBeer => cfg.spend_mushrooms && cfg.max_beers_with_mushrooms > 0,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use sf_api::gamestate::character::Mount;
+
+    /// Saved state of a fresh level 1 character, with the expedition event
+    /// moved to the present so the test does not depend on the date.
+    pub fn state() -> GameState {
+        let mut gs: GameState =
+            serde_json::from_str(include_str!("../../testdata/level1.json")).unwrap();
+        let now = Local::now();
+        gs.tavern.expeditions.start = Some(now - Duration::days(1));
+        gs.tavern.expeditions.end = Some(now + Duration::days(1));
+        gs.arena.next_free_fight = Some(now - Duration::hours(1));
+        gs.specials.calendar.next_possible = Some(now + Duration::hours(5));
+        gs
+    }
+    /// No night break, so tests work at any hour.
+    pub fn cfg() -> Config {
+        Config { sleep_from_hour: 0, sleep_to_hour: 0, ..Config::default() }
+    }
+
+    #[test]
+    fn first_action_on_the_saved_state_is_the_mount() {
+        let (module, d) =
+            next_action(&state(), &cfg(), &Memory::default(), Local::now());
+        assert_eq!(module, Some(Module::Mount));
+        let Decision::Do(a) = d else { panic!("{d:?}") };
+        assert_eq!(a.command, Command::BuyMount { mount: Mount::Cow });
+    }
+
+    #[test]
+    fn every_planned_action_is_allowed() {
+        let (gs, cfg) = (state(), cfg());
+        for m in Module::ALL {
+            if let Decision::Do(a) =
+                decide(m, &gs, &cfg, &Memory::default(), Local::now())
+            {
+                assert!(is_allowed(&a.command, &cfg), "{a:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn mushroom_and_social_commands_are_refused() {
+        let cfg = cfg();
+        for cmd in [
+            Command::BuyBeer,
+            Command::BuyMount { mount: Mount::Tiger },
+            Command::BuyMount { mount: Mount::Dragon },
+            Command::FinishQuest { skip: Some(TimeSkip::Mushroom) },
+            Command::ExpeditionSkipWait { typ: TimeSkip::Mushroom },
+            Command::Fight { name: "x".into(), use_mushroom: true },
+            Command::SpinWheelOfFortune { payment: FortunePayment::Mushrooms },
+            Command::GambleSilver { amount: 1 },
+            Command::GambleMushrooms { amount: 1 },
+            Command::SetDescription { description: "x".into() },
+            Command::LegendaryDungeonEnter {
+                theme: sf_api::gamestate::legendary_dungeon::LegendaryDungeonEventTheme::LordOfTheThings,
+            },
+        ] {
+            assert!(!is_allowed(&cmd, &cfg), "{cmd:?}");
+        }
+        assert!(is_allowed(&Command::BuyMount { mount: Mount::Horse }, &cfg));
+    }
+
+    #[test]
+    fn night_only_starts_the_city_guard() {
+        let mut cfg = cfg();
+        let now = Local::now();
+        cfg.sleep_from_hour = now.hour();
+        cfg.sleep_to_hour = (now.hour() + 3) % 24;
+        let mut gs = state();
+        assert_eq!(next_action(&gs, &cfg, &Memory::default(), now).0, None);
+        gs.character.level = 12;
+        let (m, d) = next_action(&gs, &cfg, &Memory::default(), now);
+        assert_eq!(m, Some(Module::Tavern));
+        let Decision::Do(a) = d else { panic!("{d:?}") };
+        assert_eq!(a.command, Command::StartWork { hours: 3 });
+    }
+}

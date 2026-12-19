@@ -1,0 +1,565 @@
+//! The live loop: pick an action, pause, send it, check what it did.
+use super::{is_allowed, next_action, training, Action, Decision, Memory, Module};
+use crate::config::Config;
+use anyhow::bail;
+use chrono::Local;
+use sf_api::{
+    command::{AttributeType, Command},
+    gamestate::{
+        character::Mount,
+        items::{GemSlot, ItemCommandIdent},
+        tavern::CurrentAction,
+        GameState,
+    },
+    session::SimpleSession,
+};
+use std::{
+    collections::HashMap,
+    fs,
+    io::Write,
+    time::Duration,
+};
+use tokio::time::{sleep, Instant};
+
+const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
+
+/// The game as the loop sees it. Tests plug in a simulated one.
+pub trait Game {
+    fn state(&self) -> Option<&GameState>;
+    async fn send(&mut self, cmd: &Command) -> Result<(), String>;
+    /// Called after every successful command, so the GUI stays current.
+    fn save(&self) {}
+}
+impl Game for SimpleSession {
+    fn state(&self) -> Option<&GameState> {
+        self.game_state()
+    }
+    async fn send(&mut self, cmd: &Command) -> Result<(), String> {
+        self.send_command(cmd).await.map(|_| ()).map_err(|e| e.to_string())
+    }
+    fn save(&self) {
+        let host = self.server_url().host_str().unwrap_or("server").to_string();
+        if let Some(gs) = self.game_state() {
+            if let Err(e) = crate::save_state(&host, gs) {
+                log(&format!("could not save the state: {e}"));
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Limits {
+    pub max_actions: Option<u32>,
+    pub max_minutes: Option<u64>,
+}
+
+pub fn log(line: &str) {
+    let line = format!("{} {line}", Local::now().format("%F %T"));
+    println!("{line}");
+    if cfg!(test) {
+        return;
+    }
+    let written = fs::create_dir_all("logs").and_then(|()| {
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("logs/bot.log")?;
+        writeln!(f, "{line}")
+    });
+    if let Err(e) = written {
+        eprintln!("could not write logs/bot.log: {e}");
+    }
+}
+
+/// The values we compare before and after each command.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    level: u16,
+    xp: u64,
+    silver: u64,
+    mushrooms: u32,
+    glasses: u32,
+    thirst: u32,
+    arena_fights: u8,
+    basis: Vec<u32>,
+    bought: Vec<u32>,
+    backpack: usize,
+    mount: Option<Mount>,
+    /// "type/model" per equipment slot.
+    worn: Vec<Option<String>>,
+    sockets: Vec<Option<GemSlot>>,
+    action: CurrentAction,
+    /// Floor, items and encounters. Without this, taking the same road on two
+    /// floors in a row looks like a command that did nothing.
+    expedition: String,
+}
+const ATTRIBUTES: [AttributeType; 5] = [
+    AttributeType::Strength,
+    AttributeType::Dexterity,
+    AttributeType::Intelligence,
+    AttributeType::Constitution,
+    AttributeType::Luck,
+];
+impl Snapshot {
+    pub fn new(gs: &GameState) -> Self {
+        let c = &gs.character;
+        Self {
+            level: c.level,
+            xp: c.experience,
+            silver: c.silver,
+            mushrooms: c.mushrooms,
+            glasses: gs.tavern.quicksand_glasses,
+            thirst: gs.tavern.thirst_for_adventure_sec,
+            arena_fights: gs.arena.fights_for_xp,
+            basis: ATTRIBUTES.map(|a| c.attribute_basis[a]).to_vec(),
+            bought: ATTRIBUTES.map(|a| c.attribute_times_bought[a]).to_vec(),
+            backpack: c.inventory.backpack.iter().flatten().count(),
+            mount: c.mount,
+            worn: c
+                .equipment
+                .0
+                .values()
+                .map(|i| i.as_ref().map(|i| type_and_model(&i.command_ident())))
+                .collect(),
+            sockets: c
+                .equipment
+                .0
+                .values()
+                .map(|i| i.as_ref().and_then(|i| i.gem_slot))
+                .collect(),
+            action: gs.tavern.current_action,
+            expedition: format!("{:?}", gs.tavern.expeditions.active()),
+        }
+    }
+}
+
+fn type_and_model(ident: &ItemCommandIdent) -> String {
+    ident.to_string().split('/').take(2).collect::<Vec<_>>().join("/")
+}
+
+/// `Err` means the command did not do what it should have done.
+fn check_effect(
+    cmd: &Command,
+    old: &Snapshot,
+    new: &Snapshot,
+) -> Result<(), String> {
+    use Command as C;
+    // Buying things with mushrooms is refused unless the config allows it, so
+    // any other drop is an alarm.
+    let may_cost = match cmd {
+        C::BuyBeer => true,
+        C::BuyMount { mount } => mount.cost().mushrooms > 0,
+        _ => false,
+    };
+    if new.mushrooms < old.mushrooms && !may_cost {
+        return Err(format!("mushrooms fell from {} to {}", old.mushrooms, new.mushrooms));
+    }
+    let ok = match cmd {
+        C::IncreaseAttribute { .. } => {
+            new.basis.iter().sum::<u32>() == old.basis.iter().sum::<u32>() + 1
+        }
+        C::Equip { to_slot, item_ident, .. } => {
+            let slot = *to_slot as usize - 1;
+            // A gem changes the socket of the worn item, not the item.
+            new.worn[slot] == Some(type_and_model(item_ident))
+                || new.sockets[slot] != old.sockets[slot]
+        }
+        C::BuyMount { mount } => new.mount == Some(*mount),
+        C::BuyShop { .. } => new.backpack > old.backpack && new.silver < old.silver,
+        C::SellShop { .. } => new.backpack < old.backpack && new.silver > old.silver,
+        C::UsePotion { .. } => new.backpack < old.backpack,
+        C::StartQuest { .. } => matches!(new.action, CurrentAction::Quest { .. }),
+        C::FinishQuest { .. } => !matches!(new.action, CurrentAction::Quest { .. }),
+        C::StartWork { .. } => matches!(new.action, CurrentAction::CityGuard { .. }),
+        C::FinishWork => !matches!(new.action, CurrentAction::CityGuard { .. }),
+        C::ExpeditionStart { .. } => new.action == CurrentAction::Expedition,
+        _ => true,
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err(format!("unexpected effect: before {old:?}, after {new:?}"))
+    }
+}
+
+fn compare_training_cost(cmd: &Command, old: &Snapshot, new: &Snapshot) {
+    let Command::IncreaseAttribute { attribute, .. } = cmd else { return };
+    let Some(pos) = ATTRIBUTES.iter().position(|a| a == attribute) else { return };
+    let guess = training::cost(old.bought[pos]);
+    let real = old.silver.saturating_sub(new.silver);
+    if guess == real {
+        log(&format!("  training cost {real} matches the formula"));
+    } else {
+        log(&format!(
+            "  WARNING training cost was {real}, formula said {guess} (n = {})",
+            old.bought[pos]
+        ));
+    }
+}
+
+fn remember(mem: &mut Memory, cmd: &Command) {
+    let now = Local::now();
+    match cmd {
+        Command::CheckArena => mem.arena_checked = Some(now),
+        Command::ViewPlayer { ident } => {
+            mem.viewed.extend(ident.parse::<u32>());
+        }
+        // Both fights leave their old data behind.
+        Command::Fight { .. } => mem.arena_checked = None,
+        Command::UpdateDungeons => mem.dungeons_checked = Some(now),
+        Command::FightDungeon { .. } => mem.dungeons_checked = None,
+        _ => {}
+    }
+}
+
+pub async fn pause(cfg: &Config) {
+    let ms = fastrand::u64(cfg.min_delay_secs * 1000..=cfg.max_delay_secs * 1000);
+    sleep(Duration::from_millis(ms)).await;
+}
+
+pub async fn run<G: Game>(
+    s: &mut G,
+    cfg: &Config,
+    limits: Limits,
+) -> anyhow::Result<()> {
+    if cfg.dry_run {
+        bail!("`run` plays for real. Set dry_run = false in config.toml first");
+    }
+    let started = Instant::now();
+    let time_left = || match limits.max_minutes {
+        Some(m) => Duration::from_secs(m * 60).saturating_sub(started.elapsed()),
+        None => Duration::MAX,
+    };
+    let mut mem = Memory::default();
+    let mut errors: HashMap<Module, u32> = HashMap::new();
+    let mut error_row = 0;
+    let mut actions = 0;
+    let mut last: Option<(Command, Snapshot)> = None;
+    let mut refresh = false;
+
+    loop {
+        if limits.max_actions.is_some_and(|m| actions >= m) {
+            log("Action limit reached");
+            return Ok(());
+        }
+        if time_left().is_zero() {
+            log("Time limit reached");
+            return Ok(());
+        }
+        // After an error the library drops the state and logs in again.
+        if refresh || s.state().is_none() {
+            pause(cfg).await;
+            if let Err(e) = s.send(&Command::Update).await {
+                error_row += 1;
+                log(&format!("Update failed: {e}"));
+                if error_row >= 2 {
+                    bail!("server errors keep coming, stopping");
+                }
+                sleep(Duration::from_secs(60).min(time_left())).await;
+                continue;
+            }
+            refresh = false;
+            s.save();
+        }
+        let Some(gs) = s.state() else { continue };
+        let old = Snapshot::new(gs);
+        let (module, decision) = next_action(gs, cfg, &mem, Local::now());
+        match (module, decision) {
+            (Some(module), Decision::Do(Action { text, command })) => {
+                if !is_allowed(&command, cfg) {
+                    bail!("refused a command that is not on the allow list: {command:?}");
+                }
+                if last.as_ref().is_some_and(|(c, o)| *c == command && *o == old) {
+                    log(&format!("{module:?} repeats itself without effect, off: {text}"));
+                    mem.disabled.insert(module);
+                    continue;
+                }
+                pause(cfg).await;
+                actions += 1;
+                log(&format!("[{actions}] {module:?}: {text}"));
+                last = Some((command.clone(), old.clone()));
+                let mut s_saved = false;
+                let sent = s.send(&command).await;
+                match sent.and_then(|()| s.state().ok_or("no state".into())) {
+                    Ok(gs) => {
+                        error_row = 0;
+                        remember(&mut mem, &command);
+                        s_saved = true;
+                        let new = Snapshot::new(gs);
+                        compare_training_cost(&command, &old, &new);
+                        log(&format!(
+                            "  level {} xp {} silver {} mushrooms {} glasses {} thirst {} basis {:?} mount {:?} {:?}",
+                            new.level, new.xp, new.silver, new.mushrooms,
+                            new.glasses, new.thirst, new.basis, new.mount, new.action
+                        ));
+                        if let Err(why) = check_effect(&command, &old, &new) {
+                            bail!("{module:?}: {why}");
+                        }
+                    }
+                    Err(e) => {
+                        error_row += 1;
+                        let n = errors.entry(module).or_default();
+                        *n += 1;
+                        log(&format!("  ERROR {n} in {module:?}: {e}"));
+                        if *n >= 2 {
+                            log(&format!("{module:?} is off for this run"));
+                            mem.disabled.insert(module);
+                        }
+                        if error_row >= 3 {
+                            bail!("server errors keep coming, stopping");
+                        }
+                        // The same command may be right after a new login.
+                        last = None;
+                    }
+                }
+                if s_saved {
+                    s.save();
+                }
+            }
+            (Some(module), Decision::Halt(why)) => {
+                log(&format!("{module:?} stops, unknown state: {why}"));
+                mem.disabled.insert(module);
+            }
+            (_, Decision::WaitUntil(t, why)) => {
+                let wait = (t - Local::now()).to_std().unwrap_or_default();
+                let wait = wait.min(MAX_SLEEP).min(time_left());
+                log(&format!("Waiting {} s ({why})", wait.as_secs()));
+                sleep(wait).await;
+                refresh = true;
+            }
+            (_, Decision::Nothing(why) | Decision::Halt(why)) => {
+                let wait = MAX_SLEEP.min(time_left());
+                log(&format!("Waiting {} s ({why})", wait.as_secs()));
+                sleep(wait).await;
+                refresh = true;
+            }
+            (None, Decision::Do(_)) => bail!("action without a module"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{cfg, state};
+    use super::*;
+    use sf_api::{command::ExpeditionSetting, gamestate::items::ItemType};
+
+    /// A tiny stand-in for the server. Like the real session it drops the
+    /// state after an error and restores it with the next command.
+    struct Fake {
+        gs: GameState,
+        logged_in: bool,
+        sent: Vec<Command>,
+        fail: fn(&Command) -> bool,
+        eat_mushroom: bool,
+        broken_equip: bool,
+    }
+    impl Fake {
+        fn new() -> Self {
+            let mut gs = state();
+            gs.tavern.questing_preference = ExpeditionSetting::PreferQuests;
+            Self {
+                gs,
+                logged_in: true,
+                sent: vec![],
+                fail: |_| false,
+                eat_mushroom: false,
+                broken_equip: false,
+            }
+        }
+        fn count(&self, f: fn(&Command) -> bool) -> usize {
+            self.sent.iter().filter(|c| f(c)).count()
+        }
+    }
+    impl Game for Fake {
+        fn state(&self) -> Option<&GameState> {
+            self.logged_in.then_some(&self.gs)
+        }
+        async fn send(&mut self, cmd: &Command) -> Result<(), String> {
+            self.sent.push(cmd.clone());
+            if (self.fail)(cmd) {
+                self.logged_in = false;
+                return Err("fake error".into());
+            }
+            self.logged_in = true;
+            let gs = &mut self.gs;
+            let now = Local::now();
+            match cmd {
+                Command::IncreaseAttribute { attribute, .. } => {
+                    let c = &mut gs.character;
+                    c.silver -= training::cost(c.attribute_times_bought[*attribute]);
+                    c.attribute_times_bought[*attribute] += 1;
+                    c.attribute_basis[*attribute] += 1;
+                }
+                Command::BuyMount { mount } => {
+                    gs.character.silver -= mount.cost().silver;
+                    gs.character.mount = Some(*mount);
+                }
+                Command::BuyShop { shop_pos, new_pos, .. } => {
+                    let offer = &mut gs.shops[shop_pos.typ].items[shop_pos.pos];
+                    let item = offer.clone();
+                    offer.mushroom_price = 1;
+                    gs.character.silver -= u64::from(item.price);
+                    gs.character.inventory.backpack[new_pos.position] = Some(item);
+                }
+                Command::Equip { from_pos, to_slot, .. } if !self.broken_equip => {
+                    let c = &mut gs.character;
+                    std::mem::swap(
+                        &mut c.inventory.backpack[from_pos.position],
+                        &mut c.equipment.0[*to_slot],
+                    );
+                }
+                Command::SellShop { item_pos, .. } => {
+                    gs.character.inventory.backpack[item_pos.position] = None;
+                    gs.character.silver += 1;
+                }
+                Command::UsePotion { from, .. } => {
+                    let c = &mut gs.character;
+                    let item = c.inventory.backpack[from.position].take();
+                    if let Some(ItemType::Potion(p)) = item.map(|i| i.typ) {
+                        c.active_potions[0] = Some(p);
+                    }
+                }
+                Command::StartQuest { quest_pos, .. } => {
+                    let secs = gs.tavern.quests[*quest_pos].base_length;
+                    gs.tavern.thirst_for_adventure_sec -= secs;
+                    gs.tavern.current_action = CurrentAction::Quest {
+                        quest_idx: *quest_pos as u8,
+                        busy_until: now,
+                    };
+                }
+                Command::FinishQuest { .. } => {
+                    gs.character.silver += 60;
+                    gs.character.experience += 200;
+                    gs.tavern.current_action = CurrentAction::Idle;
+                }
+                Command::StartWork { hours } => {
+                    gs.tavern.current_action = CurrentAction::CityGuard {
+                        hours: *hours,
+                        busy_until: now + chrono::Duration::hours(1),
+                    };
+                }
+                _ => {}
+            }
+            if self.eat_mushroom {
+                gs.character.mushrooms -= 1;
+            }
+            Ok(())
+        }
+    }
+    fn live() -> Config {
+        Config { dry_run: false, ..cfg() }
+    }
+    fn limits(actions: u32, minutes: u64) -> Limits {
+        Limits { max_actions: Some(actions), max_minutes: Some(minutes) }
+    }
+    fn is_training(c: &Command) -> bool {
+        matches!(c, Command::IncreaseAttribute { .. })
+    }
+    fn is_quest(c: &Command) -> bool {
+        matches!(c, Command::FinishQuest { .. })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn plays_until_the_action_limit() {
+        let mut g = Fake::new();
+        run(&mut g, &live(), limits(60, 600)).await.unwrap();
+        assert!(g.count(is_training) >= 5, "{:?}", g.sent);
+        assert!(g.count(is_quest) >= 5, "{:?}", g.sent);
+        assert_eq!(g.sent[0], Command::BuyMount { mount: Mount::Cow });
+        assert_eq!(g.gs.character.mushrooms, 30);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn works_when_thirst_is_gone_and_respects_the_time_limit() {
+        let mut g = Fake::new();
+        g.gs.tavern.thirst_for_adventure_sec = 0;
+        g.gs.character.level = 12;
+        let start = Instant::now();
+        run(&mut g, &live(), limits(1000, 40)).await.unwrap();
+        assert_eq!(g.count(|c| matches!(c, Command::StartWork { .. })), 1);
+        let minutes = start.elapsed().as_secs_f64() / 60.0;
+        assert!((39.9..41.0).contains(&minutes), "{minutes}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failing_module_is_switched_off_and_the_rest_goes_on() {
+        let mut g = Fake::new();
+        g.fail = is_training;
+        run(&mut g, &live(), limits(20, 600)).await.unwrap();
+        assert_eq!(g.count(is_training), 2);
+        assert!(g.count(is_quest) >= 5);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stops_on_a_dead_server_a_lost_mushroom_and_in_dry_run() {
+        let mut g = Fake::new();
+        g.fail = |_| true;
+        assert!(run(&mut g, &live(), limits(50, 600)).await.is_err());
+        assert!(g.sent.len() <= 4, "{:?}", g.sent);
+
+        let mut g = Fake::new();
+        g.eat_mushroom = true;
+        assert!(run(&mut g, &live(), limits(50, 600)).await.is_err());
+        assert_eq!(g.sent.len(), 1);
+
+        let mut g = Fake::new();
+        assert!(run(&mut g, &cfg(), limits(50, 600)).await.is_err());
+        assert!(g.sent.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wears_bought_gear_and_stops_if_that_fails() {
+        let rich = || {
+            let mut g = Fake::new();
+            g.gs.character.silver = 5_000;
+            for n in g.gs.character.attribute_times_bought.values_mut() {
+                *n = 60;
+            }
+            g
+        };
+        let mut g = rich();
+        run(&mut g, &live(), limits(40, 600)).await.unwrap();
+        assert!(g.count(|c| matches!(c, Command::Equip { .. })) >= 1, "{:?}", g.sent);
+
+        let mut g = rich();
+        g.broken_equip = true;
+        assert!(run(&mut g, &live(), limits(40, 600)).await.is_err());
+        assert!(matches!(g.sent.last(), Some(Command::Equip { .. })));
+    }
+
+    #[test]
+    fn expedition_progress_is_a_visible_effect() {
+        let on_floor = |floor: u8| {
+            let mut v = serde_json::to_value(state()).unwrap();
+            v["tavern"]["expeditions"]["active"] = serde_json::json!({
+                "items": [null, null, null, null],
+                "target_thing": "ToiletPaper", "target_current": 0,
+                "target_amount": 3, "current_floor": floor, "heroism": 0,
+                "floor_stage": 1, "rewards": [], "halftime_for_boss_id": 0,
+                "boss": {"id": 0, "items": 0},
+                "encounters": [{"typ": "ToiletPaper", "heroism": 0}],
+                "busy_until": null, "busy_since": null
+            });
+            Snapshot::new(&serde_json::from_value(v).unwrap())
+        };
+        assert_eq!(on_floor(1), on_floor(1));
+        assert_ne!(on_floor(1), on_floor(2));
+    }
+
+    #[test]
+    fn notices_lost_mushrooms_and_missing_effects() {
+        let old = Snapshot::new(&state());
+        let train = Command::IncreaseAttribute {
+            attribute: AttributeType::Luck,
+            increase_to: 14,
+        };
+        assert!(check_effect(&Command::Update, &old, &old).is_ok());
+        assert!(check_effect(&train, &old, &old).is_err());
+        let mut new = old.clone();
+        new.basis[4] += 1;
+        assert!(check_effect(&train, &old, &new).is_ok());
+        new.mushrooms -= 1;
+        assert!(check_effect(&train, &old, &new).is_err());
+    }
+}

@@ -1,0 +1,24 @@
+# Copy to config.toml. The password is NOT stored here.
+# It is read from the macOS keychain (service "sf-bot", account = username)
+# or, as a fallback, from the environment variable SF_PASSWORD.
+username = "your-account"
+
+# More S&F accounts, e.g. ["second", "third"]. Each needs its own keychain entry.
+more_accounts = []
+
+# Optional: only use characters on this server (e.g. "s1.sfgame.eu").
+# Empty = all characters of the S&F account.
+server = ""
+
+# Safety switches
+spend_mushrooms = false     # never spend mushrooms unless explicitly allowed
+max_beers_with_mushrooms = 0
+dry_run = true              # log what would happen, send no game actions
+
+# Human-like pacing
+min_delay_secs = 3
+max_delay_secs = 9
+sleep_from_hour = 2         # bot pauses between these local hours
+sleep_to_hour = 7
+
+allow_dragon = false        # 25 mushrooms, also needs spend_mushrooms = true

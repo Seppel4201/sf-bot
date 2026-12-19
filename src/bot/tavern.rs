@@ -1,0 +1,382 @@
+//! Quests, expeditions and the city guard.
+use super::{act, arena, is_night, nothing, Decision, Memory, Module};
+use crate::{config::Config, settings::Goal};
+use chrono::{DateTime, Duration, Local, Timelike};
+use sf_api::{
+    command::{Command, TimeSkip},
+    gamestate::{
+        rewards::{Reward, RewardType},
+        tavern::{
+            AvailableExpedition, AvailableTasks, CurrentAction, Expedition,
+            ExpeditionEncounter, ExpeditionStage, ExpeditionThing, Quest,
+        },
+        GameState,
+    },
+};
+
+/// Shorter waits are not worth an hourglass.
+const MIN_SKIP_SECS: i64 = 60;
+/// Taken from another bot (Dejwwik/SFgame_bot), no official source found.
+const GUARD_LEVEL: u16 = 12;
+
+fn glass_pays(gs: &GameState, cfg: &Config, until: DateTime<Local>, now: DateTime<Local>) -> bool {
+    cfg.play.use_glasses
+        && gs.tavern.quicksand_glasses > 0
+        && (until - now).num_seconds() > MIN_SKIP_SECS
+}
+
+pub fn decide(
+    gs: &GameState,
+    cfg: &Config,
+    mem: &Memory,
+    now: DateTime<Local>,
+) -> Decision {
+    match gs.tavern.current_action {
+        CurrentAction::Unknown(until) => {
+            Decision::Halt(format!("unknown tavern action until {until:?}"))
+        }
+        CurrentAction::CityGuard { busy_until, .. } if busy_until > now => {
+            Decision::WaitUntil(busy_until + Duration::seconds(2), "city guard".into())
+        }
+        CurrentAction::CityGuard { .. } => {
+            act("Collect the city guard pay", Command::FinishWork)
+        }
+        CurrentAction::Quest { busy_until, .. } => {
+            if busy_until <= now {
+                act("Finish the quest", Command::FinishQuest { skip: None })
+            } else if glass_pays(gs, cfg, busy_until, now) {
+                act(
+                    "Finish the quest with an hourglass",
+                    Command::FinishQuest { skip: Some(TimeSkip::Glass) },
+                )
+            } else {
+                Decision::WaitUntil(busy_until + Duration::seconds(2), "quest".into())
+            }
+        }
+        CurrentAction::Expedition => match gs.tavern.expeditions.active() {
+            Some(e) => expedition_step(gs, cfg, e, now),
+            None if gs.tavern.is_idle() => idle(gs, cfg, mem, now),
+            // Seen live: after the last timer the server still calls us busy,
+            // although sf-api says nothing has to be sent.
+            None => act("Finish the expedition", Command::ExpeditionContinue),
+        },
+        CurrentAction::Idle => idle(gs, cfg, mem, now),
+    }
+}
+
+fn expedition_step(
+    gs: &GameState,
+    cfg: &Config,
+    e: &Expedition,
+    now: DateTime<Local>,
+) -> Decision {
+    match e.current_stage() {
+        ExpeditionStage::Boss(b) => {
+            act(format!("Fight expedition boss {}", b.id), Command::ExpeditionContinue)
+        }
+        ExpeditionStage::Rewards(r) => match best_reward(&r) {
+            Some(pos) => act(
+                format!("Take {} {:?}", r[pos].amount, r[pos].typ),
+                Command::ExpeditionPickReward { pos },
+            ),
+            None => Decision::Halt("expedition offers no rewards".into()),
+        },
+        ExpeditionStage::Encounters(list) => {
+            let held: Vec<_> = e.items.iter().flatten().copied().collect();
+            let open = e.target_current < e.target_amount;
+            let floors_left = 10u8.saturating_sub(e.current_floor);
+            match best_encounter(&list, e.target_thing, open, &held, floors_left) {
+                Some(pos) => act(
+                    {
+                        let options: Vec<_> = list
+                            .iter()
+                            .map(|o| format!("{:?} +{}", o.typ, o.heroism))
+                            .collect();
+                        format!(
+                            "Expedition floor {}, heroism {}, target {}/{}: pick {:?} from [{}]",
+                            e.current_floor, e.heroism, e.target_current,
+                            e.target_amount, list[pos].typ, options.join(", ")
+                        )
+                    },
+                    Command::ExpeditionPickEncounter { pos },
+                ),
+                None => Decision::Halt(format!("no known encounter in {list:?}")),
+            }
+        }
+        ExpeditionStage::Waiting { busy_until, .. } => {
+            if glass_pays(gs, cfg, busy_until, now) {
+                act(
+                    "Skip the expedition wait with an hourglass",
+                    Command::ExpeditionSkipWait { typ: TimeSkip::Glass },
+                )
+            } else {
+                Decision::WaitUntil(
+                    busy_until + Duration::seconds(2),
+                    "expedition".into(),
+                )
+            }
+        }
+        ExpeditionStage::Finished => act("Refresh after the expedition", Command::Update),
+        ExpeditionStage::Unknown => Decision::Halt("unknown expedition stage".into()),
+    }
+}
+
+pub fn best_reward(rewards: &[Reward]) -> Option<usize> {
+    let rank = |r: &Reward| match r.typ {
+        RewardType::Mushrooms => 4,
+        RewardType::Egg => 3,
+        RewardType::XP => 2,
+        RewardType::Silver => 1,
+        _ => 0,
+    };
+    (0..rewards.len()).rev().max_by_key(|i| (rank(&rewards[*i]), rewards[*i].amount))
+}
+
+/// `target_open` is false once enough target things are collected.
+pub fn best_encounter(
+    list: &[ExpeditionEncounter],
+    target: ExpeditionThing,
+    target_open: bool,
+    held: &[ExpeditionThing],
+    floors_left: u8,
+) -> Option<usize> {
+    let value = |e: &ExpeditionEncounter| {
+        let mut v = e.heroism;
+        if target_open && e.typ == target {
+            v += 100;
+        }
+        // Things of one set share their tens digit, like bait 21 for dragon 22.
+        let (a, b) = (e.typ as i32, target as i32);
+        if target_open && a != b && a < 1000 && a / 10 == b / 10 {
+            v += 50;
+        }
+        // With the matching bounty in the bag a thing gives +10 heroism.
+        if e.typ.required_bounty().is_some_and(|b| held.contains(&b)) {
+            v += 10;
+        }
+        // So a bounty has to come first. Dummies show up on nearly every floor.
+        if let Some(things) = e.typ.is_bounty_for() {
+            let useful = (target_open && things.contains(&target))
+                || things.contains(&ExpeditionThing::Dummy1);
+            if useful && floors_left >= 2 && !held.contains(&e.typ) {
+                v += 8;
+            }
+        }
+        v
+    };
+    (0..list.len())
+        .rev()
+        .filter(|i| list[*i].typ != ExpeditionThing::Unknown)
+        .max_by_key(|i| value(&list[*i]))
+}
+
+pub fn best_expedition(list: &[AvailableExpedition], thirst: u32) -> Option<usize> {
+    (0..list.len())
+        .filter(|i| list[*i].thirst_for_adventure_sec <= thirst)
+        .min_by_key(|i| (list[*i].special.is_none(), list[*i].thirst_for_adventure_sec))
+}
+
+pub fn best_quest(
+    quests: &[Quest; 3],
+    thirst: u32,
+    free_slot: bool,
+    prio: Goal,
+) -> Option<usize> {
+    let value = |q: &Quest| {
+        let gain = match prio {
+            Goal::Xp => q.base_experience,
+            Goal::Gold => q.base_silver,
+        };
+        f64::from(gain) / f64::from(q.base_length)
+    };
+    (0..3)
+        .rev()
+        .filter(|i| {
+            let q = &quests[*i];
+            q.base_length > 0
+                && q.base_length <= thirst
+                && (q.item.is_none() || free_slot)
+        })
+        .max_by(|a, b| value(&quests[*a]).total_cmp(&value(&quests[*b])))
+}
+
+fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
+    let can_guard = gs.character.level >= GUARD_LEVEL;
+    if is_night(cfg, now) {
+        if !can_guard {
+            return nothing("night break, city guard is still locked");
+        }
+        let left = (cfg.sleep_to_hour + 24 - now.hour()) % 24;
+        let hours = left.clamp(1, 10) as u8;
+        return act(format!("City guard for the night, {hours} h"), Command::StartWork { hours });
+    }
+    let t = &gs.tavern;
+    let thirst = t.thirst_for_adventure_sec;
+    let free_slot = gs.character.inventory.free_slot().is_some();
+    match t.available_tasks() {
+        AvailableTasks::Expeditions(list) => {
+            if let Some(pos) = best_expedition(list, thirst) {
+                return act(
+                    format!(
+                        "Start expedition for {:?}, {} s",
+                        list[pos].target, list[pos].thirst_for_adventure_sec
+                    ),
+                    Command::ExpeditionStart { pos },
+                );
+            }
+            if list.is_empty() {
+                return Decision::Halt("expeditions are on but none is offered".into());
+            }
+        }
+        AvailableTasks::Quests(quests) => {
+            if let Some(quest_pos) =
+                best_quest(quests, thirst, free_slot, cfg.play.goal)
+            {
+                let q = &quests[quest_pos];
+                return act(
+                    format!(
+                        "Start quest {}: {} XP, {} silver, {} s",
+                        quest_pos + 1, q.base_experience, q.base_silver, q.base_length
+                    ),
+                    Command::StartQuest { quest_pos, overwrite_inv: false },
+                );
+            }
+            if !free_slot && quests.iter().any(|q| q.base_length <= thirst) {
+                return nothing("backpack is full and every quest drops an item");
+            }
+        }
+    }
+    let beers = t.beer_max.min(cfg.max_beers_with_mushrooms);
+    if cfg.spend_mushrooms && gs.character.mushrooms > 0 && t.beer_drunk < beers {
+        return act("Buy a beer", Command::BuyBeer);
+    }
+    // Working blocks the arena, so finish the XP fights first.
+    if !mem.disabled.contains(&Module::Arena) {
+        match arena::decide(gs, cfg, mem, now) {
+            Decision::WaitUntil(t, _) => {
+                return Decision::WaitUntil(t, "arena before city guard".into());
+            }
+            Decision::Do(_) => return nothing("arena comes first"),
+            _ => {}
+        }
+    }
+    if !can_guard {
+        return nothing("no thirst left and the city guard is still locked");
+    }
+    act("City guard for 1 h", Command::StartWork { hours: 1 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{cfg, state};
+    use super::*;
+    use sf_api::command::ExpeditionSetting;
+
+    fn command(gs: &GameState, mem: &Memory) -> Option<Command> {
+        match decide(gs, &cfg(), mem, Local::now()) {
+            Decision::Do(a) => Some(a.command),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn prefers_expeditions_then_quests() {
+        let mut gs = state();
+        let mem = Memory::default();
+        assert_eq!(command(&gs, &mem), Some(Command::ExpeditionStart { pos: 0 }));
+        gs.tavern.questing_preference = ExpeditionSetting::PreferQuests;
+        // 206 XP in 30 s beats 280 in 45 s and 163 in 60 s.
+        assert_eq!(
+            command(&gs, &mem),
+            Some(Command::StartQuest { quest_pos: 1, overwrite_inv: false })
+        );
+    }
+
+    #[test]
+    fn quest_choice_respects_priority_thirst_and_backpack() {
+        let q = state().tavern.quests;
+        use Goal::*;
+        assert_eq!(best_quest(&q, 6000, true, Xp), Some(1));
+        assert_eq!(best_quest(&q, 6000, true, Gold), Some(2));
+        // Quest 3 drops an item.
+        assert_eq!(best_quest(&q, 6000, false, Gold), Some(0));
+        assert_eq!(best_quest(&q, 10, true, Xp), None);
+    }
+
+    #[test]
+    fn encounter_choice() {
+        use ExpeditionThing::*;
+        let e = |typ, heroism| ExpeditionEncounter { typ, heroism };
+        let pick = |list: &[ExpeditionEncounter], target, open, held: &[_], left| {
+            best_encounter(list, target, open, held, left)
+        };
+        let list = [e(Socks, 5), e(Dragon, 1), e(Unicorn, 1)];
+        assert_eq!(pick(&list, Dragon, true, &[], 5), Some(1));
+        // The target is complete, so it is worth no more than its heroism.
+        assert_eq!(pick(&list, Dragon, false, &[], 5), Some(0));
+        assert_eq!(pick(&list, Klaus, true, &[UnicornBounty], 5), Some(2));
+        assert_eq!(pick(&[e(Socks, 5), e(Bait, 0)], Dragon, true, &[], 5), Some(1));
+        // Seen live: the bounty first, unless it is too late or already there.
+        let live = [e(Dummy1, 1), e(DummyBounty, 0), e(Dummy1, 1)];
+        assert_eq!(pick(&live, ToiletPaper, false, &[], 5), Some(1));
+        assert_eq!(pick(&live, ToiletPaper, false, &[], 1), Some(0));
+        assert_eq!(pick(&live, ToiletPaper, false, &[DummyBounty], 5), Some(0));
+        assert_eq!(pick(&[e(Unknown, 9)], Klaus, true, &[], 5), None);
+    }
+
+    #[test]
+    fn reward_choice() {
+        let r = |typ, amount| Reward { typ, amount };
+        let list = [
+            r(RewardType::Silver, 900),
+            r(RewardType::XP, 5),
+            r(RewardType::Mushrooms, 1),
+        ];
+        assert_eq!(best_reward(&list), Some(2));
+        assert_eq!(best_reward(&list[..2]), Some(1));
+        assert_eq!(best_reward(&[]), None);
+    }
+
+    #[test]
+    fn a_finished_expedition_counts_as_idle() {
+        let mut gs = state();
+        gs.tavern.current_action = CurrentAction::Expedition;
+        assert_eq!(
+            command(&gs, &Memory::default()),
+            Some(Command::ExpeditionStart { pos: 0 })
+        );
+    }
+
+    #[test]
+    fn no_thirst_left_means_arena_then_work() {
+        let now = Local::now();
+        let mut gs = state();
+        gs.tavern.thirst_for_adventure_sec = 0;
+        let mut mem = Memory::default();
+        // The arena module acts first.
+        assert_eq!(command(&gs, &mem), None);
+        // Arena is locked, so go to work.
+        mem.arena_checked = Some(now);
+        assert_eq!(command(&gs, &mem), None);
+        gs.character.level = 12;
+        assert_eq!(command(&gs, &mem), Some(Command::StartWork { hours: 1 }));
+    }
+
+    #[test]
+    fn running_quest_uses_a_glass_only_for_long_waits() {
+        let now = Local::now();
+        let mut gs = state();
+        let mut at = |secs| {
+            gs.tavern.current_action = CurrentAction::Quest {
+                quest_idx: 0,
+                busy_until: now + Duration::seconds(secs),
+            };
+            decide(&gs, &cfg(), &Memory::default(), now)
+        };
+        assert!(matches!(at(30), Decision::WaitUntil(..)));
+        let Decision::Do(a) = at(300) else { panic!() };
+        assert_eq!(a.command, Command::FinishQuest { skip: Some(TimeSkip::Glass) });
+        let Decision::Do(a) = at(-5) else { panic!() };
+        assert_eq!(a.command, Command::FinishQuest { skip: None });
+    }
+}

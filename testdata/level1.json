@@ -1,0 +1,1670 @@
+{
+  "character": {
+    "player_id": 1000,
+    "name": "Testchar",
+    "level": 1,
+    "silver": 100,
+    "mushrooms": 30,
+    "class": "PlagueDoctor",
+    "race": "Dwarf",
+    "portrait": {
+      "gender": "Male",
+      "hair_color": 4,
+      "hair": 1,
+      "mouth": 4,
+      "brows": 5,
+      "eyes": 4,
+      "beards": 3,
+      "nose": 2,
+      "ears": 4,
+      "extra": 13,
+      "horns": 0,
+      "special_portrait": 0
+    },
+    "description": "",
+    "experience": 0,
+    "next_level_xp": 400,
+    "honor": 100,
+    "rank": 897175,
+    "inventory": {
+      "backpack": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "equipment": {
+      "Hat": null,
+      "BreastPlate": null,
+      "Gloves": null,
+      "FootWear": null,
+      "Amulet": null,
+      "Belt": null,
+      "Ring": null,
+      "Talisman": null,
+      "Weapon": {
+        "typ": {
+          "Weapon": {
+            "min_dmg": 2,
+            "max_dmg": 6
+          }
+        },
+        "price": 1,
+        "mushroom_price": 0,
+        "full_model_id": 1,
+        "model_id": 1,
+        "class": "Warrior",
+        "type_specific_val": 2,
+        "attributes": {
+          "Strength": 0,
+          "Dexterity": 0,
+          "Intelligence": 0,
+          "Constitution": 0,
+          "Luck": 0
+        },
+        "gem_slot": null,
+        "rune": null,
+        "enchantment": null,
+        "color": 4,
+        "upgrade_count": 0,
+        "item_quality": 1,
+        "is_washed": false
+      },
+      "Shield": null
+    },
+    "mannequin": null,
+    "active_potions": [
+      null,
+      null,
+      null
+    ],
+    "armor": 0,
+    "min_damage": 2,
+    "max_damage": 6,
+    "attribute_basis": {
+      "Strength": 11,
+      "Dexterity": 15,
+      "Intelligence": 10,
+      "Constitution": 16,
+      "Luck": 13
+    },
+    "attribute_additions": {
+      "Strength": 0,
+      "Dexterity": 0,
+      "Intelligence": 0,
+      "Constitution": 0,
+      "Luck": 0
+    },
+    "attribute_times_bought": {
+      "Strength": 0,
+      "Dexterity": 0,
+      "Intelligence": 0,
+      "Constitution": 0,
+      "Luck": 0
+    },
+    "mount": null,
+    "mount_end": null,
+    "mount_dragon_refund": 30,
+    "scrapbook": null,
+    "relations": []
+  },
+  "tavern": {
+    "quests": [
+      {
+        "base_length": 45,
+        "base_silver": 67,
+        "base_experience": 280,
+        "item": null,
+        "location_id": "Magmaron",
+        "monster_id": 91
+      },
+      {
+        "base_length": 30,
+        "base_silver": 31,
+        "base_experience": 206,
+        "item": null,
+        "location_id": "SprawlingJungle",
+        "monster_id": 34
+      },
+      {
+        "base_length": 60,
+        "base_silver": 201,
+        "base_experience": 163,
+        "item": {
+          "typ": "Hat",
+          "price": 33,
+          "mushroom_price": 0,
+          "full_model_id": 1001,
+          "model_id": 1,
+          "class": "Mage",
+          "type_specific_val": 5,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 3,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 2,
+          "upgrade_count": 0,
+          "item_quality": 2,
+          "is_washed": false
+        },
+        "location_id": "SprawlingJungle",
+        "monster_id": 34
+      }
+    ],
+    "thirst_for_adventure_sec": 6000,
+    "mushroom_skip_allowed": false,
+    "beer_drunk": 0,
+    "quicksand_glasses": 100,
+    "current_action": "Idle",
+    "guard_wage": 50,
+    "toilet": {
+      "aura": 0,
+      "mana_currently": 0,
+      "mana_total": 0,
+      "sacrifices_left": 2
+    },
+    "dice_game": {
+      "remaining": 10,
+      "next_free": null,
+      "current_dice": [],
+      "reward": null
+    },
+    "expeditions": {
+      "start": "2026-12-18T14:28:27+01:00",
+      "end": "2026-12-20T14:28:27+01:00",
+      "available": [
+        {
+          "target": "ToiletPaper",
+          "thirst_for_adventure_sec": 75,
+          "location_1": "BlackWaterSwamp",
+          "location_2": "SprawlingJungle",
+          "special": null
+        },
+        {
+          "target": "ToiletPaper",
+          "thirst_for_adventure_sec": 75,
+          "location_1": "ShadowrockMountain",
+          "location_2": "MoldyForest",
+          "special": null
+        }
+      ],
+      "active": null
+    },
+    "questing_preference": "PreferExpeditions",
+    "gamble_result": null,
+    "beer_max": 10
+  },
+  "arena": {
+    "enemy_ids": [
+      0,
+      0,
+      0
+    ],
+    "next_free_fight": "2026-12-19T13:23:07+01:00",
+    "fights_for_xp": 0
+  },
+  "last_fight": null,
+  "shops": {
+    "Weapon": {
+      "typ": "Weapon",
+      "items": [
+        {
+          "typ": {
+            "Weapon": {
+              "min_dmg": 1,
+              "max_dmg": 7
+            }
+          },
+          "price": 67,
+          "mushroom_price": 0,
+          "full_model_id": 2,
+          "model_id": 2,
+          "class": "Warrior",
+          "type_specific_val": 1,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 2,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 3,
+          "upgrade_count": 0,
+          "item_quality": 1,
+          "is_washed": false
+        },
+        {
+          "typ": {
+            "Weapon": {
+              "min_dmg": 7,
+              "max_dmg": 13
+            }
+          },
+          "price": 117,
+          "mushroom_price": 1,
+          "full_model_id": 4,
+          "model_id": 4,
+          "class": "Warrior",
+          "type_specific_val": 7,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 0,
+            "Constitution": 6,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 1,
+          "upgrade_count": 0,
+          "item_quality": 4,
+          "is_washed": false
+        },
+        {
+          "typ": "BreastPlate",
+          "price": 113,
+          "mushroom_price": 0,
+          "full_model_id": 1001,
+          "model_id": 1,
+          "class": "Mage",
+          "type_specific_val": 4,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 0,
+            "Constitution": 3,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 2,
+          "upgrade_count": 0,
+          "item_quality": 2,
+          "is_washed": false
+        },
+        {
+          "typ": "BreastPlate",
+          "price": 116,
+          "mushroom_price": 0,
+          "full_model_id": 1001,
+          "model_id": 1,
+          "class": "Mage",
+          "type_specific_val": 4,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 3,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 5,
+          "upgrade_count": 0,
+          "item_quality": 2,
+          "is_washed": false
+        },
+        {
+          "typ": "BreastPlate",
+          "price": 135,
+          "mushroom_price": 0,
+          "full_model_id": 1001,
+          "model_id": 1,
+          "class": "Mage",
+          "type_specific_val": 4,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 3,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 1,
+          "upgrade_count": 0,
+          "item_quality": 2,
+          "is_washed": false
+        },
+        {
+          "typ": "Gloves",
+          "price": 128,
+          "mushroom_price": 0,
+          "full_model_id": 1001,
+          "model_id": 1,
+          "class": "Mage",
+          "type_specific_val": 5,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 3,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 2,
+          "upgrade_count": 0,
+          "item_quality": 2,
+          "is_washed": false
+        }
+      ]
+    },
+    "Magic": {
+      "typ": "Magic",
+      "items": [
+        {
+          "typ": {
+            "Potion": {
+              "typ": "Dexterity",
+              "size": "Small",
+              "expires": null
+            }
+          },
+          "price": 18,
+          "mushroom_price": 0,
+          "full_model_id": 2,
+          "model_id": 2,
+          "class": null,
+          "type_specific_val": 0,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 1,
+          "upgrade_count": 0,
+          "item_quality": 1,
+          "is_washed": false
+        },
+        {
+          "typ": "Ring",
+          "price": 50,
+          "mushroom_price": 0,
+          "full_model_id": 7,
+          "model_id": 7,
+          "class": null,
+          "type_specific_val": 0,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 2,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 5,
+          "upgrade_count": 0,
+          "item_quality": 1,
+          "is_washed": false
+        },
+        {
+          "typ": "Ring",
+          "price": 75,
+          "mushroom_price": 1,
+          "full_model_id": 2,
+          "model_id": 2,
+          "class": null,
+          "type_specific_val": 0,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 6
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 2,
+          "upgrade_count": 0,
+          "item_quality": 4,
+          "is_washed": false
+        },
+        {
+          "typ": {
+            "Potion": {
+              "typ": "Dexterity",
+              "size": "Small",
+              "expires": null
+            }
+          },
+          "price": 18,
+          "mushroom_price": 0,
+          "full_model_id": 2,
+          "model_id": 2,
+          "class": null,
+          "type_specific_val": 0,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 1,
+          "upgrade_count": 0,
+          "item_quality": 5,
+          "is_washed": false
+        },
+        {
+          "typ": {
+            "Potion": {
+              "typ": "Intelligence",
+              "size": "Small",
+              "expires": null
+            }
+          },
+          "price": 18,
+          "mushroom_price": 0,
+          "full_model_id": 3,
+          "model_id": 3,
+          "class": null,
+          "type_specific_val": 0,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 2,
+          "upgrade_count": 0,
+          "item_quality": 1,
+          "is_washed": false
+        },
+        {
+          "typ": {
+            "Potion": {
+              "typ": "Dexterity",
+              "size": "Small",
+              "expires": null
+            }
+          },
+          "price": 18,
+          "mushroom_price": 0,
+          "full_model_id": 2,
+          "model_id": 2,
+          "class": null,
+          "type_specific_val": 0,
+          "attributes": {
+            "Strength": 0,
+            "Dexterity": 0,
+            "Intelligence": 0,
+            "Constitution": 0,
+            "Luck": 0
+          },
+          "gem_slot": null,
+          "rune": null,
+          "enchantment": null,
+          "color": 1,
+          "upgrade_count": 0,
+          "item_quality": 1,
+          "is_washed": false
+        }
+      ]
+    }
+  },
+  "shop_item_lvl": 4,
+  "guild": null,
+  "specials": {
+    "events": {
+      "active": [
+        "AssemblyOfAwesomeAnimals",
+        "WitchesDance",
+        "ForgeFrenzyFestival",
+        "FantasticFortressFestivity",
+        "TidyToiletTime",
+        "GloriousGoldGalore",
+        "DaysOfDoomedSouls"
+      ],
+      "sales": {
+        "BlackFriday": false,
+        "PreChristmas": false
+      },
+      "ends": "2026-12-20T23:59:00+01:00"
+    },
+    "tasks": {
+      "daily": {
+        "tasks": [
+          {
+            "typ": "LeaseMount",
+            "current": 0,
+            "target": 1,
+            "point_reward": 1
+          },
+          {
+            "typ": {
+              "Upgrade": "Dexterity"
+            },
+            "current": 0,
+            "target": 5,
+            "point_reward": 3
+          },
+          {
+            "typ": {
+              "Upgrade": "Constitution"
+            },
+            "current": 0,
+            "target": 5,
+            "point_reward": 2
+          },
+          {
+            "typ": "BuyWeaponInWeaponsShop",
+            "current": 0,
+            "target": 1,
+            "point_reward": 3
+          },
+          {
+            "typ": "SpinWheelOfFortune",
+            "current": 0,
+            "target": 5,
+            "point_reward": 2
+          },
+          {
+            "typ": "WinFightsInArena",
+            "current": 0,
+            "target": 10,
+            "point_reward": 2
+          },
+          {
+            "typ": "DefeatGambler",
+            "current": 0,
+            "target": 3,
+            "point_reward": 1
+          },
+          {
+            "typ": "DrinkBeer",
+            "current": 0,
+            "target": 1,
+            "point_reward": 2
+          },
+          {
+            "typ": "RequestNewGoods",
+            "current": 0,
+            "target": 1,
+            "point_reward": 1
+          },
+          {
+            "typ": "JoinOrCreateGuild",
+            "current": 0,
+            "target": 1,
+            "point_reward": 2
+          },
+          {
+            "typ": "UpgradeAnyGuildSkill",
+            "current": 0,
+            "target": 1,
+            "point_reward": 1
+          },
+          {
+            "typ": {
+              "DefeatMonstersLightDungeon": "TrainingCamp"
+            },
+            "current": 0,
+            "target": 10,
+            "point_reward": 3
+          },
+          {
+            "typ": "ClaimNewCustomerPack",
+            "current": 0,
+            "target": 1,
+            "point_reward": 1
+          }
+        ],
+        "rewards": [
+          {
+            "opened": false,
+            "required_points": 1,
+            "rewards": [
+              {
+                "typ": "XP",
+                "amount": 133
+              }
+            ]
+          },
+          {
+            "opened": false,
+            "required_points": 10,
+            "rewards": [
+              {
+                "typ": "XP",
+                "amount": 133
+              }
+            ]
+          },
+          {
+            "opened": false,
+            "required_points": 20,
+            "rewards": [
+              {
+                "typ": "Silver",
+                "amount": 400
+              },
+              {
+                "typ": "Mushrooms",
+                "amount": 10
+              }
+            ]
+          }
+        ]
+      },
+      "event": {
+        "theme": "Unknown",
+        "start": null,
+        "end": null,
+        "tasks": [],
+        "rewards": [
+          {
+            "opened": false,
+            "required_points": 0,
+            "rewards": []
+          },
+          {
+            "opened": false,
+            "required_points": 0,
+            "rewards": []
+          },
+          {
+            "opened": false,
+            "required_points": 0,
+            "rewards": []
+          }
+        ]
+      }
+    },
+    "calendar": {
+      "collected": 0,
+      "rewards": [
+        {
+          "typ": {
+            "Attribute": "Strength"
+          },
+          "amount": 1
+        },
+        {
+          "typ": "TenQuicksandGlasses",
+          "amount": 1
+        },
+        {
+          "typ": "Wood",
+          "amount": 1
+        },
+        {
+          "typ": {
+            "Fruit": "Shadow"
+          },
+          "amount": 5
+        },
+        {
+          "typ": "Experience",
+          "amount": 1
+        },
+        {
+          "typ": "TenQuicksandGlasses",
+          "amount": 2
+        },
+        {
+          "typ": {
+            "Potion": "EternalLife"
+          },
+          "amount": 1
+        },
+        {
+          "typ": "Stone",
+          "amount": 1
+        },
+        {
+          "typ": "Wood",
+          "amount": 2
+        },
+        {
+          "typ": {
+            "Potion": "Luck"
+          },
+          "amount": 1
+        },
+        {
+          "typ": {
+            "Potion": "Strength"
+          },
+          "amount": 1
+        },
+        {
+          "typ": "Silver",
+          "amount": 1
+        },
+        {
+          "typ": "Wood",
+          "amount": 3
+        },
+        {
+          "typ": "Arcane",
+          "amount": 1
+        },
+        {
+          "typ": {
+            "Potion": "Intelligence"
+          },
+          "amount": 1
+        },
+        {
+          "typ": "Souls",
+          "amount": 1
+        },
+        {
+          "typ": "TenQuicksandGlasses",
+          "amount": 3
+        },
+        {
+          "typ": "Runes",
+          "amount": 1
+        },
+        {
+          "typ": "Souls",
+          "amount": 2
+        },
+        {
+          "typ": "LevelUp",
+          "amount": 1
+        }
+      ],
+      "next_possible": "2026-12-20T00:00:01+01:00"
+    },
+    "wheel": {
+      "lucky_coins": 0,
+      "spins_today": 0,
+      "next_free_spin": null,
+      "result": null
+    },
+    "advent_calendar": null
+  },
+  "dungeons": {
+    "next_free_fight": null,
+    "light": {
+      "DesecratedCatacombs": "Locked",
+      "MinesOfGloria": "Locked",
+      "RuinsOfGnark": "Locked",
+      "CutthroatGrotto": "Locked",
+      "EmeraldScaleAltar": "Locked",
+      "ToxicTree": "Locked",
+      "MagmaStream": "Locked",
+      "FrostBloodTemple": "Locked",
+      "PyramidsofMadness": "Locked",
+      "BlackSkullFortress": "Locked",
+      "CircusOfHorror": "Locked",
+      "Hell": "Locked",
+      "The13thFloor": "Locked",
+      "Easteros": "Locked",
+      "Tower": "Locked",
+      "TimeHonoredSchoolofMagic": "Locked",
+      "Hemorridor": "Locked",
+      "NordicGods": "Locked",
+      "MountOlympus": "Locked",
+      "TavernoftheDarkDoppelgangers": "Locked",
+      "DragonsHoard": "Locked",
+      "HouseOfHorrors": "Locked",
+      "ThirdLeagueOfSuperheroes": "Locked",
+      "DojoOfChildhoodHeroes": "Locked",
+      "MonsterGrotto": "Locked",
+      "CityOfIntrigues": "Locked",
+      "SchoolOfMagicExpress": "Locked",
+      "AshMountain": "Locked",
+      "PlayaGamesHQ": "Locked",
+      "TrainingCamp": "Locked",
+      "Sandstorm": "Locked",
+      "ArcadeOfTheOldPixelIcons": "Locked",
+      "TheServerRoom": "Locked",
+      "WorkshopOfTheHunters": "Locked",
+      "RetroTVLegends": "Locked",
+      "MeetingRoom": "Locked"
+    },
+    "shadow": {
+      "DesecratedCatacombs": "Locked",
+      "MinesOfGloria": "Locked",
+      "RuinsOfGnark": "Locked",
+      "CutthroatGrotto": "Locked",
+      "EmeraldScaleAltar": "Locked",
+      "ToxicTree": "Locked",
+      "MagmaStream": "Locked",
+      "FrostBloodTemple": "Locked",
+      "PyramidsOfMadness": "Locked",
+      "BlackSkullFortress": "Locked",
+      "CircusOfHorror": "Locked",
+      "Hell": "Locked",
+      "The13thFloor": "Locked",
+      "Easteros": "Locked",
+      "Twister": "Locked",
+      "TimeHonoredSchoolOfMagic": "Locked",
+      "Hemorridor": "Locked",
+      "ContinuousLoopofIdols": "Locked",
+      "NordicGods": "Locked",
+      "MountOlympus": "Locked",
+      "TavernOfTheDarkDoppelgangers": "Locked",
+      "DragonsHoard": "Locked",
+      "HouseOfHorrors": "Locked",
+      "ThirdLeagueofSuperheroes": "Locked",
+      "DojoOfChildhoodHeroes": "Locked",
+      "MonsterGrotto": "Locked",
+      "CityOfIntrigues": "Locked",
+      "SchoolOfMagicExpress": "Locked",
+      "AshMountain": "Locked",
+      "PlayaGamesHQ": "Locked",
+      "ArcadeOfTheOldPixelIcons": "Locked",
+      "TheServerRoom": "Locked",
+      "WorkshopOfTheHunters": "Locked",
+      "RetroTVLegends": "Locked",
+      "MeetingRoom": "Locked"
+    },
+    "portal": null,
+    "companions": null
+  },
+  "underworld": null,
+  "fortress": null,
+  "pets": null,
+  "hellevator": {
+    "start": null,
+    "end": null,
+    "collect_time_end": null,
+    "active": null
+  },
+  "legendary_dungeon": {
+    "theme": "LordOfTheThings",
+    "start": "2026-12-18T16:00:00+01:00",
+    "end": "2026-12-27T20:00:00+01:00",
+    "close": "2026-12-28T20:00:00+01:00",
+    "active": null
+  },
+  "blacksmith": {
+    "metal": 9,
+    "arcane": 0,
+    "dismantle_left": 15,
+    "last_dismantled": null
+  },
+  "witch": null,
+  "achievements": [
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    },
+    {
+      "achieved": false,
+      "progress": 0
+    }
+  ],
+  "deeds": {
+    "unlocked": {
+      "None": false,
+      "SoulEaterBronze": false,
+      "SoulEaterSilver": false,
+      "SoulEaterGold": false,
+      "PvPGladiatorBronze": false,
+      "PvPGladiatorSilver": false,
+      "PvPGladiatorGold": false,
+      "DungeonMasterBronze": false,
+      "DungeonMasterSilver": false,
+      "DungeonMasterGold": false,
+      "DungeonJesusBronze": false,
+      "DungeonJesusSilver": false,
+      "DungeonJesusGold": false,
+      "LuckOrGloryBronze": false,
+      "LuckOrGlorySilver": false,
+      "LuckOrGloryGold": false,
+      "FortressArchitectBronze": false,
+      "FortressArchitectSilver": false,
+      "FortressArchitectGold": false,
+      "FortressStonedBronze": false,
+      "FortressStonedSilver": false,
+      "FortressStonedGold": false,
+      "RepDigitBronze": false,
+      "RepDigitSilver": false,
+      "RepDigitGold": false,
+      "SleepNEarnBronze": false,
+      "SleepNEarnSilver": false,
+      "SleepNEarnGold": false,
+      "HeroPointsBronze": false,
+      "HeroPointsSilver": false,
+      "HeroPointsGold": false,
+      "FortyTwoHeroPointsBronze": false,
+      "FortyTwoHeroPointsSilver": false,
+      "FortyTwoHeroPointsGold": false,
+      "BeersBronze": false,
+      "BeersSilver": false,
+      "BeersGold": false,
+      "AttributesStrengthBronze": false,
+      "AttributesStrengthSilver": false,
+      "AttributesStrengthGold": false,
+      "AttributesDexterityBronze": false,
+      "AttributesDexteritySilver": false,
+      "AttributesDexterityGold": false,
+      "AttributeIntelligenceBronze": false,
+      "AttributeIntelligenceSilver": false,
+      "AttributeIntelligenceGold": false,
+      "WhirlwindWillyBronze": false,
+      "WhirlwindWillySilver": false,
+      "WhirlwindWillyGold": false,
+      "GoldDiggerBronze": false,
+      "GoldDiggerSilver": false,
+      "GoldDiggerGold": false,
+      "ImmortalLegendBronze": false,
+      "ImmortalLegendSilver": false,
+      "ImmortalLegendGold": false,
+      "HellevatorPentagramBronze": false,
+      "HellevatorPentagramSilver": false,
+      "HellevatorPentagramGold": false,
+      "AchieverBronze": false,
+      "AchieverSilver": false,
+      "AchieverGold": false,
+      "BrewmasterBronze": false,
+      "BrewmasterSilver": false,
+      "BrewmasterGold": false,
+      "DiceGameCloverBronze": false,
+      "DiceGameCloverSilver": false,
+      "DiceGameCloverGold": false,
+      "ProfessorGadgetBronze": false,
+      "ProfessorGadgetSilver": false,
+      "ProfessorGadgetGold": false,
+      "GuildOneForAllBronze": false,
+      "GuildOneForAllSilver": false,
+      "GuildOneForAllGold": false,
+      "PetTamerBronze": false,
+      "PetTamerSilver": false,
+      "PetTamerGold": false,
+      "EpicOutfitBronze": false,
+      "EpicOutfitSilver": false,
+      "EpicOutfitGold": false,
+      "ToiletHaloBronze": false,
+      "ToiletHaloSilver": false,
+      "ToiletHaloGold": false,
+      "CollectionRaffToothBronze": false,
+      "CollectionRaffToothSilver": false,
+      "CollectionRaffToothGold": false,
+      "RunesSecretSignBronze": false,
+      "RunesSecretSignSilver": false,
+      "RunesSecretSignGold": false,
+      "UnderworldDeepDigBronze": false,
+      "UnderworldDeepDigSilver": false,
+      "UnderworldDeepDigGold": false,
+      "FortressMisfortuneBronze": false,
+      "FortressMisfortuneSilver": false,
+      "FortressMisfortuneGold": false,
+      "GoldieBronze": false,
+      "GoldieSilver": false,
+      "GoldieGold": false,
+      "WitchCauldronBronze": false,
+      "WitchCauldronSilver": false,
+      "WitchCauldronGold": false,
+      "PizzaFunghiBronze": false,
+      "PizzaFunghiSilver": false,
+      "PizzaFunghiGold": false,
+      "GoblinLoveBronze": false,
+      "GoblinLoveSilver": false,
+      "GoblinLoveGold": false,
+      "EquestrianismBronze": false,
+      "EquestrianismSilver": false,
+      "EquestrianismGold": false,
+      "GuildDailyHeroBronze": false,
+      "GuildDailyHeroSilver": false,
+      "GuildDailyHeroGold": false,
+      "PetPlushRumbleBronze": false,
+      "PetPlushRumbleSilver": false,
+      "PetPlushRumbleGold": false,
+      "ManOfHonorBronze": false,
+      "ManOfHonorSilver": false,
+      "ManOfHonorGold": false,
+      "PizzaFunghi2Bronze": false,
+      "PizzaFunghi2Silver": false,
+      "PizzaFunghi2Gold": false,
+      "Unknown": false
+    }
+  },
+  "idle_game": null,
+  "pending_unlocks": [],
+  "hall_of_fames": {
+    "players_total": 904628,
+    "players": [],
+    "guilds_total": null,
+    "guilds": [],
+    "fortresses_total": null,
+    "fortresses": [],
+    "pets_total": null,
+    "pets": [],
+    "hellevator_total": null,
+    "hellevator": [],
+    "underworlds_total": null,
+    "underworlds": []
+  },
+  "lookup": {
+    "players": {},
+    "name_to_id": {},
+    "guilds": {}
+  },
+  "mail": {
+    "combat_log": [],
+    "inbox_capacity": 100,
+    "inbox": [],
+    "news_inbox": [
+      {
+        "news_id": 1795518000,
+        "title": "Join the Official New Shakes & Fidget Discord!",
+        "date": "2026-11-24T11:00:00+01:00",
+        "read": false
+      },
+      {
+        "news_id": 1795698000,
+        "title": "Winter Wonderland - Softly fall the snowflakes!",
+        "date": "2026-11-26T13:00:00+01:00",
+        "read": false
+      },
+      {
+        "news_id": 1796204700,
+        "title": "Monthly Event News - December",
+        "date": "2026-12-02T09:45:00+01:00",
+        "read": false
+      },
+      {
+        "news_id": 1797588000,
+        "title": "The festival of thieves is coming!",
+        "date": "2026-12-18T10:00:00+01:00",
+        "read": false
+      }
+    ],
+    "claimables": [],
+    "open_msg": null,
+    "open_claimable": null
+  },
+  "special_event": null,
+  "world_boss": null,
+  "language": "English",
+  "last_request_timestamp": 1797690509,
+  "server_time_diff": 0
+}

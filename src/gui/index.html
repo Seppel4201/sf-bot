@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>SF-Bot Leitstand</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#12191b);--ink:light-dark(#16211f,#e6ecea);--dim:light-dark(#56645f,#9fb0ab);--line:light-dark(#d7dedb,#2b3836);--soft:light-dark(#eef3f1,#1a2426);--side:#103c3a;--gold:#f0b429;--ok:light-dark(#1b7a43,#63cf92);--bad:light-dark(#b3261e,#ff8f85)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template-columns:250px minmax(0,1fr);background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+nav{background:var(--side);color:#e9f2ef;overflow-y:auto;padding:18px 10px 24px}
+nav h1{font-size:19px;margin:0 10px 2px}
+nav .who{margin:0 10px 14px;font-size:13px;color:#b9d0ca}
+#pick{margin:0 10px 12px;width:calc(100% - 20px);background:#0b2c2a;color:#fff;border-color:#2f615c}
+nav details{margin-bottom:4px}
+nav summary{cursor:pointer;padding:8px 10px;font-weight:600;border-radius:6px}
+nav button{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:7px 10px 7px 26px;border-radius:6px;cursor:pointer}
+nav button:hover,nav summary:hover{background:#ffffff1a}
+nav button[aria-current]{background:var(--gold);color:#1d1a0c;font-weight:600}
+nav small{opacity:.7;font-weight:400}
+main{display:flex;flex-direction:column;overflow:hidden}
+#bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 26px;border-bottom:1px solid var(--line);background:var(--soft)}
+#bar b{font-variant-numeric:tabular-nums}
+#bar .grow{flex:1}
+#view{overflow:auto;padding:22px 26px 48px;flex:1}
+#view>*{max-width:1000px}
+h2{font-size:27px;line-height:1.15;margin:0 0 6px}
+h3{font-size:17px;margin:28px 0 8px}
+.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.dot::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:7px}
+table{border-collapse:collapse;width:100%}
+.wrap{overflow-x:auto}
+th,td{text-align:left;padding:8px 14px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--dim);font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.facts{display:flex;flex-wrap:wrap;gap:14px 40px;margin:16px 0}
+.facts div{font-size:13px;color:var(--dim)}
+.facts strong{display:block;font-size:25px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.meter{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--gold)}
+.btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.btn.go{background:#16694d;border-color:#16694d;color:#fff}.btn.halt{background:#b3261e;border-color:#b3261e;color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font:13px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+label.row{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+label.row span small{display:block;color:var(--dim)}
+input,select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+input[type=checkbox]{width:22px;height:22px;justify-self:end;accent-color:#16694d}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
+.tools label{font-size:13px;color:var(--dim)}.tools input{display:block;width:130px}
+.note{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:12px 14px;margin:14px 0}
+#msg{position:fixed;right:20px;bottom:20px;background:#16211f;color:#fff;padding:12px 16px;border-radius:8px;max-width:420px}
+#msg:empty{display:none}
+@media(max-width:720px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{max-height:38vh}#view,#bar{padding-inline:16px}label.row{grid-template-columns:minmax(0,1fr) 110px}}
+</style>
+</head>
+<body>
+<nav aria-label="Menü"><h1>SF-Bot</h1><p class="who" id="who">Lade …</p><select id="pick" aria-label="Charakter"></select><div id="menu"></div></nav>
+<main><div id="bar"></div><div id="view" tabindex="-1"></div></main>
+<div id="msg" role="status"></div>
+<script>
+{
+// Everything from the server goes through text nodes, never through markup.
+const h=(tag,attrs,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list')e[k]=v;else e.setAttribute(k,v)}for(const c of kids.flat(9))if(c!=null&&c!==false)e.append(c.nodeType?c:String(c));return e};
+const num=n=>n==null?'–':Number(n).toLocaleString('de-DE');
+const when=t=>t?new Date(t).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
+const ATTR={Strength:'Stärke',Dexterity:'Geschicklichkeit',Intelligence:'Intelligenz',Constitution:'Ausdauer',Luck:'Glück',All:'Alle Attribute',Legendary:'Legendär',EternalLife:'Ewiges Leben'};
+const CLASS={Warrior:'Krieger',Mage:'Magier',Scout:'Kundschafter',Assassin:'Assassine',BattleMage:'Kampfmagier',Berserker:'Berserker',DemonHunter:'Dämonenjäger',Druid:'Druide',Bard:'Barde',Necromancer:'Nekromant',Paladin:'Paladin',PlagueDoctor:'Pestdoktor',BloodWeaver:'Blood Weaver'};
+const SLOT={Hat:'Kopf',BreastPlate:'Brust',Gloves:'Hände',FootWear:'Füße',Amulet:'Amulett',Belt:'Gürtel',Ring:'Ring',Talisman:'Talisman',Weapon:'Waffe',Shield:'Schild'};
+const MOUNT={Cow:'Kuh',Horse:'Pferd',Tiger:'Tiger',Dragon:'Drache'};
+const MOD={Rewards:'Belohnungen',Items:'Rucksack',Gems:'Edelsteine',Mount:'Reittier',Shop:'Laden',Training:'Training',Arena:'Arena',Dungeons:'Dungeons',Tavern:'Taverne',Legendary:'Legendary Dungeon'};
+const KIND={do:'würde tun',wait:'wartet',nothing:'nichts zu tun',halt:'Stopp',preview:'nur Vorschau'};
+let S=null,page=location.hash.slice(1)||'overview',dirty=false;
+const C=()=>S.state.character;
+
+const typ=i=>typeof i.typ==='string'?[i.typ,{}]:Object.entries(i.typ)[0];
+const itemName=i=>{const[t,v]=typ(i);if(t==='Potion')return`Trank ${ATTR[v.typ]||v.typ} (${v.size})`;if(t==='Gem')return`Edelstein ${ATTR[v.typ]||v.typ} +${num(v.value)}`;return(SLOT[t]||t)+(t==='Weapon'?` ${v.min_dmg}–${v.max_dmg}`:'')};
+const rarity=i=>i.model_id>=90?'Legendär':i.model_id>=50?'Episch':'Normal';
+const stats=i=>Object.entries(i.attributes).filter(e=>e[1]).map(([a,v])=>`${ATTR[a]} +${num(v)}`).join(', ')||'–';
+const socket=i=>!i||!i.gem_slot?'–':i.gem_slot==='Empty'?'leer':`${ATTR[i.gem_slot.Filled.typ]||i.gem_slot.Filled.typ} +${num(i.gem_slot.Filled.value)}`;
+const table=(head,rows,empty)=>rows.length?h('div',{className:'wrap'},h('table',{},h('thead',{},h('tr',{},head.map(c=>h('th',{className:c[0]==='#'?'n':''},c.replace('#',''))))),h('tbody',{},rows.map(r=>h('tr',{},r.map((c,i)=>h('td',{className:head[i][0]==='#'?'n':''},c))))))):h('p',{className:'dim'},empty||'Keine Einträge.');
+const facts=list=>h('div',{className:'facts'},list.map(([k,v])=>h('div',{},h('strong',{},v),k)));
+const planOf=m=>S.plan.find(p=>p.module===m);
+const next=m=>{const p=planOf(m);return h('p',{className:'note'},h('b',{},KIND[p.kind]+': '),p.text,p.until?` (bis ${when(p.until)})`:'')};
+const meter=(v,max)=>h('div',{className:'meter'},h('i',{style:`width:${Math.min(100,max?100*v/max:0)}%`}));
+
+async function send(path,body){try{const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-SF-Bot':'1'},body:JSON.stringify(body||{})});if(!r.ok)throw Error(await r.text());return true}catch(e){say('Fehler: '+e.message);return false}}
+let timer;const say=t=>{msg.textContent=t;clearTimeout(timer);timer=setTimeout(()=>msg.textContent='',6000)};
+
+const lim=JSON.parse(localStorage.getItem('limits')||'{"a":"25","m":"20"}');
+function control(){
+  const set=(k)=>e=>{lim[k]=e.target.value;localStorage.setItem('limits',JSON.stringify(lim))};
+  const live=!S.config.dry_run,n=v=>v===''?null:Math.max(1,Math.floor(Number(v)));
+  return[h('div',{className:'tools'},
+    h('label',{},'Höchstens Aktionen',h('input',{id:'maxA',type:'number',min:1,value:lim.a,placeholder:'ohne Limit',oninput:set('a')})),
+    h('label',{},'Höchstens Minuten',h('input',{id:'maxM',type:'number',min:1,value:lim.m,placeholder:'ohne Limit',oninput:set('m')})),
+    h('button',{id:'go',className:'btn go',disabled:S.running!=null||!live,onclick:async()=>{if(!confirm('Der Bot spielt jetzt wirklich mit '+(S.state?C().name:'deinem Charakter')+'. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('start',{character:S.id,max_actions:n(lim.a),max_minutes:n(lim.m)})){say('Bot startet …');setTimeout(load,2500)}}},'Bot starten'),
+    h('button',{id:'halt',className:'btn halt',disabled:S.running==null,onclick:async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(load,1500)}}},'Stoppen'),
+    h('button',{id:'fresh',className:'btn',disabled:S.running!=null,onclick:async()=>{if(await send('refresh')){say('Spielstand wird geholt …');setTimeout(load,5000)}}},'Spielstand holen')),
+   !live&&h('p',{className:'note'},h('b',{},'Trockenlauf ist an. '),'Zum echten Spielen unter Einstellungen ausschalten.'),
+   h('p',{className:'dim'},'Leeres Feld heißt ohne Limit. Während der Bot läuft, das Spiel nicht im Browser öffnen, sonst fliegt einer von beiden raus.')]}
+const logBox=n=>h('pre',{id:'log'},S.log.slice(0,n).join('\n')||'Noch kein Protokoll.');
+
+const FEATURES=[
+['Taverne: Quests und Expeditionen','ja','Wählt nach XP oder Gold, Ziel und Kopfgeld; nutzt Sanduhren. Expeditionen live getestet, Quests nicht.'],
+['Stadtwache','ja','Ab Level 12, nachts länger. Nicht live getestet.'],
+['Arena','ja','Simuliert alle drei Gegner, kämpft ab 50 % Chance, bis zu 10 XP-Kämpfe am Tag. Live getestet.'],
+['Training','ja','Nach Klassenprofil. Kostenformel live bestätigt.'],
+['Ausrüstung und Rucksack','ja','Legt Besseres an, verkauft Schlechteres, behält Epische und Legendäre. Live getestet.'],
+['Laden','ja','Nur für Silber, wenn es mehr bringt als Training. Live getestet.'],
+['Tränke','ja','Passend zur Klasse, ersetzt nie stärkere. Live getestet.'],
+['Reittier','ja','Kuh oder Pferd. Tiger und Drache kosten Pilze und sind gesperrt.'],
+['Dungeons und Portal','ja','Ab 30 % simulierter Chance. Dungeon live getestet, Portal nicht.'],
+['Belohnungen','ja','Kalender, Adventskalender, Gratis-Dreh, Aufgabentruhen, Freischaltungen. Truhe und Freischaltung live getestet.'],
+['Edelsteine, auch legendäre','teil','Erkennt, bewertet und setzt sie in leere Sockel. Items mit legendärem Stein werden nie verkauft. Nicht live getestet.'],
+['Legendary Dungeon','teil','Ab Level 50. Zeigt den nächsten Zug, spielt noch nicht selbst.'],
+['Sockel, Steine ausbauen, Schmied','offen','Befehle sind in sf-api vorhanden. Schmied ab Level 90.'],
+['Edelsteinmine','offen','Teil der Festung, Befehle sind vorhanden.'],
+['Turm','offen','Braucht einen eigenen Kampfbefehl.'],
+['Festung','offen','Ab Level 25.'],['Hexe','offen','Ab Level 66.'],['Haustiere','offen','Ab Level 75.'],
+['Unterwelt','offen','Braucht Turm und Edelsteinmine.'],
+['Gilde','offen','Der Bot tritt nie selbst einer Gilde bei.'],
+['Hellevator','offen','Event.'],['Weltboss','offen','Event.'],
+['Einstellungen pro Charakter','ja','Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
+['Sammelalbum','offen','Gezielte Käufe und Kämpfe für neue Einträge.']];
+
+const SET=[['dry_run','Trockenlauf','An: der Bot sendet keine Spielaktionen.','bool'],['more_accounts','Weitere Accounts','Mit Komma getrennt. Jeder braucht einen eigenen Eintrag im Schlüsselbund.','list'],['server','Server','Leer = alle Charaktere','text'],['min_delay_secs','Kürzeste Pause (s)','Mindestens 3','int'],['max_delay_secs','Längste Pause (s)','','int'],['sleep_from_hour','Nachtpause ab (Uhr)','','int'],['sleep_to_hour','Nachtpause bis (Uhr)','','int'],['spend_mushrooms','Pilze ausgeben','Hauptschalter für Bier und Drache','mush'],['max_beers_with_mushrooms','Bier pro Tag','Wirkt nur, wenn Pilze erlaubt sind','int'],['allow_dragon','Drache mieten','25 Pilze, wirkt nur, wenn Pilze erlaubt sind','mush']];
+const PLAY=[['goal','Ziel','Wonach Quests ausgesucht werden','sel'],['use_glasses','Sanduhren nutzen','Für Wartezeiten über 60 Sekunden','bool'],['buy_items','Im Laden kaufen','Nur Angebote ohne Pilzpreis','bool'],['silver_reserve','Silber-Reserve','Training und Laden lassen so viel übrig','int'],
+['train_main','Training: Hauptattribut (%)','Die drei Anteile ergeben zusammen 100','int'],['train_constitution','Training: Ausdauer (%)','','int'],['train_luck','Training: Glück (%)','','int'],
+['item_constitution','Items: Wert von Ausdauer (%)','Im Vergleich zu einem Punkt Hauptattribut','int'],['item_luck','Items: Wert von Glück (%)','','int'],['item_armor','Items: Wert von Rüstung (%)','','int'],
+['potion_main','Trank für das Hauptattribut','','bool'],['potion_constitution','Trank für Ausdauer','','bool'],['potion_luck','Trank für Glück','','bool'],
+['arena_min_chance','Arena ab Siegchance (%)','','int'],['dungeon_min_chance','Dungeon ab Siegchance (%)','','int']];
+// Builds the rows for a list of settings. read() gives the values back.
+function form(list,values,off){
+  const f={},rows=list.map(([k,t,d,kind])=>{const v=values[k],on={oninput:()=>dirty=true,id:'set_'+k,disabled:!!off};
+    f[k]=kind==='bool'||kind==='mush'?h('input',{...on,type:'checkbox',checked:v}):kind==='sel'?h('select',on,[['xp','Erfahrung'],['gold','Gold']].map(([x,n])=>h('option',{value:x,selected:v===x},n))):h('input',{...on,type:kind==='int'?'number':'text',min:0,value:kind==='list'?v.join(', '):v});
+    return h('label',{className:'row'},h('span',{},t,d&&h('small',{},d)),f[k])});
+  return{rows,
+    read:()=>Object.fromEntries(list.map(([k,,,kind])=>[k,kind==='bool'||kind==='mush'?f[k].checked:kind==='int'?Number(f[k].value):kind==='list'?f[k].value.split(',').map(x=>x.trim()).filter(Boolean):f[k].value])),
+    fill:v=>{for(const[k,,,kind]of list)if(kind==='bool'||kind==='mush')f[k].checked=v[k];else f[k].value=v[k];dirty=true}}}
+const button=(id,text,onclick,cls,off)=>h('button',{id,className:'btn '+(cls||''),disabled:!!off,onclick},text);
+const saved=async(path,body,text)=>{if(await send(path,body)){dirty=false;say(text);await load(true)}};
+const halted=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Zum Ändern erst stoppen.');
+function settings(){
+  const off=S.running!=null,f=form(SET,S.config,off);
+  return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},`Gelten für alle Charaktere. Account ${S.config.username}; das Passwort liegt im Mac-Schlüsselbund und ist hier nicht sichtbar.`),
+   halted(),f.rows,h('div',{className:'tools'},button('save','Speichern',()=>{
+     const now=f.read(),out={};for(const k in now)if(JSON.stringify(now[k])!==JSON.stringify(S.config[k]))out[k]=now[k];
+     if(!Object.keys(out).length)return say('Nichts geändert.');
+     if((out.spend_mushrooms||out.allow_dragon)&&!confirm('Damit darf der Bot Pilze ausgeben. Wirklich erlauben?'))return;
+     if(out.dry_run===false&&!confirm('Trockenlauf ausschalten? Danach kann der Bot echt spielen.'))return;
+     saved('config',out,'Gespeichert.')},'go',off))]}
+const me=()=>S.characters.find(c=>c.id===S.id);
+const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
+const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
+function play(){
+  const c=me(),off=S.running!=null,f=form(PLAY,c.settings,off),others=S.characters.filter(x=>x.id!==c.id);
+  const from=h('select',{id:'from'},others.map(x=>h('option',{value:x.id},label(x))));
+  const to=others.map(x=>h('input',{type:'checkbox',id:'to_'+x.id,value:x.id,oninput:()=>dirty=true}));
+  return[h('h2',{},'Spielweise von '+c.name),h('p',{className:'dim'},'Gilt nur für diesen Charakter. Neue Charaktere starten automatisch mit dem Preset ihrer Klasse.'),halted(),
+   h('div',{className:'tools'},button('usePreset',`${CLASS[c.class]||c.class}-Preset laden`,()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')},'',off),
+    others.length>0&&[h('label',{},'Kopieren von',from),button('copyFrom','Übernehmen',()=>{f.fill(S.characters.find(x=>x.id===from.value).settings);say('Werte eingetragen. Noch speichern.')},'',off)]),
+   f.rows,h('div',{className:'tools'},button('savePlay','Speichern',()=>saved('characters',{ids:[c.id],settings:f.read()},'Gespeichert.'),'go',off),
+    button('asPreset',`Als ${CLASS[c.class]||c.class}-Preset speichern`,()=>confirm('Diese Werte als Preset für neue Charaktere dieser Klasse speichern?')&&saved('preset',{class:c.class,settings:f.read()},'Preset gespeichert.'))),
+   h('h3',{},'Auf andere Charaktere kopieren'),others.length?[others.map((x,i)=>h('label',{className:'row'},h('span',{},label(x)),to[i])),
+    h('div',{className:'tools'},button('copyTo','Gespeicherte Werte kopieren',()=>{const ids=to.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(confirm(`Spielweise von ${c.name} auf ${ids.length} Charakter(e) kopieren? Deren Werte werden ersetzt.`))saved('characters',{ids,settings:c.settings},'Kopiert.')},'',off))]
+    :h('p',{className:'dim'},'Bisher ist nur ein Charakter bekannt. Weitere erscheinen nach „Spielstand holen“.')]}
+let presetClass=null;
+function presets(){
+  const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],f=form(PLAY,presetOf(k));
+  return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
+   h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:e=>{if(dirty&&!confirm('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
+   f.rows,h('div',{className:'tools'},button('savePreset','Preset speichern',()=>saved('preset',{class:k,settings:f.read()},'Preset gespeichert.'),'go'),
+    button('dropPreset','Mitgeliefertes wiederherstellen',()=>confirm('Dein eigenes Preset für diese Klasse verwerfen?')&&saved('preset',{class:k,settings:null},'Wiederhergestellt.'),'',!p.own))]}
+
+const gemRows=()=>Object.entries(C().equipment).filter(e=>e[1]).map(([s,i])=>[SLOT[s],itemName(i),socket(i)]);
+const loose=()=>C().inventory.backpack.filter(i=>i&&typ(i)[0]==='Gem');
+const locked=(name,key,from)=>()=>[h('h2',{},name),S.state[key]?h('p',{},'Freigeschaltet. Der Bot kann diesen Bereich noch nicht spielen.'):h('p',{},'Noch gesperrt.',from&&` Laut Playa-FAQ ab Level ${from}.`),h('p',{className:'dim'},'Das Modul dafür ist noch nicht gebaut.')];
+const dungeonRows=()=>['light','shadow'].flatMap(k=>Object.entries(S.state.dungeons[k]).filter(e=>e[1]!=='Locked').map(([n,p])=>[n,k==='light'?'Licht':'Schatten',p==='Finished'?'geschafft':num(p.Open.finished)]));
+
+const PAGES={
+overview:()=>{const c=C(),t=S.state.tavern;return[h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
+ facts([['Level',num(c.level)],['Silber',num(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)]]),
+ h('h3',{},`Erfahrung ${num(c.experience)} von ${num(c.next_level_xp)}`),meter(c.experience,c.next_level_xp),
+ h('h3',{},`Abenteuerlust ${num(Math.round(t.thirst_for_adventure_sec/60))} von 100 Minuten`),meter(t.thirst_for_adventure_sec,6000),
+ h('h3',{},'Steuerung'),control(),h('h3',{},'Letzte Meldungen'),logBox(12)]},
+log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),logBox(300)],
+plan:()=>[h('h2',{},'Nächste Schritte'),h('p',{className:'dim'},`Berechnet aus dem gespeicherten Stand von ${when(S.saved)}, ohne Login. Oben steht, was zuerst drankommt.`),table(['Bereich','Status','Plan'],S.plan.map(p=>[MOD[p.module]||p.module,KIND[p.kind],p.text+(p.until?` (bis ${when(p.until)})`:'')]))],
+settings,play,presets,
+stats:()=>{const c=C(),p=S.profile;return[h('h2',{},'Werte und Training'),next('Training'),table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[ATTR[a]+(a===p.main?' (Hauptattribut)':''),num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),num(p.costs[a])+' Silber'])),
+ h('h3',{},'Zielverteilung für diesen Charakter'),table(['Attribut','#Anteil'],[[p.main,'train_main'],['Constitution','train_constitution'],['Luck','train_luck']].map(([a,k])=>[ATTR[a],me().settings[k]+' %']))]},
+gear:()=>[h('h2',{},'Ausrüstung'),next('Items'),table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),num(i.price)]),'Der Rucksack ist leer.')],
+gems:()=>{const legend=[...loose().map(i=>typ(i)[1]),...Object.values(C().equipment).filter(i=>i&&i.gem_slot&&i.gem_slot.Filled).map(i=>i.gem_slot.Filled)].filter(g=>g.typ==='Legendary').length;return[h('h2',{},'Edelsteine'),next('Gems'),facts([['Legendäre Steine',num(legend)],['Im Rucksack',num(loose().length)]]),
+ h('h3',{},'Sockel'),table(['Platz','Item','Stein'],gemRows()),h('h3',{},'Steine im Rucksack'),table(['Stein'],loose().map(i=>[itemName(i)]),'Keine Steine im Rucksack.'),
+ h('p',{className:'dim'},'Der Bot setzt Steine nur in leere Sockel. Legendäre zählen wie Hauptattribut plus Ausdauer. Items mit legendärem Stein verkauft er nie.')]},
+potions:()=>{const c=C();return[h('h2',{},'Tränke und Reittier'),table(['Trank','Größe','Läuft ab'],c.active_potions.filter(Boolean).map(p=>[ATTR[p.typ]||p.typ,p.size,when(p.expires)]),'Kein Trank aktiv.'),h('p',{className:'dim'},'Gewünscht: '+([['potion_main',S.profile.main],['potion_constitution','Constitution'],['potion_luck','Luck']].filter(([k])=>me().settings[k]).map(([,a])=>ATTR[a]).join(', ')||'keine')),h('h3',{},'Reittier'),h('p',{},c.mount?`${MOUNT[c.mount]||c.mount} bis ${when(c.mount_end)}`:'Kein Reittier'),next('Mount')]},
+tavern:()=>{const t=S.state.tavern,a=t.current_action,e=t.expeditions;return[h('h2',{},'Taverne'),next('Tavern'),facts([['Gerade',typeof a==='string'?({Idle:'frei',Expedition:'Expedition'}[a]||a):({Quest:'Quest',CityGuard:'Stadtwache'}[Object.keys(a)[0]]||Object.keys(a)[0])],['Abenteuerlust',num(Math.round(t.thirst_for_adventure_sec/60))+' min'],['Bier heute',`${t.beer_drunk} von ${t.beer_max}`]]),
+ h('h3',{},'Expeditionen'),table(['Ziel','#Dauer'],e.available.map(x=>[x.target,x.thirst_for_adventure_sec+' s']),'Keine Expeditionen.'),h('h3',{},'Quests'),table(['Ort','#XP','#Silber','#Dauer','Item'],t.quests.map(q=>[q.location_id,num(q.base_experience),num(q.base_silver),q.base_length+' s',q.item?itemName(q.item):'–']))]},
+arena:()=>{const a=S.state.arena;return[h('h2',{},'Arena'),next('Arena'),facts([['XP-Kämpfe heute',`${a.fights_for_xp} von 10`],['Nächster freier Kampf',when(a.next_free_fight)]]),h('h3',{},'Letzte Kämpfe'),table(['Gegner','Ergebnis','Zeit'],S.state.mail.combat_log.map(m=>[m.player_name,m.won?'gewonnen':'verloren',when(m.time)]))]},
+dungeons:()=>[h('h2',{},'Dungeons'),next('Dungeons'),facts([['Nächster freier Kampf',when(S.state.dungeons.next_free_fight)]]),table(['Dungeon','Welt','#Besiegte Gegner'],dungeonRows(),'Noch kein Dungeon offen.')],
+shop:()=>[h('h2',{},'Laden'),next('Shop'),Object.entries(S.state.shops).map(([k,s])=>[h('h3',{},k==='Weapon'?'Waffenladen':'Zauberladen'),table(['Angebot','Werte','#Silber','#Pilze'],s.items.map(i=>[itemName(i),stats(i),num(i.price),num(i.mushroom_price)]))])],
+rewards:()=>{const s=S.state.specials,d=s.tasks.daily;return[h('h2',{},'Belohnungen'),next('Rewards'),facts([['Kalender wieder ab',when(s.calendar.next_possible)],['Glücksmünzen',num(s.wheel.lucky_coins)]]),h('h3',{},'Tagestruhen'),table(['Truhe','#Punkte nötig','Status'],d.rewards.map((r,i)=>[i+1,r.required_points,r.opened?'geöffnet':'zu'])),h('h3',{},'Tagesaufgaben'),table(['Aufgabe','#Fortschritt','#Punkte'],d.tasks.map(t=>[typeof t.typ==='string'?t.typ:Object.entries(t.typ)[0].join(': '),`${num(t.current)} / ${num(t.target)}`,t.point_reward]))]},
+legendary:()=>{const l=S.state.legendary_dungeon;return[h('h2',{},'Legendary Dungeon'),next('Legendary'),facts([['Thema',l.theme||'–'],['Neue Läufe bis',when(l.end)],['Schließt',when(l.close)]]),l.active?facts([['Leben',`${num(l.active.current_hp)} / ${num(l.active.max_hp)}`],['Etage',num(l.active.current_floor)],['Schlüssel',num(l.active.keys)]]):h('p',{className:'dim'},'Kein Lauf aktiv.'),h('p',{className:'dim'},'Der Bot zeigt hier nur, welchen Zug er machen würde. Der Eintritt ist ab Level 50 möglich.')]},
+hellevator:()=>[h('h2',{},'Hellevator'),h('p',{},S.state.hellevator.start?`Event seit ${when(S.state.hellevator.start)}, bis ${when(S.state.hellevator.end)}.`:'Das Event läuft gerade nicht.'),h('p',{className:'dim'},'Das Modul dafür ist noch nicht gebaut.')],
+worldboss:()=>[h('h2',{},'Weltboss'),h('p',{},S.state.world_boss?'Es gibt Event-Daten.':'Das Event läuft gerade nicht.'),h('p',{className:'dim'},'Das Modul dafür ist noch nicht gebaut.')],
+fortress:locked('Festung','fortress',25),witch:locked('Hexe','witch',66),pets:locked('Haustiere','pets',75),underworld:locked('Unterwelt','underworld'),guild:locked('Gilde','guild'),
+features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
+const MENU=[['Bot',[['overview','Übersicht'],['plan','Nächste Schritte'],['log','Protokoll'],['settings','Einstellungen'],['features','Feature-Liste']]],
+['Charakter',[['play','Spielweise und Kopieren'],['presets','Klassen-Presets'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine'],['potions','Tränke und Reittier']]],
+['Spiel',[['tavern','Taverne'],['arena','Arena'],['dungeons','Dungeons'],['shop','Laden'],['rewards','Belohnungen']]],
+['Events',[['legendary','Legendary Dungeon'],['hellevator','Hellevator'],['worldboss','Weltboss']]],
+['Später im Spiel',[['fortress','Festung'],['underworld','Unterwelt'],['pets','Haustiere'],['guild','Gilde'],['witch','Hexe']]]];
+const FREE=['log','settings','features','presets'];
+
+for(const[name,items]of MENU)menu.append(h('details',{open:true},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t))));
+function go(id){if(dirty&&!confirm('Änderungen verwerfen?'))return;dirty=false;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0}
+function draw(){
+  if(!PAGES[page])page='overview';
+  pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},label(x))));pick.hidden=S.characters.length<2;
+  for(const b of menu.querySelectorAll('button'))b.toggleAttribute('aria-current',b.id==='nav_'+page);
+  const c=S.state&&C();
+  who.textContent=c?`${c.name}, Level ${c.level}`:'Noch kein Spielstand';
+  bar.replaceChildren(h('span',{className:'dot '+(S.running!=null?'ok':'dim')},S.running!=null?'Bot läuft'+(S.running?' mit '+S.running.split('_').slice(1).join('_'):''):'Bot steht'),h('span',{className:S.config.dry_run?'':'bad'},S.config.dry_run?'Trockenlauf':'Live-Modus'),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},num(c.silver)),' Silber'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[]));
+  const top=view.scrollTop,focus=document.activeElement&&document.activeElement.id;
+  view.replaceChildren(...[!c&&!FREE.includes(page)?[h('h2',{},'Noch kein Spielstand'),h('p',{},'Hole ihn einmal, dann füllen sich die Seiten.'),control()]:PAGES[page]()].flat(9).filter(Boolean));
+  view.scrollTop=top;if(focus&&document.getElementById(focus))document.getElementById(focus).focus({preventScroll:true});
+}
+let last='',chosen=localStorage.getItem('character')||'';
+pick.onchange=()=>{if(dirty&&!confirm('Änderungen verwerfen?')){pick.value=S.id;return}dirty=false;chosen=pick.value;localStorage.setItem('character',chosen);pick.blur();load(true)};
+async function load(force){
+  try{const r=await fetch('/api/status?character='+encodeURIComponent(chosen));if(!r.ok)throw Error(await r.text());const t=await r.text();
+    // Do not redraw under the user's hands.
+    const typing=/^(INPUT|SELECT)$/.test(document.activeElement.tagName);
+    if(force||t!==last&&!dirty&&!typing||!S){last=t;S=JSON.parse(t);draw()}
+  }catch(e){who.textContent='Keine Verbindung';say('GUI-Server antwortet nicht: '+e.message)}}
+load();setInterval(load,4000);
+}
+</script>
+</body>
+</html>

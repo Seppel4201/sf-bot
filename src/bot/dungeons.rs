@@ -1,0 +1,125 @@
+//! Normal dungeons and the player portal.
+use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
+use crate::config::Config;
+use chrono::{DateTime, Duration, Local};
+use sf_api::{
+    command::Command,
+    gamestate::{
+        dungeons::{Dungeon, DungeonProgress, LightDungeon},
+        GameState,
+    },
+    simulate::{simulate_battle, Fighter, PlayerFighterSquad},
+};
+
+
+fn open_dungeons(gs: &GameState) -> Vec<Dungeon> {
+    let is_open = |p: &DungeonProgress| matches!(p, DungeonProgress::Open { .. });
+    let light = gs.dungeons.light.iter().filter(|(_, p)| is_open(p));
+    let shadow = gs.dungeons.shadow.iter().filter(|(_, p)| is_open(p));
+    light
+        // TODO: the tower needs its own command (FightTower).
+        .filter(|(d, _)| *d != LightDungeon::Tower)
+        .map(|(d, _)| Dungeon::Light(d))
+        .chain(shadow.map(|(d, _)| Dungeon::Shadow(d)))
+        .collect()
+}
+
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
+    if blocks_fights(gs) {
+        return nothing("busy with a quest or the city guard");
+    }
+    if gs.dungeons.portal.as_ref().is_some_and(|p| p.can_fight) {
+        return act("Fight the portal", Command::FightPortal);
+    }
+    let open = open_dungeons(gs);
+    if open.is_empty() {
+        return nothing("no dungeon is unlocked");
+    }
+    if gs.character.inventory.free_slot().is_none() {
+        return nothing("backpack is full, dungeon loot would be lost");
+    }
+    // `Update` and fights do not refresh the dungeon timer.
+    let fresh = mem
+        .dungeons_checked
+        .is_some_and(|t| now - t < Duration::minutes(15));
+    if let Some(t) = gs.dungeons.next_free_fight {
+        if !timer_done(t, now) {
+            return Decision::WaitUntil(after_timer(t), "dungeon timer".into());
+        }
+    }
+    if !fresh {
+        return act("Refresh the dungeons", Command::UpdateDungeons);
+    }
+    if gs.dungeons.next_free_fight.is_none() {
+        return nothing("no dungeon timer, a fight might cost a mushroom");
+    }
+    let squad = PlayerFighterSquad::new(gs);
+    let alone = vec![Fighter::from(&squad.character)];
+    let mut group: Vec<Fighter> = squad
+        .companions
+        .iter()
+        .flat_map(|c| c.values())
+        .map(Fighter::from)
+        .collect();
+    group.push(Fighter::from(&squad.character));
+    let best = open
+        .into_iter()
+        .filter_map(|d| {
+            let enemy = gs.dungeons.current_enemy(d)?;
+            // The mirror image has no stats, so it can not be simulated.
+            if enemy.level == 0 {
+                return None;
+            }
+            let us = if d.is_with_companions() { &group } else { &alone };
+            let chance = simulate_battle(us, &[Fighter::from(enemy)], 1000, false);
+            Some((chance.win_ratio, d, enemy.name))
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0));
+    match best {
+        Some((chance, dungeon, name)) if chance * 100.0 >= f64::from(cfg.play.dungeon_min_chance) => act(
+            format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
+            Command::FightDungeon { dungeon, use_mushroom: false },
+        ),
+        Some((chance, ..)) => {
+            nothing(format!("best dungeon chance is only {:.0}%", chance * 100.0))
+        }
+        None => nothing("no dungeon enemy to simulate"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{cfg, state};
+    use super::*;
+
+    #[test]
+    fn locked_refresh_wait_fight() {
+        let now = Local::now();
+        let mut gs = state();
+        let mut mem = Memory::default();
+        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+
+        gs.dungeons.light[LightDungeon::DesecratedCatacombs] =
+            DungeonProgress::Open { finished: 0 };
+        let refresh = act("Refresh the dungeons", Command::UpdateDungeons);
+        assert_eq!(decide(&gs, &cfg(), &mem, now), refresh);
+
+        mem.dungeons_checked = Some(now);
+        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        gs.dungeons.next_free_fight = Some(now + Duration::minutes(5));
+        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::WaitUntil(..)));
+
+        // A strong character fights, the level 1 one does not.
+        gs.dungeons.next_free_fight = Some(now - Duration::minutes(5));
+        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Nothing(_)));
+        gs.character.level = 200;
+        for v in gs.character.attribute_basis.values_mut() {
+            *v = 5000;
+        }
+        let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) else { panic!() };
+        assert!(matches!(
+            a.command,
+            Command::FightDungeon { use_mushroom: false, .. }
+        ));
+    }
+}
