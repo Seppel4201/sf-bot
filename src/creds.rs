@@ -7,73 +7,152 @@ use anyhow::{bail, Context, Result};
 
 const SERVICE: &str = "sf-bot";
 
-pub fn password_for(account: &str) -> Result<String> {
-    match stored(account) {
+/// `only_account`: SF_PASSWORD is a single password, so it is used only if it
+/// can not go to the wrong account.
+pub fn password_for(account: &str, only_account: bool) -> Result<String> {
+    match stored(SERVICE, account) {
         Ok(Some(pw)) => return Ok(pw),
         Ok(None) => {}
         Err(e) => log::warn!("system keyring: {e:#}"),
     }
     match std::env::var("SF_PASSWORD") {
-        Ok(pw) if !pw.is_empty() => Ok(pw),
-        _ => bail!(
-            "No password for {account}. Store it once with `sf-bot password {account}` \
-             or set SF_PASSWORD"
-        ),
+        Ok(pw) if only_account && !pw.is_empty() => Ok(pw),
+        _ => bail!("no password stored for {account}, add it in the GUI under accounts"),
     }
 }
 
+/// Puts a password into the system keyring and checks that it arrived.
+pub fn store(account: &str, password: &str) -> Result<()> {
+    write(SERVICE, account, password)
+}
+
+pub fn forget(account: &str) -> Result<()> {
+    remove(SERVICE, account)
+}
+
+/// Asks for the password in the terminal. Nothing is shown while typing.
+pub fn ask_and_store(account: &str) -> Result<()> {
+    let pw = rpassword::prompt_password(format!("Password for {account}: "))?;
+    if pw.is_empty() {
+        bail!("the password was not stored");
+    }
+    store(account, &pw)
+}
+
 #[cfg(target_os = "macos")]
-fn stored(account: &str) -> Result<Option<String>> {
-    let out = std::process::Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", SERVICE, "-a", account, "-w"])
+fn security(args: &[&str]) -> Result<std::process::Output> {
+    std::process::Command::new("/usr/bin/security")
+        .args(args)
         .output()
-        .context("could not run `security`")?;
+        .context("could not run `security`")
+}
+
+#[cfg(target_os = "macos")]
+fn stored(service: &str, account: &str) -> Result<Option<String>> {
+    let args = ["find-generic-password", "-s", service, "-a", account];
+    let out = security(&[&args[..], &["-w"]].concat())?;
     if !out.status.success() {
         return Ok(None);
     }
     let pw = String::from_utf8(out.stdout)?;
     let pw = pw.strip_suffix('\n').unwrap_or(&pw).to_string();
+    // The tool prints passwords with umlauts and the like as hex, without
+    // saying so. Only the -g output tells the two apart.
+    if let Some(text) = from_hex(&pw) {
+        let out = security(&[&args[..], &["-g"]].concat())?;
+        if String::from_utf8_lossy(&out.stderr).starts_with("password: 0x") {
+            return Ok(Some(text));
+        }
+    }
     Ok((!pw.is_empty()).then_some(pw))
 }
 
-/// Asks for the password and stores it. Nothing is shown while typing.
 #[cfg(target_os = "macos")]
-pub fn store(account: &str) -> Result<()> {
-    // Without a value after -w the tool asks for the password itself.
-    let done = std::process::Command::new("/usr/bin/security")
-        .args([
-            "add-generic-password",
-            "-U",
-            "-s",
-            SERVICE,
-            "-a",
-            account,
-            "-w",
-        ])
-        .status()
+fn from_hex(s: &str) -> Option<String> {
+    if s.is_empty() || !s.is_ascii() || s.len() % 2 != 0 {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect();
+    String::from_utf8(bytes?).ok()
+}
+
+/// The password goes through stdin, so it never shows up in the process list.
+#[cfg(target_os = "macos")]
+fn write(service: &str, account: &str, password: &str) -> Result<()> {
+    use std::{io::Write, process::Stdio};
+    if account.contains(|c: char| c.is_control() || c == '"' || c == '\\') {
+        bail!("this account name can not be stored");
+    }
+    let hex: String = password.bytes().map(|b| format!("{b:02x}")).collect();
+    let mut tool = std::process::Command::new("/usr/bin/security")
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
         .context("could not run `security`")?;
-    if !done.success() {
-        bail!("the password was not stored");
+    let line = format!("add-generic-password -U -s \"{service}\" -a \"{account}\" -X {hex}\n");
+    tool.stdin
+        .take()
+        .context("no stdin")?
+        .write_all(line.as_bytes())?;
+    tool.wait()?;
+    if stored(service, account)?.as_deref() != Some(password) {
+        bail!("the keychain did not take the password");
     }
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn remove(service: &str, account: &str) -> Result<()> {
+    // Fails if there is none, which is fine.
+    security(&["delete-generic-password", "-s", service, "-a", account])?;
+    Ok(())
+}
+
 #[cfg(not(target_os = "macos"))]
-fn stored(account: &str) -> Result<Option<String>> {
-    match keyring::Entry::new(SERVICE, account)?.get_password() {
+fn stored(service: &str, account: &str) -> Result<Option<String>> {
+    match keyring::Entry::new(service, account)?.get_password() {
         Ok(pw) => Ok((!pw.is_empty()).then_some(pw)),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(e).context("could not read the password"),
     }
 }
 
-/// Asks for the password and stores it. Nothing is shown while typing.
 #[cfg(not(target_os = "macos"))]
-pub fn store(account: &str) -> Result<()> {
-    let pw = rpassword::prompt_password(format!("Password for {account}: "))?;
-    if pw.is_empty() {
-        bail!("the password was not stored");
+fn write(service: &str, account: &str, password: &str) -> Result<()> {
+    keyring::Entry::new(service, account)?
+        .set_password(password)
+        .context("the system keyring did not take the password")
+}
+
+#[cfg(not(target_os = "macos"))]
+fn remove(service: &str, account: &str) -> Result<()> {
+    match keyring::Entry::new(service, account)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e).context("could not delete the password"),
     }
-    keyring::Entry::new(SERVICE, account)?.set_password(&pw)?;
-    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Uses the real system keyring with a service of its own and cleans up:
+    /// `cargo test -- --ignored`
+    #[test]
+    #[ignore = "needs an unlocked system keyring"]
+    fn keyring_round_trip() {
+        let (service, account) = ("sf-bot-selftest", "me@s1.sfgame.eu");
+        for pw in ["simple", "a b\"c\\d'$x", "deadbeef", "Grüße€", "0x41"] {
+            write(service, account, pw).unwrap();
+            assert_eq!(stored(service, account).unwrap().as_deref(), Some(pw));
+        }
+        remove(service, account).unwrap();
+        assert_eq!(stored(service, account).unwrap(), None);
+        remove(service, account).unwrap();
+    }
 }

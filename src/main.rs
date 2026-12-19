@@ -1,10 +1,13 @@
+mod account;
 mod bot;
 mod config;
 mod creds;
 mod gui;
+mod home;
 mod profiles;
 mod settings;
 
+use account::{Account, Login};
 use anyhow::{bail, Context, Result};
 use bot::{runner::Limits, Decision};
 use chrono::Local;
@@ -13,16 +16,20 @@ use settings::Store;
 use sf_api::{command::Command, gamestate::GameState, session::SimpleSession};
 use std::{fs, path::PathBuf};
 
-async fn login(cfg: &Config, account: &str) -> Result<Vec<SimpleSession>> {
-    let pw = creds::password_for(account)?;
-    let mut sessions = SimpleSession::login_sf_account(account, &pw)
-        .await
-        .map_err(|e| anyhow::anyhow!("login failed: {e:?}"))?;
+async fn login(cfg: &Config, account: &Account) -> Result<Vec<SimpleSession>> {
+    let pw = creds::password_for(&account.id(), cfg.accounts.len() == 1)?;
+    let mut sessions = match account.login() {
+        Login::Sso { name } => SimpleSession::login_sf_account(name, &pw).await,
+        Login::Direct { name, server } => SimpleSession::login(name, &pw, server)
+            .await
+            .map(|s| vec![s]),
+    }
+    .map_err(|e| anyhow::anyhow!("login failed: {e:?}"))?;
     if !cfg.server.is_empty() {
         sessions.retain(|s| s.server_url().as_str().contains(&cfg.server));
     }
     if sessions.is_empty() {
-        println!("No matching characters on the account {account}.");
+        println!("No matching characters on the account {}.", account.id());
     }
     Ok(sessions)
 }
@@ -58,7 +65,7 @@ fn copy(cfg: &Config, args: &[String]) -> Result<()> {
         Some(file) => file.settings,
         None => bail!("{from} has no settings yet, run `explore` or `preset {from}` first"),
     };
-    store.apply(to, &cfg.username, &settings)?;
+    store.apply(to, &cfg.first_account(), &settings)?;
     println!("Copied the settings of {from} to {}", to.join(", "));
     Ok(())
 }
@@ -73,7 +80,7 @@ fn preset(cfg: &Config, ids: &[String]) -> Result<()> {
     for k in gui::known().iter().filter(|k| ids.contains(&k.id)) {
         let class = k.gs.character.class;
         let ids = std::slice::from_ref(&k.id);
-        store.apply(ids, &cfg.username, &store.preset(class)?)?;
+        store.apply(ids, &cfg.first_account(), &store.preset(class)?)?;
         println!("{} now has the {class:?} preset", k.id);
     }
     Ok(())
@@ -95,14 +102,14 @@ fn check_known(ids: &[String]) -> Result<()> {
 /// Logs in to every account in turn. One broken account does not stop the rest.
 async fn login_all(cfg: &Config) -> Result<Vec<(String, SimpleSession)>> {
     let (mut all, mut last_error) = (Vec::new(), None);
-    for (i, account) in cfg.accounts().into_iter().enumerate() {
+    for (i, account) in cfg.accounts.iter().enumerate() {
         if i > 0 {
             bot::runner::pause(cfg).await;
         }
         match login(cfg, account).await {
-            Ok(list) => all.extend(list.into_iter().map(|s| (account.to_string(), s))),
+            Ok(list) => all.extend(list.into_iter().map(|s| (account.id(), s))),
             Err(e) => {
-                bot::runner::log(&format!("Account {account}: {e:#}"));
+                bot::runner::log(&format!("Account {}: {e:#}", account.id()));
                 last_error = Some(e);
             }
         }
@@ -239,9 +246,13 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
             Some(file) => file.account,
             None => bail!("{want} is unknown, run `explore` first"),
         },
-        None => cfg.username.clone(),
+        None => cfg.first_account(),
     };
-    let mut sessions = match login(cfg, &account).await {
+    let Some(entry) = cfg.account(&account) else {
+        bot::runner::log(&format!("STOPPED: the account {account} is not set up"));
+        bail!("the account {account} is not set up");
+    };
+    let mut sessions = match login(cfg, entry).await {
         Ok(s) => s,
         Err(e) => {
             bot::runner::log(&format!("STOPPED: {e:#}"));
@@ -314,14 +325,17 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
 #[tokio::main]
 async fn main() -> Result<()> {
     env_logger::init();
+    home::enter()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg = Config::load()?;
     match args.first().map(String::as_str) {
-        Some("explore") | None => explore(&cfg).await,
+        // A double click starts the program without arguments.
+        None => gui::serve(None, true).await,
+        Some("explore") => explore(&cfg).await,
         Some("plan") => plan(&cfg).await,
         Some("dungeon") => dungeon(&cfg).await,
         Some("password") => match &args[1..] {
-            [account] => creds::store(account),
+            [account] => creds::ask_and_store(account),
             _ => bail!("usage: password ACCOUNT"),
         },
         Some("copy") => copy(&cfg, &args[1..]),
@@ -332,7 +346,7 @@ async fn main() -> Result<()> {
                 [flag, port] if flag == "--port" => Some(port.parse()?),
                 _ => bail!("usage: gui [--port N]"),
             };
-            gui::serve(port).await
+            gui::serve(port, false).await
         }
         Some("run") => {
             let (limits, character) = parse_run(&args[1..])?;

@@ -18,8 +18,8 @@ env_logger = "0.11"
 fastrand = "2"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 toml_edit = "0.22"
-
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+directories = "6"
+open = "5"
 rpassword = "7"
 
 [target.'cfg(windows)'.dependencies]

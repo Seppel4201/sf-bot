@@ -1,9 +1,10 @@
 //! Local web GUI. Listens on this Mac only. It reads the saved state and the
 //! log, edits config.toml and starts or stops `run` as its own process.
 use crate::{
+    account::Account,
     bot,
     config::Config,
-    profiles,
+    creds, profiles,
     settings::{Settings, Store},
 };
 use anyhow::{bail, Context, Result};
@@ -128,7 +129,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         let c = &k.gs.character;
         let (account, play) = match store.character(&k.id).map_err(bad)? {
             Some(f) => (f.account, f.settings),
-            None => (cfg.username.clone(), store.preset(c.class).map_err(bad)?),
+            None => (cfg.first_account(), store.preset(c.class).map_err(bad)?),
         };
         characters.push(json!({
             "id": k.id, "name": c.name, "class": c.class, "level": c.level,
@@ -188,7 +189,7 @@ async fn save_characters(Json(new): Json<SaveCharacters>) -> Answer {
     }
     let cfg = Config::load().map_err(bad)?;
     Store::new(".")
-        .apply(&new.ids, &cfg.username, &new.settings)
+        .apply(&new.ids, &cfg.first_account(), &new.settings)
         .map_err(bad)?;
     Ok(Json(json!({})))
 }
@@ -263,15 +264,12 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
         .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let text =
         edit_config(&raw, &new).map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    fs::write("config.toml.tmp", text)
-        .and_then(|()| fs::rename("config.toml.tmp", "config.toml"))
-        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    save_config(&text).map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(json!({})))
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 10] = [
-        "more_accounts",
+    const EDITABLE: [&str; 9] = [
         "server",
         "dry_run",
         "spend_mushrooms",
@@ -291,13 +289,6 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
             Value::Bool(b) => (*b).into(),
             Value::Number(n) => n.as_i64().context("whole numbers only")?.into(),
             Value::String(s) => s.as_str().into(),
-            Value::Array(list) => {
-                let mut a = toml_edit::Array::new();
-                for v in list {
-                    a.push(v.as_str().context("only names in a list")?);
-                }
-                a.into()
-            }
             _ => bail!("{key} has the wrong type"),
         };
         if let Some(old) = doc.get(key).and_then(|i| i.as_value()) {
@@ -306,8 +297,94 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         doc[key] = toml_edit::Item::Value(v);
     }
     let text = doc.to_string();
-    toml::from_str::<Config>(&text)?.check()?;
+    Config::parse(&text)?;
     Ok(text)
+}
+
+/// Writes the list of accounts and drops the old spelling.
+fn with_accounts(raw: &str, accounts: &[Account]) -> Result<String> {
+    let mut doc: toml_edit::DocumentMut = raw.parse()?;
+    doc.remove("username");
+    doc.remove("more_accounts");
+    let mut list = toml_edit::ArrayOfTables::new();
+    for a in accounts {
+        list.push(toml_edit::ser::to_document(a)?.as_table().clone());
+    }
+    if list.is_empty() {
+        doc.remove("accounts");
+    } else {
+        doc["accounts"] = toml_edit::Item::ArrayOfTables(list);
+    }
+    let text = doc.to_string();
+    Config::parse(&text)?;
+    Ok(text)
+}
+
+fn save_config(text: &str) -> std::io::Result<()> {
+    fs::write("config.toml.tmp", text)?;
+    fs::rename("config.toml.tmp", "config.toml")
+}
+
+/// No `Debug` on purpose, so the password can not end up in a log.
+#[derive(Deserialize)]
+struct NewAccount {
+    account: Account,
+    /// Goes straight into the system keyring. Empty keeps the stored one.
+    password: String,
+}
+
+async fn add_account(Json(new): Json<NewAccount>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    if running().is_some() {
+        return Err(fail(StatusCode::CONFLICT, "stop the bot first"));
+    }
+    let account = new.account.normalized();
+    account.check().map_err(bad)?;
+    let raw = fs::read_to_string("config.toml").map_err(|e| bad(e.into()))?;
+    let mut all = Config::parse(&raw).map_err(bad)?.accounts;
+    let id = account.id();
+    let known = all.iter().any(|a| a.id() == id);
+    if !known {
+        if new.password.is_empty() {
+            return Err(fail(StatusCode::BAD_REQUEST, "the password is missing"));
+        }
+        all.push(account);
+    }
+    let text = with_accounts(&raw, &all).map_err(bad)?;
+    if !new.password.is_empty() {
+        tokio::task::spawn_blocking(move || creds::store(&id, &new.password))
+            .await
+            .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "keyring failed"))?
+            .map_err(bad)?;
+    }
+    save_config(&text).map_err(|e| bad(e.into()))?;
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct OldAccount {
+    id: String,
+}
+
+/// Forgets the account and its password. The settings of its characters stay.
+async fn remove_account(Json(old): Json<OldAccount>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    if running().is_some() {
+        return Err(fail(StatusCode::CONFLICT, "stop the bot first"));
+    }
+    let raw = fs::read_to_string("config.toml").map_err(|e| bad(e.into()))?;
+    let mut all = Config::parse(&raw).map_err(bad)?.accounts;
+    let before = all.len();
+    all.retain(|a| a.id() != old.id);
+    if all.len() == before {
+        return Err(fail(StatusCode::BAD_REQUEST, "unknown account"));
+    }
+    save_config(&with_accounts(&raw, &all).map_err(bad)?).map_err(|e| bad(e.into()))?;
+    tokio::task::spawn_blocking(move || creds::forget(&old.id))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "keyring failed"))?
+        .map_err(bad)?;
+    Ok(Json(json!({})))
 }
 
 #[derive(Deserialize)]
@@ -353,7 +430,11 @@ async fn refresh() -> Answer {
 fn spawn(args: &[String]) -> Answer {
     let err = |e: std::io::Error| fail(StatusCode::INTERNAL_SERVER_ERROR, e);
     let exe = std::env::current_exe().map_err(err)?;
-    let mut child = tokio::process::Command::new(exe)
+    let mut command = tokio::process::Command::new(exe);
+    // No console window of its own, so closing the GUI window does not end it.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -373,11 +454,31 @@ async fn stop() -> Answer {
     Ok(Json(json!({})))
 }
 
-pub async fn serve(port: Option<u16>) -> Result<()> {
+const GUI_LOCK: &str = "logs/gui.lock";
+const GUI_ADDRESS: &str = "logs/gui.address";
+
+pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
+    fs::create_dir_all("logs")?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(GUI_LOCK)?;
+    // A second double click shows the GUI that is already open.
+    if lock.try_lock().is_err() {
+        let url = fs::read_to_string(GUI_ADDRESS)?;
+        println!("The GUI is already open: {url}");
+        if open_browser {
+            open::that(url)?;
+        }
+        return Ok(());
+    }
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
         .route("/api/status", get(status))
         .route("/api/config", post(set_config))
+        .route("/api/account", post(add_account))
+        .route("/api/account/remove", post(remove_account))
         .route("/api/characters", post(save_characters))
         .route("/api/preset", post(save_preset))
         .route("/api/start", post(start))
@@ -394,10 +495,15 @@ pub async fn serve(port: Option<u16>) -> Result<()> {
         },
     }
     .context("could not open a local port")?;
-    println!(
-        "GUI: http://{}  (Ctrl-C ends it, a running bot goes on)",
-        listener.local_addr()?
-    );
+    let url = format!("http://{}", listener.local_addr()?);
+    fs::write(GUI_ADDRESS, &url)?;
+    println!("GUI: {url}");
+    println!("Keep this window open. Closing it ends the GUI, a running bot goes on.");
+    if open_browser {
+        if let Err(e) = open::that(&url) {
+            println!("Could not open the browser ({e}), please open the address yourself.");
+        }
+    }
     axum::serve(listener, app).await?;
     Ok(())
 }
@@ -420,9 +526,33 @@ mod tests {
         assert!(change("min_delay_secs", json!(0)).is_err());
         assert!(change("sleep_to_hour", json!(24)).is_err());
         assert!(change("sleep_from_hour", json!("late")).is_err());
-        let text = change("more_accounts", json!(["second"])).unwrap();
-        let cfg: Config = toml::from_str(&text).unwrap();
-        assert_eq!(cfg.accounts(), ["your-account", "second"]);
+    }
+
+    #[test]
+    fn account_changes_replace_the_old_spelling_and_keep_the_rest() {
+        let raw =
+            "# top\nusername = \"a\"\nmore_accounts = [\"b\"]\n\n# pace\nmin_delay_secs = 4\n";
+        let mut all = Config::parse(raw).unwrap().accounts;
+        all.push(Account {
+            name: "c".into(),
+            typ: crate::account::AccountType::Local,
+            server: "s1.sfgame.eu".into(),
+        });
+        let text = with_accounts(raw, &all).unwrap();
+        assert!(text.contains("# pace\nmin_delay_secs = 4") && !text.contains("username"));
+        let cfg = Config::parse(&text).unwrap();
+        assert_eq!(cfg.accounts, all);
+        assert_eq!(cfg.min_delay_secs, 4);
+        // Single values still land above the tables.
+        let new = serde_json::Map::from_iter([("server".to_string(), json!("s1"))]);
+        assert_eq!(
+            Config::parse(&edit_config(&text, &new).unwrap())
+                .unwrap()
+                .server,
+            "s1"
+        );
+        let none = with_accounts(&text, &[]).unwrap();
+        assert!(Config::parse(&none).unwrap().accounts.is_empty());
     }
 
     #[test]

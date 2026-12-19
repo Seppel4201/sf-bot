@@ -1,5 +1,5 @@
 //! Global settings from config.toml. Every default is the safe choice.
-use crate::settings::Settings;
+use crate::{account::Account, settings::Settings};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -7,8 +7,11 @@ use std::fs;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
+    pub accounts: Vec<Account>,
+    /// Old spelling of S&F accounts. `parse` moves them to `accounts`.
+    #[serde(skip_serializing)]
     pub username: String,
-    /// More S&F accounts. Each needs its own keychain entry.
+    #[serde(skip_serializing)]
     pub more_accounts: Vec<String>,
     pub server: String,
     pub spend_mushrooms: bool,
@@ -27,6 +30,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            accounts: Vec::new(),
             username: String::new(),
             more_accounts: Vec::new(),
             server: String::new(),
@@ -47,23 +51,40 @@ impl Config {
     pub fn load() -> Result<Self> {
         let raw = fs::read_to_string("config.toml")
             .context("config.toml missing: copy config.example.toml")?;
-        let cfg: Self = toml::from_str(&raw)?;
+        Self::parse(&raw)
+    }
+
+    pub fn parse(raw: &str) -> Result<Self> {
+        let mut cfg: Self = toml::from_str(raw)?;
+        let old = std::iter::once(std::mem::take(&mut cfg.username))
+            .chain(std::mem::take(&mut cfg.more_accounts))
+            .filter(|name| !name.is_empty())
+            .map(|name| Account::sf(&name));
+        let mut all: Vec<Account> = Vec::new();
+        for a in old.chain(std::mem::take(&mut cfg.accounts)) {
+            let a = a.normalized();
+            if !all.iter().any(|x| x.id() == a.id()) {
+                all.push(a);
+            }
+        }
+        cfg.accounts = all;
         cfg.check()?;
         Ok(cfg)
     }
 
-    pub fn accounts(&self) -> Vec<&str> {
-        let mut all = vec![self.username.as_str()];
-        for a in &self.more_accounts {
-            if !a.is_empty() && !all.contains(&a.as_str()) {
-                all.push(a);
-            }
-        }
-        all
+    /// For characters without a file of their own.
+    pub fn first_account(&self) -> String {
+        self.accounts.first().map(Account::id).unwrap_or_default()
+    }
+
+    pub fn account(&self, id: &str) -> Option<&Account> {
+        self.accounts.iter().find(|a| a.id() == id)
     }
 
     pub fn check(&self) -> Result<()> {
-        anyhow::ensure!(!self.username.is_empty(), "username missing in config.toml");
+        for a in &self.accounts {
+            a.check()?;
+        }
         anyhow::ensure!(
             self.min_delay_secs >= 3 && self.max_delay_secs >= self.min_delay_secs,
             "delays must satisfy 3 <= min_delay_secs <= max_delay_secs"
@@ -73,5 +94,53 @@ impl Config {
             "sleep hours must be 0-23"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::account::AccountType;
+
+    #[test]
+    fn reads_both_account_types_and_the_old_spelling() {
+        let cfg = Config::parse(
+            r#"
+            username = "first"
+            more_accounts = ["second", "first"]
+            [[accounts]]
+            name = "third"
+            type = "sf"
+            [[accounts]]
+            name = "fourth"
+            type = "local"
+            server = "https://s1.sfgame.eu/"
+            "#,
+        )
+        .unwrap();
+        let ids: Vec<_> = cfg.accounts.iter().map(Account::id).collect();
+        assert_eq!(ids, ["first", "second", "third", "fourth@s1.sfgame.eu"]);
+        assert_eq!(
+            cfg.account("fourth@s1.sfgame.eu").unwrap().typ,
+            AccountType::Local
+        );
+        assert!(cfg.account("fourth").is_none());
+    }
+
+    #[test]
+    fn an_empty_config_is_fine_and_safe() {
+        let cfg = Config::parse("").unwrap();
+        assert!(cfg.accounts.is_empty() && cfg.dry_run && !cfg.spend_mushrooms);
+    }
+
+    #[test]
+    fn broken_accounts_are_refused() {
+        for raw in [
+            "[[accounts]]\nname = \"a\"\ntype = \"local\"",
+            "[[accounts]]\nname = \"a\"\ntype = \"steam\"",
+            "[[accounts]]\ntype = \"sf\"",
+        ] {
+            assert!(Config::parse(raw).is_err(), "{raw}");
+        }
     }
 }
