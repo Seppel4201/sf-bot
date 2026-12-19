@@ -252,6 +252,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
     let mut out = json!({
         "version": startup::version(),
         "experimental": settings::EXPERIMENTAL, "areas": settings::AREAS,
+        "dungeons": settings::dungeon_keys(),
         "running": running(), "waiting": running().and_then(|_| waiting()), "logins": login::all(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,

@@ -418,6 +418,7 @@ impl Cache {
                     && **name != gs.character.name
                     && !skip.contains(*name)
                     && !(play.arena_spare_guild && s.guild.is_some() && s.guild.as_ref() == ours)
+                    && !play.spares(name, s.guild.as_deref())
             })
             .map(|(name, s)| (wanted.count(&s.items), name, s))
             .filter(|(n, ..)| *n > 0)

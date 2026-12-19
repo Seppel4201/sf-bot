@@ -3,7 +3,7 @@ use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memo
 use crate::{
     config::Config,
     mushrooms::Spend,
-    settings::{DungeonKind, Settings},
+    settings::{DungeonKind, Settings, Turn},
 };
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
@@ -28,6 +28,7 @@ fn open_dungeons(gs: &GameState, play: &Settings) -> Vec<Dungeon> {
     let is_open = |p: &DungeonProgress| matches!(p, DungeonProgress::Open { .. });
     let paused = is_paused(gs.character.level, play);
     let wanted = |d: &Dungeon| match kind(*d) {
+        _ if play.dungeon_rule(*d).turn == Turn::Never => false,
         DungeonKind::Tower => play.tower && !(paused && play.dungeon_pause_tower),
         DungeonKind::Light => play.dungeons && play.dungeons_light && !paused,
         DungeonKind::Shadow => {
@@ -133,17 +134,20 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                 DungeonKind::Light => cfg.play.dungeon_min_chance,
                 DungeonKind::Shadow => cfg.play.shadow_min_chance,
             };
+            let wanted = cfg.play.dungeon_rule(d).min_chance.unwrap_or(wanted);
             let good = chance.win_ratio * 100.0 >= f64::from(wanted);
             Some((chance.win_ratio, d, enemy.name, fight(gs, d, pay)?, good))
         })
-        // Each kind has its own limit, so the ones above it come first.
+        // Each one has its own limit, so the ones above it come first.
         .max_by(|a, b| {
             let place = |d: Dungeon| {
                 let list = &cfg.play.dungeon_order;
                 let at = list.iter().position(|k| *k == kind(d));
                 Reverse(at.filter(|_| cfg.play.dungeon_by_list))
             };
+            let first = |d: Dungeon| cfg.play.dungeon_rule(d).turn == Turn::First;
             a.4.cmp(&b.4)
+                .then(first(a.1).cmp(&first(b.1)))
                 .then(place(a.1).cmp(&place(b.1)))
                 .then(a.0.total_cmp(&b.0))
         });
@@ -230,6 +234,27 @@ mod tests {
             }
         );
         assert!(super::super::is_allowed(&a.command, &cfg()));
+        // One dungeon alone can go first, stay shut or need a chance of its own.
+        gs.dungeons.light[LightDungeon::MinesOfGloria] = DungeonProgress::Open { finished: 0 };
+        let mut own = cfg();
+        own.play.dungeon_by_list = true;
+        own.play.dungeon_order.reverse();
+        let fights_mines = |play: &Config| {
+            matches!(decide(&gs, play, &mem, now), Decision::Do(a) if matches!(a.command,
+                Command::FightDungeon { dungeon: Dungeon::Light(LightDungeon::MinesOfGloria), .. }))
+        };
+        assert!(!fights_mines(&own));
+        let mut rule = crate::settings::DungeonRule {
+            turn: Turn::First,
+            min_chance: None,
+        };
+        let key = "Light_MinesOfGloria";
+        own.play.dungeon_rules.insert(key.into(), rule);
+        assert!(fights_mines(&own));
+        (own.play.tower, rule.turn) = (false, Turn::Never);
+        own.play.dungeon_rules.insert(key.into(), rule);
+        assert!(!fights_mines(&own));
+        gs.dungeons.light[LightDungeon::MinesOfGloria] = DungeonProgress::Finished;
         let mut off = cfg();
         off.play.tower = false;
         assert!(matches!(decide(&gs, &off, &mem, now), Decision::Nothing(_)));

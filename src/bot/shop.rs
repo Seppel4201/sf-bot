@@ -17,7 +17,8 @@ fn gain(gs: &GameState, item: &Item, play: &Settings) -> f64 {
     let Some(slot) = item.typ.equipment_slot() else {
         return 0.0;
     };
-    if !item.can_be_equipped_by(c.class) || (item.typ.is_shield() && !c.class.can_wear_shield()) {
+    // What nobody may put on is not worth buying.
+    if !items::should_equip(c, item, play) {
         return 0.0;
     }
     let old = c.equipment.0[slot]

@@ -31,7 +31,7 @@ pub fn score(item: &Item, class: Class, play: &Settings) -> f64 {
         ItemType::Weapon { min_dmg, max_dmg } => {
             s += f64::from(min_dmg + max_dmg) * weight(play.item_damage);
         }
-        ItemType::Shield { block_chance } => s += f64::from(block_chance) * 0.3,
+        ItemType::Shield { block_chance } => s += f64::from(block_chance) * weight(play.item_block),
         _ => {}
     }
     if let Some(GemSlot::Filled(gem)) = &item.gem_slot {
@@ -125,6 +125,7 @@ pub fn should_equip(c: &Character, item: &Item, play: &Settings) -> bool {
         let least = score(old, c.class, play) * (1.0 + f64::from(play.equip_min_gain) / 100.0);
         score(item, c.class, play) > least
             && (play.equip_over_gem || !gems::holds_precious_gem(old))
+            && (play.equip_over_enchant || old.enchantment.is_none())
     })
 }
 /// Never sold, sacrificed or thrown into a cauldron.
@@ -155,7 +156,10 @@ fn helps_companion(gs: &GameState, item: &Item, play: &Settings) -> bool {
         play.keep_for.contains(&who)
             && x.level > 0
             && item.can_be_equipped_by(class)
-            && worn.is_none_or(|w| better(item, w, class, play))
+            && worn.is_none_or(|w| {
+                let least = score(w, class, play) * (1.0 + f64::from(play.keep_for_gain) / 100.0);
+                better(item, w, class, play) && score(item, class, play) > least
+            })
     })
 }
 

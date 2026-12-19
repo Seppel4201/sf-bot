@@ -7,7 +7,7 @@ use crate::{
     settings::{ArenaTarget, Settings},
     today,
 };
-use chrono::{DateTime, Duration, Local};
+use chrono::{DateTime, Duration, Local, Timelike};
 use sf_api::{
     command::Command,
     gamestate::{social::OtherPlayer, GameState},
@@ -125,6 +125,9 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             return nothing("nobody to beat has missing scrapbook items");
         }
     }
+    if by_hand.is_none() && !play.may_fight(now.hour()) {
+        return nothing("no arena fights at this hour");
+    }
     if blocks_fights(gs) {
         return nothing("busy with a quest or the city guard");
     }
@@ -184,6 +187,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         .iter()
         .filter_map(|id| gs.lookup.lookup_pid(*id))
         .filter(|p| !(play.arena_spare_guild && same_guild(gs, p.guild.as_deref())))
+        .filter(|p| !play.spares(&p.name, p.guild.as_deref()))
         .map(|p| (chance(gs, p), p))
         .collect();
     let rated: Vec<_> = enemies
@@ -296,6 +300,15 @@ mod tests {
         seen.arena.next_free_fight = Some(now - Duration::minutes(1));
         mem.target = None;
         cfg.play.scrapbook_xp_fights = true;
+        // Friends and the wrong hour.
+        assert!(fights(&seen, &cfg, &mem));
+        cfg.play.arena_spare = vec!["Weak".into()];
+        assert!(!fights(&seen, &cfg, &mem));
+        cfg.play.arena_spare.clear();
+        let hour = now.hour() as u8;
+        (cfg.play.arena_from, cfg.play.arena_to) = ((hour + 1) % 24, hour);
+        assert!(!fights(&seen, &cfg, &mem));
+        (cfg.play.arena_from, cfg.play.arena_to) = (0, 0);
         mem.not_again.insert("weak".into());
         assert!(!fights(&seen, &cfg, &mem));
     }

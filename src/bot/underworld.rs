@@ -70,7 +70,9 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                     || uw.souls_current * 2 <= uw.souls_limit
             }
             ThirstForAdventure => {
-                play.underworld_thirst && gs.tavern.thirst_for_adventure_sec < LOW_THIRST_SECS
+                play.underworld_thirst
+                    && gs.tavern.thirst_for_adventure_sec
+                        < LOW_THIRST_SECS + u32::from(play.thirst_keep) * 60
             }
         };
         if room && is_full(amount, p.limit, play.underworld_collect_pct) {
@@ -87,6 +89,10 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         .saturating_sub(play.underworld_keep_souls);
     let uw = &left;
     let heart = uw.buildings[UnderworldBuildingType::HeartOfDarkness].level;
+    let below_limit = |b: UnderworldBuildingType| {
+        let most = play.underworld_max[b];
+        most == 0 || u32::from(uw.buildings[b].level) < u32::from(most)
+    };
     if play.underworld_build && uw.upgrade_building.is_none() {
         let start = |building| Command::UnderworldUpgradeStart {
             building,
@@ -95,6 +101,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         let next = play.underworld_order.iter().copied().find(|b| {
             let x = &uw.buildings[*b];
             (*b == UnderworldBuildingType::HeartOfDarkness || x.level < heart)
+                && below_limit(*b)
                 && payable(uw, &x.upgrade_cost, silver)
                 && !mem.refused(&start(*b))
         });
@@ -112,6 +119,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             let x = &uw.buildings[*b];
             let c = &x.upgrade_cost;
             (*b == UnderworldBuildingType::HeartOfDarkness || x.level < heart)
+                && below_limit(*b)
                 && (c.silver > 0 || c.souls > 0)
                 && c.souls <= uw.souls_limit
         });
@@ -138,7 +146,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         }
     }
     if play.underworld_lure && uw.lured_today < u16::from(play.underworld_lures) {
-        if let Some(d) = lure(gs, uw, mem) {
+        if let Some(d) = lure(gs, uw, mem, play.underworld_lure_below) {
             return d;
         }
     }
@@ -150,7 +158,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
 
 /// The game suggests a rank, the hall of fame gives the name, and only the
 /// profile has the id to lure.
-fn lure(gs: &GameState, uw: &Underworld, mem: &Memory) -> Option<Decision> {
+fn lure(gs: &GameState, uw: &Underworld, mem: &Memory, below: u16) -> Option<Decision> {
     let strongest = uw.units.values().filter(|u| u.count > 0).map(|u| u.level);
     let strongest = u32::from(strongest.max()?);
     match (mem.lure, uw.lure_suggestion) {
@@ -165,7 +173,7 @@ fn lure(gs: &GameState, uw: &Underworld, mem: &Memory) -> Option<Decision> {
                 return None;
             };
             // A lost fight lowers the soul level.
-            if hero.level > strongest {
+            if hero.level + u32::from(below) > strongest {
                 return None;
             }
             match gs.lookup.lookup_name(&hero.name) {
@@ -289,5 +297,17 @@ mod tests {
         mem.lure = Lure::Start;
         gs.underworld.as_mut().unwrap().lured_today = 5;
         assert!(idle(decide(&gs, &cfg, &mem, now)));
+    }
+
+    #[test]
+    fn a_building_stops_at_its_level() {
+        let (gs, mut cfg) = (built(), cfg());
+        (cfg.play.silver_reserve, cfg.play.silver_reserve_pct) = (0, 0);
+        let first = cfg.play.underworld_order[0];
+        let step = |cfg: &Config| command(decide(&gs, cfg, &Memory::default(), Local::now()));
+        let is_first = |c: Command| matches!(c, Command::UnderworldUpgradeStart { building, .. } if building == first);
+        assert!(is_first(step(&cfg)));
+        cfg.play.underworld_max[first] = 2;
+        assert!(!is_first(step(&cfg)));
     }
 }

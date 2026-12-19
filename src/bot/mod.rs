@@ -195,6 +195,7 @@ pub fn blocks_fights(gs: &GameState) -> bool {
     )
 }
 
+/// The night break or an hour without play. Days off are another matter.
 fn is_break(cfg: &Config, hour: u32) -> bool {
     let (from, to) = (cfg.sleep_from_hour, cfg.sleep_to_hour);
     let night = if from <= to {
@@ -206,12 +207,17 @@ fn is_break(cfg: &Config, hour: u32) -> bool {
 }
 /// The night break of all characters, or outside the hours of this one.
 pub fn is_night(cfg: &Config, now: DateTime<Local>) -> bool {
-    is_break(cfg, now.hour())
+    is_break(cfg, now.hour()) || is_day_off(cfg, now)
+}
+pub fn is_day_off(cfg: &Config, now: DateTime<Local>) -> bool {
+    !cfg.play
+        .play_days
+        .contains(&chrono::Datelike::weekday(&now))
 }
 /// Full hours until the break ends.
 pub fn night_left(cfg: &Config, now: DateTime<Local>) -> u32 {
     (1..24)
-        .find(|h| !is_break(cfg, (now.hour() + h) % 24))
+        .find(|h| !is_night(cfg, now + chrono::Duration::hours(i64::from(*h))))
         .unwrap_or(24)
 }
 
@@ -339,6 +345,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
             ..
         }
         | C::StartWork { .. }
+        | C::SetQuestsInsteadOfExpeditions { .. }
         | C::FinishWork
         | C::IncreaseAttribute { .. }
         | C::CollectCalendar
@@ -761,5 +768,16 @@ pub mod tests {
             cfg.play = cfg.play.with(&off).unwrap();
         }
         assert_eq!(next_action(&gs, &cfg, &mem, now).0, None);
+    }
+
+    #[test]
+    fn days_off_and_rules_for_one_dungeon() {
+        let mut cfg = cfg();
+        let now = Local::now();
+        assert!(!is_day_off(&cfg, now));
+        cfg.play
+            .play_days
+            .retain(|d| *d != chrono::Datelike::weekday(&now));
+        assert!(is_day_off(&cfg, now) && is_night(&cfg, now));
     }
 }

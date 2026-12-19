@@ -68,7 +68,7 @@ input:invalid{border-color:var(--bad)}
 .mounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0}.pick{display:grid;gap:2px;text-align:left;font:inherit;font-size:13px;color:inherit;background:var(--soft);border:2px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}.pick b{font-size:17px}.pick:hover{border-color:var(--accent)}.pick.shroom{border-color:var(--bad)}.pick[aria-pressed=true]{background:var(--hover);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.pick .state_{font-weight:600;color:var(--link)}
 .mushbox{border:2px solid var(--bad);border-radius:8px;padding:4px 16px 8px;margin:22px 0}.mushbox h3{margin-top:12px;color:var(--bad)}
 .kind{border-bottom:1px solid var(--line)}.kind summary{cursor:pointer;padding:12px 0}.kind summary small{margin-left:10px;color:var(--dim)}.kind[open]{padding-bottom:14px}.kind>.row{margin-left:18px}.kind>p{margin:0 0 4px 18px}
-.several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
+.several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}.row.wide{display:block}.row.wide>:last-child{margin-top:10px}.wide .several{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 24px}.several .num{justify-content:space-between}.several .num input{width:80px;height:auto}.rule{display:grid;grid-template-columns:minmax(0,1fr) auto 80px;gap:8px;align-items:center;padding:4px 0 4px 18px}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
 .save{position:sticky;bottom:-48px;background:var(--bg);padding:12px 0;align-items:center}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
 .tools label{font-size:13px;color:var(--dim)}.tools input{display:block;width:130px}
@@ -345,7 +345,7 @@ const FEATURES=[
 ['Unterwelt','teil','Sammeln, Bauen, Einheiten, Helden anlocken. Nicht live getestet.'],
 ['Haustiere','ja','Ab Level 75. Füttern, Erkunden nach simulierter Chance, tägliche Kämpfe. Füttern und Erkunden live getestet.'],
 ['Gilde','ja','Macht bei Kämpfen, Portal und Hydra mit, tritt nie selbst einer Gilde bei. Anmelden zur Verteidigung live getestet.'],
-['Hexe','teil','Ab Level 66. Kessel und Verzauberungen. Brauen mit Früchten fehlt. Nicht live getestet.'],
+['Hexe','teil','Ab Level 66. Kessel und Verzauberungen. Brauen mit Früchten fehlt. Verzaubern live getestet, der Kessel nicht.'],
 ['Arkane Toilette','ja','Ab Level 100. Opfern und Spülen. Live getestet.'],
 ['Arena-Manager','ja','Ab Level 105. Käufe nach Ertrag live getestet. Opfern für Runen ist aus und ungetestet.'],
 ['Hellevator','teil','Event. Kämpft mit Schlüsselkarten, meldet dich zum Höllenangriff an, holt Truhen. Leckereien auf Wunsch. Nicht live getestet, das Event läuft gerade nicht.'],
@@ -358,6 +358,7 @@ const FEATURES=[
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
 const PCT={min:0,max:100};
 const TREAT={ChocolateChilliPepper:'Schoko-Chili',PeppermintChocolate:'Pfefferminzschokolade',Electroshock:'Elektroschocker',ChillIceCream:'Eiscreme',CracklingChewingGum:'Knister-Kaugummi',PeppermintChewingGum:'Pfefferminz-Kaugummi',BeerBiscuit:'Bierkeks',GingerBreadHeart:'Lebkuchenherz',FortuneCookie:'Glückskeks',CannedSpinach:'Dosenspinat',StoneBiscuit:'Steinkeks',OrganicGranolaBar:'Müsliriegel',ChocolateGoldCoin:'Schoko-Goldmünze'};
+const DAYS={Mon:'Montag',Tue:'Dienstag',Wed:'Mittwoch',Thu:'Donnerstag',Fri:'Freitag',Sat:'Samstag',Sun:'Sonntag'};
 const GEM={best:'Der wertvollste',main:'Hauptattribut',constitution:'Ausdauer',luck:'Glück'};
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
@@ -371,6 +372,10 @@ glass_quests:['Sanduhren für Quests','','bool'],glass_expeditions:['Sanduhren f
 quest_rule:['Welche Quest?','','sel',{goal:'Wie das Ziel des Charakters',xp:'Meiste Erfahrung pro Minute',gold:'Meistes Gold pro Minute',short:'Die kürzeste'}],
 quests:['Quests spielen','Ist das aus, rührt der Bot auch eine laufende Quest nicht an','bool'],
 expeditions:['Expeditionen spielen','Ist das aus, rührt der Bot auch eine laufende Expedition nicht an','bool'],
+tavern_prefer:['Quests oder Expeditionen?','Beides teilt sich die Abenteuerlust. Umstellen geht im Spiel nur, solange an dem Tag noch keine verbraucht ist.','sel',{game:'Wie im Spiel eingestellt',quests:'Quests',expeditions:'Expeditionen'}],
+thirst_keep:['Abenteuerlust aufheben (Minuten)','So viel lässt der Bot übrig, damit du selbst spielen kannst','int',{min:0,max:100}],
+quest_xp_share:['Gewicht der Erfahrung','Nur beim Ziel „Ausgewogen“. Der Rest zählt für Gold.','pct',PCT],
+quest_items:['Quests mit Item vorziehen','Nimmt sie, auch wenn eine andere mehr Erfahrung oder Gold bringt','bool'],
 expedition_loot:['Belohnung zur Halbzeit','Der Bot nimmt das Oberste, das angeboten wird','order',{legendary_gem:'Legendärer Edelstein',mushrooms:'Pilze',egg:'Ei',goal:'Erfahrung oder Gold, je nach Ziel'}],
 expedition_by_list:['Weg selbst festlegen','Sonst rechnet der Bot aus, welcher Weg am meisten bringt','bool'],
 expedition_path:['Was zuerst?','Gilt nur, wenn du den Weg selbst festlegst','order',{target:'Ziel der Expedition',bounty:'Kopfgeld',chest:'Schlüssel und Koffer',heroism:'Meistes Heldentum'}],
@@ -379,12 +384,16 @@ guard_hours:['Schicht am Tag (Stunden)','','int',{min:1,max:10}],
 guard_night:['Nachtschicht','In der Nachtpause bis zum Morgen arbeiten, höchstens 10 Stunden','bool'],
 guard_from:['Tagsüber erst ab (Uhr)','','int',{min:0,max:23}],guard_to:['Tagsüber nur bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
 play_from:['Spielt ab (Uhr)','Nur für diesen Charakter, zusätzlich zur Nachtpause','int',{min:0,max:23}],play_to:['Spielt bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
+play_days:['An diesen Tagen','An freien Tagen beginnt der Bot nichts Neues','set',DAYS],
 max_steps:['Aktionen am Tag','Danach macht dieser Charakter bis morgen Pause. 0 heißt ohne Limit.','int',{min:0,max:100000}],
 training:['Training','Kauft Attributpunkte für Gold','bool'],
 train_main:['','','pct',PCT],train_constitution:['Ausdauer','','pct',PCT],train_luck:['Glück','','pct',PCT],train_side1:['','Hilft deiner Klasse nur bei der Abwehr','pct',PCT],train_side2:['','Hilft deiner Klasse nur bei der Abwehr','pct',PCT],
 train_max_price:['Höchstpreis pro Punkt (Gold)','Was teurer ist, lässt der Bot aus. 0 heißt ohne Limit.','gold'],
 train_constitution_min:['Ausdauer mindestens (% vom Hauptattribut)','Liegt sie darunter, kommt sie zuerst dran. 0 heißt aus.','int',{min:0,max:300}],
-train_luck_max:['Glück höchstens bis','0 heißt ohne Limit','int',{min:0,max:1e6}],
+train_luck_crit:['Kein Glück über dem Nutzen','Glück bringt kritische Treffer, höchstens 50 %. Gegen gleich starke Gegner ist das bei 20 Glück pro Level erreicht. Danach geht das Gold in andere Werte.','bool'],
+train_main_max:['Hauptattribut höchstens bis','Grundwert ohne Items. 0 heißt ohne Limit.','int',{min:0,max:1e6}],
+train_constitution_max:['Ausdauer höchstens bis','Grundwert ohne Items. 0 heißt ohne Limit.','int',{min:0,max:1e6}],
+train_luck_max:['Glück höchstens bis','Grundwert ohne Items. 0 heißt ohne Limit.','int',{min:0,max:1e6}],
 silver_reserve_pct:['Gold-Reserve (Anteil)','So viel vom höchsten Goldstand des Tages bleibt liegen. 50 % heißt: höchstens die Hälfte wird ausgegeben. 0 % gibt alles aus.','pct',PCT],
 silver_reserve:['Gold-Reserve (fester Betrag)','Bleibt auch liegen. Es gilt immer der größere der beiden Werte.','gold'],
 items:['Rucksack verwalten','Schalter für Anlegen, Verkaufen und Trinken','bool'],
@@ -392,13 +401,15 @@ equip_items:['Bessere Items anlegen','','bool'],
 sell_items:['Schlechtere Items verkaufen','Getragene Items und solche mit legendärem Stein verkauft der Bot nie','bool'],
 protect_legendary:['Legendäre Items schützen','','bool'],protect_enchanted:['Verzauberte Items schützen','','bool'],
 protect_epics:['Epische Items schützen','Nie verkaufen, opfern oder in den Kessel werfen','bool'],protect_gems:['Items mit Edelstein schützen','Dasselbe für jedes Item, in dem ein Stein steckt. Kann den Rucksack füllen.','bool'],
-item_constitution:['Wert von Ausdauer','Im Vergleich zu einem Punkt Hauptattribut','pct',PCT],item_luck:['Wert von Glück','','pct',PCT],item_armor:['Wert von Rüstung','','pct',PCT],
-item_damage:['Wert von Waffenschaden','100 % heißt doppelter mittlerer Schaden','pct',PCT],item_side1:['','','pct',PCT],item_side2:['','','pct',PCT],
+item_constitution:['Wert von Ausdauer','Im Vergleich zu einem Punkt Hauptattribut','pct',PCT],item_luck:['Wert von Glück','','pct',PCT],item_armor:['Wert von Rüstung','Schützt nur bis zu einer Grenze deiner Klasse: Magier 10 %, Krieger 50 %, viele andere 20 bis 25 %','pct',PCT],
+item_damage:['Wert von Waffenschaden','100 % heißt doppelter mittlerer Schaden','pct',PCT],item_block:['Wert von Blockchance','Nur für Schilde, also Krieger und Paladin','pct',PCT],item_side1:['','','pct',PCT],item_side2:['','','pct',PCT],
 equip_skip:['Diese Plätze nie anfassen','Hier wechselst nur du','set',SLOT],
 equip_min_gain:['Nur anlegen, wenn besser um mindestens','','pct',PCT],
 equip_over_gem:['Auch Items mit seltenem Stein ersetzen','Das alte Item kommt in den Rucksack und wird nie verkauft','bool'],
+equip_over_enchant:['Auch verzauberte Items ersetzen','Die Verzauberung geht dabei verloren','bool'],
 never_sell:['Nie verkaufen','Alles für diese Plätze bleibt im Rucksack','set',SLOT],
 keep_for:['Für Begleiter aufheben','Items, die für sie besser sind als ihre jetzigen. Anlegen musst du sie selbst.','set',{Warrior:'Bert (Krieger)',Mage:'Mark (Magier)',Scout:'Kunigunde (Kundschafterin)'}],
+keep_for_gain:['Für Begleiter nur, wenn besser um mindestens','Höher heißt: weniger Items bleiben im Rucksack liegen','pct',PCT],
 buy_items:['Im Laden kaufen','Nur Angebote ohne Pilzpreis, die mehr bringen als Training','bool'],
 buy_gear:['Ausrüstung kaufen','Nur wenn der Bot Items auch anlegen darf','bool'],
 buy_potions:['Tränke kaufen','Im Zauberladen, nur für Gold. Welche, steht bei den Sorten auf der Seite „Tränke“.','bool'],
@@ -420,6 +431,8 @@ arena:['Arena','Kämpft, sobald der freie Kampf bereit ist','bool'],
 arena_fights:['Kämpfe am Tag','Nur die ersten zehn geben Erfahrung','int',{min:0,max:100}],
 arena_target:['Welcher Gegner?','','sel',{safe:'Der mit der besten Siegchance',honor:'Der mit der meisten Ehre'}],
 arena_spare_guild:['Eigene Gilde verschonen','Greift keine Mitglieder deiner Gilde an','bool'],
+arena_spare:['Diese nie angreifen','Namen von Spielern oder Gilden, mit Komma getrennt. Gilt auch fürs Sammelalbum.','names'],
+arena_from:['Kämpft ab (Uhr)','Gilt auch fürs Sammelalbum','int',{min:0,max:23}],arena_to:['Kämpft bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
 arena_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 scrapbook:['Sammelalbum füllen','Wer einen Spieler besiegt, bekommt dessen Items ins Album. Ab Level 10, braucht die Arena.','bool'],
 scrapbook_min_chance:['Nur ab Siegchance','Wer schwerer zu schlagen ist, bleibt außen vor','pct',PCT],
@@ -434,6 +447,7 @@ dungeon_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 shadow_min_chance:['Schattenwelt ab Siegchance','','pct',PCT],
 dungeon_by_list:['Reihenfolge selbst festlegen','Sonst nimmt der Bot den Kampf mit der besten Siegchance','bool'],
 dungeon_order:['Was zuerst?','Gilt nur, wenn du die Reihenfolge selbst festlegst','order',{light:'Lichtwelt',shadow:'Schattenwelt',tower:'Turm'}],
+dungeon_rules:['Einzelne Dungeons','„Zuerst“ kommt vor allen anderen dran, wenn die Siegchance reicht. Ohne eigene Zahl gilt die Siegchance von oben.','dungeons'],
 dungeon_pause_shadow:['Pause gilt auch für die Schattenwelt','','bool'],dungeon_pause_tower:['Pause gilt auch für den Turm','','bool'],
 dungeon_pause:['Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine Dungeons, danach alle auf einmal. Anleitungen aus der Community raten zu einem Start bei 360 bis 390 und einem Ende bei 450 bis 480. Das dauert über ein Jahr.','bool'],
 dungeon_pause_from:['Pause ab Level','','int',{min:1,max:1000}],dungeon_pause_to:['Pause bis Level','','int',{min:1,max:1000}],
@@ -445,6 +459,7 @@ fortress_collect:['Rohstoffe und Erfahrung einsammeln','','bool'],
 fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
 fortress_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 fortress_order:['Baureihenfolge','Kein Gebäude kann höher sein als die Festung selbst','order',FORT],
+fortress_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',FORT],
 fortress_gems:['Edelsteine suchen','Schickt die Mine los und holt den Stein. Die Art des Steins lässt sich nicht wählen.','bool'],
 fortress_units:['Verteidiger ausbilden','Bogenschützen und Magier','bool'],
 fortress_soldiers:['Soldaten ausbilden','Soldaten greifen nur an, deshalb ist das zu Beginn aus','bool'],
@@ -452,19 +467,23 @@ fortress_unit_upgrades:['Einheiten verbessern','Braucht die Schmiede der Festung
 fortress_save:['Für das nächste Gebäude sparen','Mine, Einheiten und Halle lassen Holz, Stein und Gold dafür übrig','bool'],
 fortress_keep_wood:['Holz aufheben','So viel bleibt immer übrig','int',{min:0,max:1e9}],fortress_keep_stone:['Stein aufheben','So viel bleibt immer übrig','int',{min:0,max:1e9}],
 fortress_archers:['Bogenschützen höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],fortress_magicians:['Magier höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],fortress_soldiers_max:['Soldaten höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],
+fortress_unit_order:['Welche Einheit zuerst?','Wichtig, wenn die Rohstoffe nicht für alle reichen','order',{Archer:'Bogenschützen',Magician:'Magier',Soldier:'Soldaten'}],
 fortress_hall:['Halle der Ritter ausbauen','Nur mit Gilde. Kostet dieselben Rohstoffe wie die Gebäude.','bool'],
 underworld:['Unterwelt','Sammeln, bauen und Helden anlocken. Braucht Turm und Edelsteinmine.','bool'],
 underworld_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
 underworld_thirst:['Abenteuerlust abholen','Aus der Zeitmaschine, sobald weniger als 20 Minuten übrig sind','bool'],
 underworld_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 underworld_order:['Baureihenfolge','Kein Gebäude kann höher sein als das Herz der Finsternis','order',UNDER],
+underworld_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',UNDER],
 underworld_save:['Für das nächste Gebäude sparen','Einheiten lassen Seelen und Gold dafür übrig','bool'],
 underworld_units:['Einheiten verbessern','Solange ein Gebäude im Bau ist, damit die Gebäude zuerst Seelen bekommen','bool'],
 underworld_lure:['Helden anlocken','Bis zu fünf am Tag. Nur der Vorschlag des Spiels und nur, wenn er nicht stärker als deine beste Einheit ist.','bool'],
 underworld_lures:['Helden am Tag','','int',{min:0,max:5}],underworld_keep_souls:['Seelen aufheben','So viele bleiben immer übrig','int',{min:0,max:1e9}],
+underworld_lure_below:['Held mindestens so viele Stufen schwächer','Verglichen mit deiner besten Einheit. Höher heißt sicherer, aber seltener.','int',{min:0,max:1000}],
 underworld_unit_order:['Welche Einheit zuerst?','','order',{Keeper:'Hüter',Troll:'Trolle',Goblin:'Goblins'}],
 pets:['Haustiere','Ab Level 75','bool'],
 pets_feed:['Füttern','','bool'],pets_fruits:['Früchte am Tag pro Tier','','int',{min:1,max:3}],
+pets_feed_to:['Füttern bis Stufe','0 heißt ohne Limit','int',{min:0,max:1000}],
 pets_order:['Welches Element zuerst?','Wer oben steht, wird zuerst gefüttert','order',ELEM],
 pets_focus:['Wer bekommt die Früchte?','','sel',{strongest:'Das stärkste Tier',even:'Alle gleichmäßig'}],
 pets_explore:['Habitate erkunden','Schickt das Tier mit der besten Siegchance','bool'],
@@ -479,6 +498,7 @@ witch_cauldron:['Kessel füllen','Nur mit Items, die der Bot sonst verkaufen wü
 witch_enchant:['Items verzaubern','Kostet Gold, die Reserve bleibt','bool'],
 witch_epic_only:['Nur epische und legendäre verzaubern','Beim Wechsel des Items geht die Verzauberung verloren','bool'],
 witch_max_price:['Höchstpreis pro Zauber (Gold)','0 heißt ohne Limit','gold'],
+witch_enchants:['Welche Verzauberungen?','Was oben steht, kauft der Bot zuerst','set',{SwordOfVengeance:'Waffe: stärkere kritische Treffer',ShadowOfTheCowboy:'Hände: schlägt öfter zuerst zu',AdventurersArchaeologicalAura:'Kopf: mehr Erfahrung aus Expeditionen',TheGraveRobbersPrayer:'Ring: mehr Gold aus Expeditionen',UnholyAcquisitiveness:'Amulett: öfter Items am Wegrand',ManyFeetBoots:'Füße: mehr Metall',RobberBaronRitual:'Talisman: mehr Splitter',MariosBeard:'Brust: mehr Pilze',ThirstyWanderer:'Gürtel: ein Bier mehr am Tag'}],
 toilet:['Arkane Toilette','Ab Level 100','bool'],toilet_drop:['Items opfern','Nur Items, die der Bot sonst verkaufen würde','bool'],toilet_flush:['Spülen, wenn sie voll ist','Bringt ein Item und braucht einen freien Platz im Rucksack','bool'],
 idle:['Arena-Manager','Ab Level 105','bool'],
 idle_strategy:['Strategie','','sel',{payback:'Schnellster Gewinn',milestones:'Meilensteine'}],
@@ -536,16 +556,16 @@ finish_max:['Sofort beenden höchstens für (Pilze)','Teurere Bauten wartet der 
 const SILVER=['#Gold-Reserve','silver_reserve_pct','~silver_reserve'];
 const GLASS=['~glass_min_secs','~glass_per_day','~glass_reserve'];
 const PAGE_OF={
-quests:{title:'Quests',area:'Tavern',keys:['quests','goal','~quest_rule','#Sanduhren','use_glasses','~glass_quests',...GLASS]},
-expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','expedition_loot','~expedition_by_list','~expedition_path','#Sanduhren','use_glasses','~glass_expeditions',...GLASS]},
+quests:{title:'Quests',area:'Tavern',keys:['quests','goal','tavern_prefer','~quest_rule','~quest_xp_share','~quest_items','~thirst_keep','#Sanduhren','use_glasses','~glass_quests',...GLASS]},
+expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','tavern_prefer','expedition_loot','~thirst_keep','~expedition_by_list','~expedition_path','#Sanduhren','use_glasses','~glass_expeditions',...GLASS]},
 guard:{title:'Stadtwache',area:'Tavern',keys:['guard','guard_hours','guard_night','~guard_from','~guard_to']},
-arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance','~arena_target','~arena_spare_guild']},
+arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance','~arena_target','~arena_spare_guild','~arena_spare','~arena_from','~arena_to']},
 scrapbook:{title:'Sammelalbum',area:'Arena',keys:['scrapbook','scrapbook_parts','#Angreifen','scrapbook_hunt','scrapbook_min_chance','scrapbook_fights','~scrapbook_xp_fights','#Nachschlagen','scrapbook_crawl','scrapbook_speed']},
-dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','dungeon_min_chance','dungeons_shadow','shadow_min_chance','~dungeon_by_list','~dungeon_order','#Dungeon-Pause','dungeon_pause','~dungeon_pause_from','~dungeon_pause_to','~dungeon_pause_shadow','~dungeon_pause_tower']},
+dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','dungeon_min_chance','dungeons_shadow','shadow_min_chance','~dungeon_by_list','~dungeon_order','~dungeon_rules','#Dungeon-Pause','dungeon_pause','~dungeon_pause_from','~dungeon_pause_to','~dungeon_pause_shadow','~dungeon_pause_tower']},
 tower:{title:'Turm',area:'Dungeons',keys:['tower','tower_min_chance']},
 portal:{title:'Portal',area:'Dungeons',keys:['portal']},
-stats:{title:'Werte und Training',area:'Training',keys:['training','#Verteilung','train_main','train_constitution','train_luck','~train_side1','~train_side2',...SILVER,'#Grenzen','~train_max_price','~train_constitution_min','~train_luck_max']},
-gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_side1','~item_side2']},
+stats:{title:'Werte und Training',area:'Training',keys:['training','#Verteilung','train_main','train_constitution','train_luck','~train_side1','~train_side2',...SILVER,'#Grenzen','~train_luck_crit','~train_max_price','~train_constitution_min','~train_main_max','~train_constitution_max','~train_luck_max']},
+gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','~keep_for_gain','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_over_enchant','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_block','~item_side1','~item_side2']},
 shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','shop_weapon','shop_magic','#Preis und Nutzen','buy_min_gain','buy_max_share','~buy_max_price',...SILVER]},
 potions:{title:'Tränke',area:'Items',keys:['drink_potions','buy_potions','#Welche Sorten?','potions']},
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
@@ -554,14 +574,14 @@ rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','re
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','~hellevator_reserve','#Höllenangriff','hell_attack','hell_attack_plain','~hell_attack_fixed','#Leckereien','hellevator_treats','~hellevator_treat_price','~hellevator_treat_types']},
 worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','~world_boss_reserve']},
-fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','fortress_unit_upgrades',...SILVER]},
-underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','#Gebäude','underworld_build','underworld_order','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
-pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_order']},
+fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','~fortress_max','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','~fortress_unit_order','fortress_unit_upgrades',...SILVER]},
+underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','~underworld_lure_below','#Gebäude','underworld_build','underworld_order','~underworld_max','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
+pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_feed_to','~pets_order']},
 guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','guild_portal','guild_hydra']},
-witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_max_price',...SILVER]},
+witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_enchants','~witch_max_price',...SILVER]},
 toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet','toilet_drop','toilet_flush']},
 idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_strategy','~idle_upgrades','#Opfern','idle_sacrifice','idle_sacrifice_rule','idle_sacrifice_pct','~idle_sacrifice_runes','~idle_sacrifice_hours']}};
-const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~max_steps'];
+const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~play_days','~max_steps'];
 // The attribute a class fights with, and the two it does not need. As in settings.rs.
 const mainOf=c=>/^(Warrior|BattleMage|Berserker|Paladin|BloodWeaver)$/.test(c)?'Strength':/^(Scout|Assassin|DemonHunter|PlagueDoctor)$/.test(c)?'Dexterity':'Intelligence';
 const titleOf=(k,t,cls)=>{const m=mainOf(cls),side=['Strength','Dexterity','Intelligence'].filter(a=>a!==m);return/_main$/.test(k)?[ATTR[m],' ','(Hauptattribut)']:/_side[12]$/.test(k)?ATTR[side[k.slice(-1)-1]]:t};
@@ -593,6 +613,21 @@ function potionRules(start,off,changed,cls){
 function several(key,names,start,off,changed){
   const boxes=Object.entries(names).map(([x,n])=>[x,h('input',{type:'checkbox',id:`set_${key}_${x}`,checked:start.includes(x),disabled:off,oninput:changed}),n]);
   return{el:h('div',{className:'several',id:'set_'+key},boxes.map(([x,b,n])=>h('label',{},b,h('span',{},n)))),get:()=>boxes.filter(b=>b[1].checked).map(b=>b[0]),set:v=>{for(const[x,b]of boxes)b.checked=v.includes(x)}}}
+// A number for each of several things.
+function levels(key,names,start,off,changed){
+  const all=Object.keys(start).map(x=>[x,h('input',{type:'number',min:0,max:65535,step:1,required:true,id:`set_${key}_${x}`,value:start[x],disabled:off,oninput:changed})]);
+  return{el:h('div',{className:'several',id:'set_'+key},all.map(([x,e])=>h('label',{className:'num'},h('span',{},names[x]||name_(x)),e))),get:()=>Object.fromEntries(all.map(([x,e])=>[x,Number(e.value)])),set:v=>{for(const[x,e]of all)e.value=v[x]},ok:q=>all.every(([,e])=>q===true?e.checkValidity():e.reportValidity())}}
+// Only dungeons with a rule of their own are stored.
+function dungeonRules(key,start,off,changed){
+  const all=S.dungeons.map(k=>{const id=`set_${key}_${k}`,[world,n]=k.split('_');
+    const turn=h('select',{id,disabled:off,oninput:changed,'aria-label':name_(n)},[['normal','Normal'],['first','Zuerst'],['never','Nie']].map(([v,t])=>h('option',{value:v},t)));
+    const chance=h('input',{id:id+'_chance',type:'number',min:0,max:100,step:1,placeholder:'%',disabled:off,oninput:changed,'aria-label':'Siegchance in Prozent'});
+    return{k,world,turn,chance,row:h('div',{className:'rule'},h('span',{},name_(n)),turn,chance)}});
+  const set=v=>{for(const x of all){const r=v[x.k]||{};x.turn.value=r.turn||'normal';x.chance.value=r.min_chance??''}};set(start);
+  const box=(w,t)=>h('details',{className:'kind',open:all.some(x=>x.world===w&&start[x.k])},h('summary',{},h('b',{},t)),all.filter(x=>x.world===w).map(x=>x.row));
+  return{el:h('div',{id:'set_'+key},box('Light','Lichtwelt'),box('Shadow','Schattenwelt')),set,
+    get:()=>Object.fromEntries(all.filter(x=>x.turn.value!=='normal'||x.chance.value!=='').map(x=>[x.k,{...(x.chance.value===''?{}:{min_chance:Number(x.chance.value)}),turn:x.turn.value}]).sort((a,b)=>a[0]<b[0]?-1:1)),
+    ok:q=>all.every(x=>{if(x.chance.checkValidity())return true;if(q!==true){x.chance.closest('details').open=true;x.chance.reportValidity()}return false})}}
 // Builds the rows for some settings. read() gives the values back.
 function form(list,values,off,fields=FIELD,cls='',pre='',told){
   const f={},sum=h('p',{className:'dim',role:'status'}),keys=[],usual=cls&&S.presets[cls].builtin;
@@ -605,11 +640,13 @@ function form(list,values,off,fields=FIELD,cls='',pre='',told){
     const adv=mark[0]==='~',k=adv?mark.slice(1):mark;keys.push(k);const hide=adv&&same(k)?' adv':'';
     const[t0,d,kind,o={}]=fields[k],t=titleOf(k,t0,cls),v=values[k],on={oninput:changed,id:'set_'+pre+k,disabled:!!off};
     if(kind==='potions'){f[k]=potionRules(v,!!off,changed,cls);return f[k].el}
-    if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
+    if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+(kind==='set'&&Object.values(o).some(x=>x.length>30)?' wide':'')+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
+    if(kind==='levels'||kind==='dungeons'){f[k]=kind==='levels'?levels(k,o,v,!!off,changed):dungeonRules(k,v,!!off,changed);return h('div',{className:'row tall wide'+hide},h('span',{},t,d&&h('small',{},d)),f[k].el)}
     let el,show=null;
     if(kind==='bool')el=h('input',{...on,type:'checkbox',checked:v,role:'switch'});
     else if(kind==='sel')el=h('select',on,Object.entries(o).map(([x,n])=>h('option',{value:x,selected:v===x},n)));
     else if(kind==='pct'){const out=h('output',{},v+' %');el=h('input',{...on,type:'range',...o,step:1,value:v,oninput:()=>{out.textContent=el.value+' %';changed()}});show=h('div',{className:'slide'},el,out);f[k]={get:()=>Number(el.value),set:x=>{el.value=x;out.textContent=x+' %'}}}
+    else if(kind==='names'){el=h('input',{...on,type:'text',value:v.join(', ')});f[k]={get:()=>el.value.split(',').map(x=>x.trim()).filter(Boolean),set:x=>el.value=x.join(', ')}}
     else if(kind==='gold'){el=h('input',{...on,type:'number',min:0,max:1e10,step:0.01,required:true,value:v/100});f[k]={get:()=>Math.round(Number(el.value)*100),set:x=>el.value=x/100,el}}
     else el=h('input',{...on,type:kind==='int'?'number':'text',...(kind==='int'?{...o,step:1,required:true}:{}),value:v});
     f[k]=f[k]||(el.type==='checkbox'?{get:()=>el.checked,set:x=>el.checked=x}:kind==='int'?{get:()=>Number(el.value),set:x=>el.value=x,el}:{get:()=>el.value,set:x=>el.value=x});
