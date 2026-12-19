@@ -139,6 +139,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         };
         characters.push(json!({
             "id": k.id, "name": c.name, "class": c.class, "level": c.level,
+            "silver": c.silver, "mushrooms": c.mushrooms, "saved": k.saved,
             "server": k.id.split_once('_').map(|(host, _)| host),
             "account": account, "settings": play,
         }));

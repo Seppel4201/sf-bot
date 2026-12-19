@@ -223,17 +223,20 @@ pub fn set(account: &str, state: Option<(State, String)>) -> std::io::Result<()>
     fs::rename(tmp, FILE)
 }
 
+fn state_after(problem: Option<&Problem>) -> (State, String) {
+    match problem {
+        None => (State::Ok, String::new()),
+        Some(Problem::LoggedOut) => (State::Out, String::new()),
+        Some(p) => (State::Error, p.to_string()),
+    }
+}
+
 /// Notes how a login or a run went. A logout by the user stays.
 pub fn note(account: &str, problem: Option<&Problem>) {
     if is_out(account) {
         return;
     }
-    let state = match problem {
-        None => (State::Ok, String::new()),
-        Some(Problem::LoggedOut) => (State::Out, String::new()),
-        Some(p) => (State::Error, p.to_string()),
-    };
-    if let Err(e) = set(account, Some(state)) {
+    if let Err(e) = set(account, Some(state_after(problem))) {
         eprintln!("could not write {FILE}: {e}");
     }
 }
@@ -272,5 +275,20 @@ mod tests {
         // Tokens of the answer must not reach the log.
         let e = SFError::ParsingError("access_token abc".into());
         assert!(!explain(&sf, &e, Reach::Up).to_string().contains("abc"));
+    }
+
+    /// The page shows exactly these words as its status.
+    #[test]
+    fn the_page_gets_the_state_of_each_account() {
+        let json = |problem: Option<&Problem>| {
+            let (state, text) = state_after(problem);
+            let at = Local::now();
+            let v = serde_json::to_value(Status { state, text, at }).unwrap();
+            (v["state"].clone(), v["text"].clone())
+        };
+        assert_eq!(json(None), ("ok".into(), "".into()));
+        assert_eq!(json(Some(&Problem::LoggedOut)), ("out".into(), "".into()));
+        let wrong = json(Some(&Problem::Credentials));
+        assert_eq!(wrong, ("error".into(), "wrong username or password".into()));
     }
 }

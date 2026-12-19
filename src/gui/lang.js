@@ -3,6 +3,28 @@
 // its language is already the chosen one.
 const LANG=localStorage.getItem('lang')||((navigator.language||'').startsWith('de')?'de':'en');
 const EN={
+'Lädt …':'Loading …',
+'Nicht angemeldet':'Not logged in',
+'Anmeldung fehlgeschlagen':'Login failed',
+'Angemeldet':'Logged in',
+'Noch nicht geprüft':'Not checked yet',
+'Kein Charakter':'No character',
+'Aktualisieren':'Refresh',
+'Spielstand geladen.':'Characters loaded.',
+'Der Spielstand ließ sich nicht laden. Der Grund steht oben links.':'The characters could not be loaded. The reason is at the top left.',
+'Ehre':'Honor',
+'Attribute':'Attributes',
+'Aktive Tränke':'Active potions',
+'Gerade:':'Right now:',
+'(fertig)':'(done)',
+'Noch nicht angemeldet':'Not logged in yet',
+'Melde dich unter Accounts an, dann erscheint hier dein Charakter.':'Log in under Accounts, then your character appears here.',
+'Angemeldet. Charaktere werden geladen:':'Logged in. Loading the characters:',
+'Angemeldet als':'Logged in as',
+'Angemeldet, aber die Charaktere ließen sich nicht laden.':'Logged in, but the characters could not be loaded.',
+'Deine Charaktere':'Your characters',
+'Noch keine Charaktere geladen. Sie erscheinen hier nach dem Anmelden.':'No characters loaded yet. They appear here after you log in.',
+'Geladen:':'Loaded:',
 'abgemeldet':'logged out',
 'angemeldet':'logged in',
 'noch nicht geprüft':'not checked yet',
@@ -15,7 +37,6 @@ const EN={
 'Wird abgemeldet …':'Logging out …',
 'Anmeldung läuft …':'Logging in …',
 'Anmeldung fehlgeschlagen:':'Login failed:',
-'Angemeldet. Gefundene Charaktere:':'Logged in. Characters found:',
 'Account entfernen':'Remove account',
 'Login-Prüfung und Abmelden':'Login check and logout',
 'Prüft Name und Passwort sofort und zeigt den Grund, wenn es nicht klappt. Abmelden löscht das Passwort, die Einstellungen bleiben.':'Checks name and password right away and shows the reason if it fails. Logging out deletes the password, the settings stay.',
@@ -103,6 +124,8 @@ const EN={
 'an':'on','aus':'off','Farben':'Colors','Wie das System':'Same as the system','Hell':'Light','Dunkel':'Dark','Menü':'Menu','Sprache':'Language','Lade …':'Loading …'};
 // Texts with values inside. Groups are translated too.
 const EN_RE=[
+[/^(.+), Level (\d+)$/,'$1, level $2'],[/^Level (\d+), (.+)$/,'level $1, $2'],
+[/^\(noch (.+) min\)$/,'($1 min left)'],
 [/^(.+) abmelden\? Ein laufender Bot wird gestoppt und das gespeicherte Passwort gelöscht\. Einstellungen bleiben\.$/,'Log out $1? A running bot is stopped and the stored password is deleted. Settings stay.'],
 [/^Trank (.+) \((.+)\)$/,'$1 potion ($2)'],[/^Edelstein (.+) \+(.+)$/,'$1 gem +$2'],[/^\(bis (.+)\)$/,'(until $1)'],
 [/^Ein Start endet spätestens nach (.+)\.$/,'A run ends after $1 at the latest.'],[/^(\S+) Aktionen oder (\S+) Minuten$/,'$1 actions or $2 minutes'],[/^(\S+) Aktionen$/,'$1 actions'],[/^(\S+) Minuten$/,'$1 minutes'],
@@ -205,6 +228,7 @@ const DE={
 'Already used this room':'Dieser Raum ist schon benutzt','An item is waiting but the backpack is full':'Ein Item wartet, aber der Rucksack ist voll','Empty room':'Leerer Raum','Enough HP for the sacrificial chest':'Genug Leben für die Opfertruhe','Event is open and no run is active':'Das Event läuft, und kein Lauf ist aktiv',"Flooded room: get out, never 'leave' (that drowns us)":'Gefluteter Raum: raus hier, aber nie „verlassen“ (dann ertrinken wir)','Free healing':'Kostenlose Heilung','Free loot':'Kostenlose Beute','Healed, but the event theme is unknown':'Geheilt, aber das Thema des Events ist unbekannt','Healed, go on with the run':'Geheilt, weiter geht der Lauf','Item or blessing for a little gold':'Item oder Segen für wenig Gold','Monster is beaten':'Das Monster ist besiegt','Must be cleared, gives resources':'Muss geräumt werden, bringt Rohstoffe','No item to take':'Kein Item zum Mitnehmen','No known gem on offer':'Kein bekannter Stein im Angebot','No other way through':'Kein anderer Weg','Not enough gold to spare':'Nicht genug Gold übrig','Nothing useful and affordable in the shop':'Nichts Nützliches und Bezahlbares im Laden','Risky room':'Riskanter Raum','Room is done':'Der Raum ist erledigt','Tea heals and gives a blessing':'Tee heilt und gibt einen Segen','The event is not open':'Das Event läuft nicht','The run is finished':'Der Lauf ist vorbei','The waiting item could not be read':'Das wartende Item ließ sich nicht lesen','Unknown dungeon stage':'Unbekannter Abschnitt im Dungeon','Unknown room type':'Unbekannter Raum','Win gives back more HP than it costs':'Ein Sieg bringt mehr Leben zurück, als er kostet','Win gives ten lucky coins':'Ein Sieg bringt zehn Glücksmünzen',
 'a local account needs its server, for example s1.sfgame.eu':'ein lokaler Account braucht seinen Server, zum Beispiel s1.sfgame.eu','an S&F account has no server of its own':'ein S&F-Account hat keinen eigenen Server','another run is already active':'ein anderer Lauf ist schon aktiv','arena fights must be 0-10':'Arena-Kämpfe müssen zwischen 0 und 10 liegen','chances must be 0-100':'Siegchancen müssen zwischen 0 und 100 liegen','city guard hours must be 1-10':'die Stadtwache dauert 1 bis 10 Stunden','delays must satisfy 3 <= min_delay_secs <= max_delay_secs':'die kürzeste Pause muss mindestens 3 Sekunden sein und darf nicht länger als die längste sein','sleep hours must be 0-23':'Uhrzeiten müssen zwischen 0 und 23 liegen','the port must be 1024-65535':'der Port muss zwischen 1024 und 65535 liegen','stop the bot first':'stoppe zuerst den Bot','the account name is empty or has characters that are not allowed':'der Name ist leer oder enthält unerlaubte Zeichen','the bot is already running':'der Bot läuft schon','the bot is not running':'der Bot läuft nicht','the bot is running, the state is current':'der Bot läuft, der Stand ist aktuell','the dungeon pause must end after it starts':'die Dungeon-Pause muss nach ihrem Anfang enden','the password is missing':'das Passwort fehlt','the keychain did not take the password':'der Schlüsselbund hat das Passwort nicht angenommen','the system keyring did not take the password':'der Passwortspeicher hat das Passwort nicht angenommen','could not read the password':'das Passwort ließ sich nicht lesen','could not delete the password':'das Passwort ließ sich nicht löschen','keyring failed':'der Passwortspeicher hat nicht funktioniert','this account name can not be stored':'dieser Name lässt sich nicht speichern','unknown account':'unbekannter Account','unknown character':'unbekannter Charakter','whole numbers only':'nur ganze Zahlen','the character has no settings':'der Charakter hat keine Einstellungen','no game state after the update':'kein Spielstand nach dem Aktualisieren','the order must name every area once':'jeder Bereich muss einmal in der Reihenfolge stehen','the expedition rewards must name every kind once':'jede Belohnung muss einmal in der Liste stehen','more than one character, choose one with --character':'mehrere Charaktere, wähle einen mit --character'};
 const DE_RE=[
+[/^Could not load (.+?): (.+)$/,(m)=>`${m[1]} ließ sich nicht laden: ${be(m[2])}`],
 [/^the server (\S+) does not exist or can not be reached$/,'den Server $1 gibt es nicht oder er ist nicht erreichbar'],[/^the login failed: (.+)$/,(m)=>'der Login ist fehlgeschlagen: '+be(m[1])],[/^Account (\S+): logged (in|out)$/,(m)=>`Account ${m[1]}: ${m[2]==='in'?'angemeldet':'abgemeldet'}`],
 [/^Visit: (\S+)$/,(m)=>'Besuch bei '+m[1]],[/^Next visit: (\S+) at (\S+)$/,(m)=>`Nächster Besuch: ${m[1]} um ${m[2]}`],[/^(\S+) is off, too many errors in a row$/,'$1 ist aus, zu viele Fehler hintereinander'],[/^(\S+) is off until the next start$/,'$1 ist aus bis zum nächsten Start'],[/^(\S+): trying again in (\d+) minutes$/,'$1: neuer Versuch in $2 Minuten'],
 [/^\[(\d+)\] Idle: (.+)$/,'[$1] Arena-Manager: $2'],

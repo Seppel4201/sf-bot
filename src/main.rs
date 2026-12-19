@@ -202,7 +202,16 @@ async fn check(cfg: &Config) -> Result<()> {
 async fn explore(cfg: &Config, only: &[String]) -> Result<()> {
     for (account, mut s) in login_all(cfg, only).await? {
         let host = host(&s);
-        let gs = update(&mut s).await?;
+        let gs = match update(&mut s).await {
+            Ok(gs) => gs,
+            Err(e) => {
+                // The GUI shows this, the other characters still get their turn.
+                let name = s.username();
+                bot::runner::log(&format!("Could not load {name}: {e:#}"));
+                login::note(&account, Some(&Problem::Conflict));
+                continue;
+            }
+        };
         println!("{}", headline(&host, gs));
         println!("  full state -> {}", save_state(&host, gs)?.display());
         config_for(cfg, &account, &host, gs)?;
