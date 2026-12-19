@@ -13,6 +13,7 @@ pub mod mount;
 pub mod pets;
 pub mod rewards;
 pub mod runner;
+pub mod scrapbook;
 pub mod shop;
 pub mod tavern;
 pub mod training;
@@ -32,7 +33,7 @@ use sf_api::{
     },
     PlayerId,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// In the default priority order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -57,11 +58,13 @@ pub enum Module {
     Arena,
     Dungeons,
     Tavern,
-    /// Always has something to buy, so it comes last.
+    /// Nearly always has something to buy.
     Idle,
+    /// Looks at other players when nothing else is due.
+    Scrapbook,
 }
 impl Module {
-    pub const ALL: [Module; 19] = [
+    pub const ALL: [Module; 20] = [
         Module::Rewards,
         Module::Gems,
         Module::Witch,
@@ -81,6 +84,7 @@ impl Module {
         Module::Dungeons,
         Module::Tavern,
         Module::Idle,
+        Module::Scrapbook,
     ];
 }
 
@@ -127,6 +131,19 @@ pub struct Memory {
     pub viewed: HashSet<PlayerId>,
     /// The scrapbook is loaded at most once per run, even if that fails.
     pub scrapbook_asked: bool,
+    /// After a fight the loaded scrapbook is old.
+    pub scrapbook_old: bool,
+    /// Who wears what on this server.
+    pub players: Option<scrapbook::Cache>,
+    /// When the scrapbook looked something up.
+    pub lookups: VecDeque<DateTime<Local>>,
+    pub no_lookups_until: Option<DateTime<Local>>,
+    /// Players looked at for a fight since the last one.
+    pub hunted: HashSet<String>,
+    /// Not again today: already fought, gone or too strong.
+    pub not_again: HashSet<String>,
+    /// Chosen by hand in the GUI.
+    pub target: Option<String>,
     pub lure: Lure,
     /// Arena manager purchases.
     pub idle_buys: Vec<DateTime<Local>>,
@@ -219,6 +236,7 @@ pub fn decide(
         Module::Fortress => play.fortress,
         Module::Underworld => play.underworld,
         Module::Idle => play.idle,
+        Module::Scrapbook => play.scrapbook && play.scrapbook_crawl,
         // These have one switch per part.
         Module::Dungeons | Module::Tavern => true,
     };
@@ -245,6 +263,7 @@ pub fn decide(
         Module::Fortress => fortress::decide(gs, cfg, mem, now),
         Module::Underworld => underworld::decide(gs, cfg, mem, now),
         Module::Idle => idle::decide(gs, cfg, mem, now),
+        Module::Scrapbook => scrapbook::decide(gs, cfg, mem, now),
     }
 }
 
@@ -296,6 +315,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::UpdateDungeons
         | C::CheckArena
         | C::ViewScrapbook
+        | C::HallOfFamePage { .. }
         | C::ViewPlayer { .. }
         | C::StartQuest {
             overwrite_inv: false,

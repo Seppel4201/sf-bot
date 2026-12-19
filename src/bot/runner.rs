@@ -1,9 +1,10 @@
 //! The live loop: pick an action, pause, send it, check what it did.
 
+use super::scrapbook::Cache;
 use super::wheel::{self, Wheel};
 use super::{
-    decide, is_allowed, next_action_with, spares_items, training, Action, Decision, Lure, Memory,
-    Module,
+    decide, is_allowed, next_action_with, scrapbook, spares_items, training, Action, Decision,
+    Lure, Memory, Module,
 };
 use crate::player::Player;
 use crate::{config::Config, login::Problem, mushrooms, today::Today};
@@ -35,6 +36,13 @@ pub trait Game {
     }
     /// Called after every successful command, so the GUI stays current.
     fn save(&self) {}
+    /// What is known about the other players of this server.
+    fn players(&self) -> Cache {
+        Cache::default()
+    }
+    fn keep_players(&self, _: &Cache) {}
+    /// Drops the players of this session, so the saved state stays small.
+    fn forget_players(&mut self) {}
     /// What is written down about this day.
     fn today(&self) -> Today {
         Today::default()
@@ -60,6 +68,18 @@ impl Game for Player {
     }
     fn wheels(&self) -> Vec<Wheel> {
         Player::wheels(self).to_vec()
+    }
+    fn players(&self) -> Cache {
+        Cache::load(self.server_url().host_str().unwrap_or("server"))
+    }
+    fn keep_players(&self, players: &Cache) {
+        let host = self.server_url().host_str().unwrap_or("server");
+        if let Err(e) = players.save(host) {
+            log(&format!("could not save the list of players: {e}"));
+        }
+    }
+    fn forget_players(&mut self) {
+        Player::forget_players(self);
     }
     fn today(&self) -> Today {
         Today::load(&self.id())
@@ -94,6 +114,8 @@ pub struct Limits {
     pub only: Option<Module>,
     /// With `only`: stop after the first real step. Looking things up is free.
     pub once: bool,
+    /// With `only` for the arena: fight this player.
+    pub target: Option<String>,
     /// If not empty: only these areas, each with at most this many real steps.
     /// For supervised tests in the real game.
     pub steps: Vec<(Module, u32)>,
@@ -176,6 +198,12 @@ fn dungeon_line(gs: &GameState) -> Option<String> {
     ))
 }
 
+/// Too many lookups for the server. They go on after this time.
+const BUSY: chrono::Duration = chrono::Duration::minutes(10);
+pub fn is_busy(error: &str) -> bool {
+    let error = error.to_lowercase();
+    error.contains("too many") || error.contains("cannot do this right now")
+}
 /// Shorter waits are part of a visit.
 const VISIT_WAIT: Duration = Duration::from_secs(3 * 60);
 /// About 50,000 lines, one old file is kept.
@@ -413,9 +441,15 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         Command::CheckArena => mem.arena_checked = Some(now),
         Command::ViewPlayer { ident } => {
             mem.viewed.extend(ident.parse::<u32>());
+            mem.hunted.insert(ident.clone());
         }
         // Both fights leave their old data behind.
-        Command::Fight { .. } => mem.arena_checked = None,
+        Command::Fight { name, .. } => {
+            mem.arena_checked = None;
+            mem.scrapbook_old = true;
+            mem.hunted.clear();
+            mem.not_again.insert(name.clone());
+        }
         Command::UpdateDungeons => mem.dungeons_checked = Some(now),
         Command::UpdateLureSuggestion => mem.lure = Lure::Asked,
         Command::ViewLureSuggestion { .. } => mem.lure = Lure::Found,
@@ -458,6 +492,7 @@ fn is_lookup(cmd: &Command) -> bool {
             | Command::CheckArena
             | Command::ViewPlayer { .. }
             | Command::ViewScrapbook
+            | Command::HallOfFamePage { .. }
             | Command::UpdateLureSuggestion
             | Command::ViewLureSuggestion { .. }
             | Command::WorldBossUpdate
@@ -490,6 +525,9 @@ pub async fn run_with<G: Game>(
     let mut last: Option<(Command, Snapshot)> = None;
     // The state of the last visit is old.
     let mut refresh = limits.visit;
+    mem.target = limits.target.clone();
+    // Another character of this server may have added something.
+    mem.players = None;
 
     loop {
         if limits.max_actions.is_some_and(|m| actions >= m) {
@@ -567,6 +605,9 @@ pub async fn run_with<G: Game>(
         if mem.today != before {
             s.keep_today(&mem.today);
         }
+        if mem.players.is_none() && cfg.play.scrapbook && gs.character.level >= scrapbook::LEVEL {
+            mem.players = Some(s.players());
+        }
         let most = cfg.play.max_steps;
         if most > 0 && mem.today.steps >= most {
             log("The actions of this character for today are used up");
@@ -636,6 +677,7 @@ pub async fn run_with<G: Game>(
                 last = Some((command.clone(), old.clone()));
                 if command == Command::ViewScrapbook {
                     mem.scrapbook_asked = true;
+                    mem.scrapbook_old = false;
                 }
                 let who = gs.character.clone();
                 let mut s_saved = false;
@@ -644,6 +686,11 @@ pub async fn run_with<G: Game>(
                     Ok(gs) => {
                         error_row = 0;
                         remember(mem, &command);
+                        if let Some(players) = &mut mem.players {
+                            if players.learn(&command, gs, Local::now()) {
+                                s.keep_players(players);
+                            }
+                        }
                         if command == wheel::look() {
                             mem.wheels = Some((Local::now(), s.wheels()));
                         } else if wheel::is_free(&command) || command == wheel::paid_spin() {
@@ -674,6 +721,22 @@ pub async fn run_with<G: Game>(
                             bail!("{module:?}: {why}");
                         }
                     }
+                    // A player who is gone, or too many questions. Nothing is wrong.
+                    Err(e) if is_lookup(&command) && s.state().is_some() => {
+                        log(&format!("  {e}"));
+                        match &command {
+                            Command::ViewPlayer { ident } if !is_busy(&e) => {
+                                if let Some(players) = &mut mem.players {
+                                    players.forget(ident);
+                                    players.players.remove(ident);
+                                    s.keep_players(players);
+                                }
+                                mem.hunted.insert(ident.clone());
+                                mem.not_again.insert(ident.clone());
+                            }
+                            _ => mem.no_lookups_until = Some(now + BUSY),
+                        }
+                    }
                     Err(e) => {
                         error_row += 1;
                         let n = errors.entry(module).or_default();
@@ -693,6 +756,14 @@ pub async fn run_with<G: Game>(
                         // The same command may be right after a new login.
                         last = None;
                     }
+                }
+                if module == Module::Scrapbook && command != Command::ViewScrapbook {
+                    let hour = now - chrono::Duration::hours(1);
+                    mem.lookups.retain(|t| *t > hour);
+                    mem.lookups.push_back(now);
+                    s.forget_players();
+                    mem.viewed.clear();
+                    mem.hunted.clear();
                 }
                 if s_saved {
                     s.save();

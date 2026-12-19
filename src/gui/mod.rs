@@ -371,7 +371,12 @@ async fn save_preset(Json(new): Json<SavePreset>) -> Answer {
 }
 
 fn plan(gs: &GameState, cfg: &Config) -> Value {
-    let (mem, now) = (bot::Memory::default(), Local::now());
+    let now = Local::now();
+    // The real list is too big to read every few seconds.
+    let mem = bot::Memory {
+        players: Some(Default::default()),
+        ..Default::default()
+    };
     let list: Vec<Value> = cfg
         .play
         .order
@@ -474,6 +479,38 @@ async fn preview(Query(q): Query<HashMap<String, String>>) -> Answer {
     let key = q.get("area").map_or("", String::as_str);
     let d = would_do(&k.gs, &cfg, key).map_err(bad)?;
     Ok(Json(describe(d)))
+}
+
+/// How full the scrapbook is and who has missing items.
+async fn scrapbook(Query(q): Query<HashMap<String, String>>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    let k = known()
+        .into_iter()
+        .find(|k| Some(&k.id) == q.get("character"))
+        .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "unknown character"))?;
+    let file = Store::new(".").character(&k.id).map_err(bad)?;
+    let play = file.map_or_else(|| Settings::builtin(k.gs.character.class), |f| f.settings);
+    let host = k.id.split('_').next().unwrap_or_default();
+    let cache = bot::scrapbook::Cache::load(host);
+    let book = k.gs.character.scrapbook.as_ref();
+    let parts: Vec<_> = book
+        .map(bot::scrapbook::progress)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(part, class, slot, have, all)| {
+            json!({"part": part, "class": class, "slot": slot, "have": have, "all": all})
+        })
+        .collect();
+    Ok(Json(json!({
+        "parts": parts,
+        "monsters": book.map(|b| b.monster.len()),
+        "targets": cache.targets(&k.gs, &play, &Default::default(), true),
+        "players": cache.players.len(),
+        "waiting": cache.queue.iter().filter(|(_, l)| *l <= k.gs.character.level).count(),
+        "pages_done": cache.pages_done,
+        "pages": cache.pages(),
+        "changed": cache.changed,
+    })))
 }
 
 fn describe(d: bot::Decision) -> Value {
@@ -704,6 +741,8 @@ struct Start {
     /// With `only`: a single step.
     #[serde(default)]
     once: bool,
+    /// With `only` for the arena: fight this player.
+    target: Option<String>,
 }
 
 async fn start(Json(new): Json<Start>) -> Answer {
@@ -741,6 +780,9 @@ async fn start(Json(new): Json<Start>) -> Answer {
     };
     if new.once {
         args.push("--once".into());
+    }
+    if let Some(name) = new.target {
+        args.extend(["--target".into(), name]);
     }
     if cfg.limit_actions > 0 {
         args.extend(["--max-actions".into(), cfg.limit_actions.to_string()]);
@@ -843,6 +885,7 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         )
         .route("/api/status", get(status))
         .route("/api/preview", get(preview))
+        .route("/api/scrapbook", get(scrapbook))
         .route("/api/config", post(set_config))
         .route("/api/login", post(log_in))
         .route("/api/logout", post(log_out))

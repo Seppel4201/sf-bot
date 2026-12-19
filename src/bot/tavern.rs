@@ -631,7 +631,10 @@ mod tests {
         let now = Local::now();
         let mut gs = state();
         gs.tavern.thirst_for_adventure_sec = 0;
-        let mut mem = Memory::default();
+        let mut mem = Memory {
+            scrapbook_asked: true,
+            ..Memory::default()
+        };
         // The arena module acts first.
         assert_eq!(command(&gs, &mem), None);
         // Arena is locked, so go to work.

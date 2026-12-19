@@ -69,6 +69,13 @@ impl Player {
         &self.wheels
     }
 
+    pub fn forget_players(&mut self) {
+        if let Some(gs) = &mut self.state {
+            gs.lookup.reset_lookups();
+            gs.hall_of_fames.players.clear();
+        }
+    }
+
     /// After an error the state is gone and the next command logs in again.
     pub async fn send_command(&mut self, cmd: &Command) -> Result<&GameState, SFError> {
         let mut state = match self.state.take() {
@@ -79,7 +86,17 @@ impl Player {
                 state
             }
         };
-        let answer = self.session.send_command(cmd).await?;
+        let answer = match self.session.send_command(cmd).await {
+            Ok(answer) => answer,
+            Err(e) => {
+                // The server only refused to show a player, the session is fine.
+                let text = e.to_string().to_lowercase();
+                if crate::bot::runner::is_busy(&text) || text.contains("player not found") {
+                    self.state = Some(state);
+                }
+                return Err(e);
+            }
+        };
         let raw = |key| answer.values().get(key).map(|v| v.as_str().to_string());
         let (wheels, won) = (raw("wheelsactive"), raw("wheelresult"));
         if let Err(e) = state.update(answer) {

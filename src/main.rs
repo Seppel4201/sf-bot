@@ -369,6 +369,7 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
         match arg.as_str() {
             "--max-actions" => limits.max_actions = Some(value.parse()?),
             "--max-minutes" => limits.max_minutes = Some(value.parse()?),
+            "--target" => limits.target = Some(value.clone()),
             "--only" => {
                 limits.only = Some(
                     serde_json::from_value(serde_json::json!(value))

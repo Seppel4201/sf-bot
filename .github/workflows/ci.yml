@@ -35,3 +35,16 @@ jobs:
         run: |
           target/debug/sf-bot --version
           target/debug/sf-bot --self-test
+      - name: Why it did not start
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process target\debug\sf-bot.exe --version -Wait -PassThru -NoNewWindow
+          "exit code 0x{0:X8}" -f $p.ExitCode
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $libs = & $dumpbin /nologo /dependents target\debug\sf-bot.exe
+          $missing = $libs | ForEach-Object { $_.Trim() } | Where-Object { $_ -like '*.dll' -and $_ -notlike 'api-ms-*' -and -not (Test-Path "$env:SystemRoot\System32\$_") }
+          "::error::exit code 0x$('{0:X8}' -f $p.ExitCode), missing: $($missing -join ', ')"
+          & $dumpbin /nologo /imports:comctl32.dll target\debug\sf-bot.exe
+          exit 0

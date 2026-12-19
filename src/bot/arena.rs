@@ -1,4 +1,5 @@
 //! Up to ten XP fights a day against the weakest of the three enemies.
+use super::scrapbook::{self, Wanted};
 use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
 use crate::{
     config::Config,
@@ -9,25 +10,61 @@ use crate::{
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
-    gamestate::{
-        items::{Equipment, Item},
-        unlockables::ScrapBook,
-        GameState,
-    },
+    gamestate::{social::OtherPlayer, GameState},
     simulate::{simulate_battle, Fighter, PlayerFighterSquad, UpgradeableFighter},
 };
 
-/// The scrapbook is not available before this level.
-const SCRAPBOOK_LEVEL: u16 = 10;
+/// Looks at no more than this many players for one fight.
+const LOOKS: usize = 8;
 
-/// How many worn items of this player are missing in our scrapbook.
-fn missing_items(book: &ScrapBook, worn: &Equipment) -> usize {
-    worn.0
-        .values()
-        .flatten()
-        .filter_map(Item::equipment_ident)
-        .filter(|i| !book.items.contains(i))
-        .count()
+fn chance(gs: &GameState, p: &OtherPlayer) -> f64 {
+    let me = [Fighter::from(&PlayerFighterSquad::new(gs).character)];
+    let enemy = [Fighter::from(&UpgradeableFighter::from_other(p))];
+    simulate_battle(&me, &enemy, 1000, true).win_ratio
+}
+
+fn look_at(name: &str) -> Decision {
+    act(
+        format!("Look at {name}"),
+        Command::ViewPlayer { ident: name.into() },
+    )
+}
+
+/// The next step towards a fight for the scrapbook, if there is anyone for it.
+fn hunt(gs: &GameState, cfg: &Config, mem: &Memory, pay: bool) -> Option<Decision> {
+    let play = &cfg.play;
+    let wanted = Wanted::new(gs.character.scrapbook.as_ref()?, &play.scrapbook_parts);
+    for t in mem
+        .players
+        .as_ref()?
+        .targets(gs, play, &mem.not_again, false)
+    {
+        let Some(p) = gs.lookup.lookup_name(&t.name) else {
+            // The list may be days old, so look again before the fight.
+            let more = mem.hunted.len() < LOOKS && !mem.hunted.contains(&t.name);
+            return more.then(|| look_at(&t.name));
+        };
+        let (chance, new) = (chance(gs, p), wanted.worn_by(p));
+        if new > 0 && chance * 100.0 >= f64::from(play.scrapbook_min_chance) {
+            return Some(fight(p, chance, new, pay));
+        }
+    }
+    None
+}
+
+fn fight(p: &OtherPlayer, chance: f64, new: usize, pay: bool) -> Decision {
+    act(
+        format!(
+            "Fight {} (level {}), {:.0}% chance, {new} new scrapbook items",
+            p.name,
+            p.level,
+            chance * 100.0
+        ),
+        Command::Fight {
+            name: p.name.clone(),
+            use_mushroom: pay,
+        },
+    )
 }
 
 /// Picks the enemy from (chance, missing items, honor). The safest one, unless
@@ -68,8 +105,25 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         .today
         .times(today::ARENA)
         .max(arena.fights_for_xp.into());
-    if done >= cfg.play.arena_fights.into() {
-        return nothing("all fights for today are done");
+    let play = &cfg.play;
+    let collects = play.scrapbook && gs.character.level >= scrapbook::LEVEL;
+    let by_hand = mem.target.as_deref();
+    let normal = done < play.arena_fights.into();
+    // The first ten fights give XP, whoever the enemy is.
+    let may_hunt = collects
+        && play.scrapbook_hunt
+        && by_hand.is_none()
+        && done < play.scrapbook_fights.into()
+        && (done >= 10 || play.scrapbook_xp_fights);
+    let load = act("Load the scrapbook", Command::ViewScrapbook);
+    let book_missing = gs.character.scrapbook.is_none() && !mem.scrapbook_asked;
+    if !normal && by_hand.is_none() {
+        if !may_hunt {
+            return nothing("all fights for today are done");
+        }
+        if !book_missing && hunt(gs, cfg, mem, false).is_none() {
+            return nothing("nobody to beat has missing scrapbook items");
+        }
     }
     if blocks_fights(gs) {
         return nothing("busy with a quest or the city guard");
@@ -77,9 +131,32 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     let Some(timer) = arena.next_free_fight else {
         return nothing("no arena timer, a fight might cost a mushroom");
     };
-    let pay = !timer_done(timer, now) && cfg.purse.skip(Spend::Arena, timer, now);
+    let pay =
+        by_hand.is_none() && !timer_done(timer, now) && cfg.purse.skip(Spend::Arena, timer, now);
     if !timer_done(timer, now) && !pay {
         return Decision::WaitUntil(after_timer(timer), "arena timer".into());
+    }
+    if collects && (book_missing || mem.scrapbook_old) {
+        return load;
+    }
+    if let Some(name) = by_hand {
+        return match gs.lookup.lookup_name(name) {
+            Some(p) => {
+                let book = gs.character.scrapbook.as_ref();
+                let new = book.map_or(0, |b| Wanted::new(b, &[]).worn_by(p));
+                fight(p, chance(gs, p), new, false)
+            }
+            None if !mem.hunted.contains(name) => look_at(name),
+            None => nothing("this player could not be looked up"),
+        };
+    }
+    if may_hunt {
+        if let Some(next) = hunt(gs, cfg, mem, pay) {
+            return next;
+        }
+        if !normal {
+            return nothing("nobody to beat has missing scrapbook items");
+        }
     }
     let fresh = mem
         .arena_checked
@@ -101,48 +178,26 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             );
         }
     }
-    if cfg.play.scrapbook
-        && gs.character.level >= SCRAPBOOK_LEVEL
-        && gs.character.scrapbook.is_none()
-        && !mem.scrapbook_asked
-    {
-        return act("Load the scrapbook", Command::ViewScrapbook);
-    }
-    let me = [Fighter::from(&PlayerFighterSquad::new(gs).character)];
+    let wanted = gs.character.scrapbook.as_ref();
+    let wanted = wanted.map(|b| Wanted::new(b, &play.scrapbook_parts));
     let enemies: Vec<_> = ids
         .iter()
         .filter_map(|id| gs.lookup.lookup_pid(*id))
-        .filter(|p| !(cfg.play.arena_spare_guild && same_guild(gs, p.guild.as_deref())))
-        .map(|p| {
-            let enemy = [Fighter::from(&UpgradeableFighter::from_other(p))];
-            (simulate_battle(&me, &enemy, 1000, true).win_ratio, p)
-        })
+        .filter(|p| !(play.arena_spare_guild && same_guild(gs, p.guild.as_deref())))
+        .map(|p| (chance(gs, p), p))
         .collect();
     let rated: Vec<_> = enemies
         .iter()
         .map(|(chance, p)| {
-            let book = gs.character.scrapbook.as_ref();
-            (
-                *chance,
-                book.map_or(0, |b| missing_items(b, &p.equipment)),
-                p.honor,
-            )
+            let new = wanted.as_ref().map_or(0, |w| w.worn_by(p));
+            (*chance, new, p.honor)
         })
         .collect();
-    let best = choose(&rated, &cfg.play).map(|i| (rated[i].0, rated[i].1, enemies[i].1));
+    let best = choose(&rated, play).map(|i| (rated[i].0, rated[i].1, enemies[i].1));
     match best {
-        Some((chance, new, p)) if chance * 100.0 >= f64::from(cfg.play.arena_min_chance) => act(
-            format!(
-                "Fight {} (level {}), {:.0}% chance, {new} new scrapbook items",
-                p.name,
-                p.level,
-                chance * 100.0
-            ),
-            Command::Fight {
-                name: p.name.clone(),
-                use_mushroom: pay,
-            },
-        ),
+        Some((chance, new, p)) if chance * 100.0 >= f64::from(play.arena_min_chance) => {
+            fight(p, chance, new, pay)
+        }
         Some((chance, ..)) => nothing(format!("best arena chance is only {:.0}%", chance * 100.0)),
         None => nothing("no arena enemy is wanted or could be looked up"),
     }
@@ -168,17 +223,81 @@ mod tests {
         play.scrapbook = true;
         assert_eq!(choose(&[(0.4, 9, 0), (0.5, 0, 0)], &play), Some(1));
         assert_eq!(choose(&[], &play), None);
+    }
 
-        let worn = &state().character.equipment;
-        let mut book = ScrapBook {
+    #[test]
+    fn hunts_players_with_missing_items() {
+        use super::super::scrapbook::Cache;
+        use sf_api::gamestate::unlockables::ScrapBook;
+        let now = Local::now();
+        let mut gs = state();
+        gs.character.level = 20;
+        gs.arena.next_free_fight = Some(now - Duration::minutes(1));
+        let mut cfg = cfg();
+        cfg.play.arena_fights = 10;
+        let mut weak = OtherPlayer {
+            player_id: 77,
+            name: "weak".into(),
+            level: 1,
+            class: gs.character.class,
+            ..OtherPlayer::default()
+        };
+        weak.equipment = gs.character.equipment.clone();
+        for i in weak.equipment.0.values_mut().flatten() {
+            i.attributes = Default::default();
+        }
+        let look = look_at("weak");
+        let Decision::Do(a) = &look else { panic!() };
+        // What the server would answer.
+        let mut seen = gs.clone();
+        let mut raw = serde_json::to_value(&seen.lookup).unwrap();
+        raw["players"]["77"] = serde_json::to_value(&weak).unwrap();
+        raw["name_to_id"]["weak"] = 77.into();
+        seen.lookup = serde_json::from_value(raw).unwrap();
+        let mut cache = Cache::default();
+        assert!(cache.learn(&a.command, &seen, now));
+        let mut mem = Memory {
+            players: Some(cache),
+            ..Memory::default()
+        };
+        // The book comes first, then a fresh look, then the fight.
+        let load = act("Load the scrapbook", Command::ViewScrapbook);
+        assert_eq!(decide(&gs, &cfg, &mem, now), load);
+        let book = ScrapBook {
             items: Default::default(),
             monster: Default::default(),
         };
-        let all = missing_items(&book, worn);
-        assert!(all > 0);
-        book.items
-            .extend(worn.0.values().flatten().filter_map(Item::equipment_ident));
-        assert_eq!(missing_items(&book, worn), 0);
+        gs.character.scrapbook = Some(book.clone());
+        assert_eq!(decide(&gs, &cfg, &mem, now), look);
+        seen.character.scrapbook = Some(book);
+        seen.character.level = 20;
+        let fights = |gs: &GameState, cfg: &Config, mem: &Memory| {
+            matches!(decide(gs, cfg, mem, now),
+                Decision::Do(a) if a.command == Command::Fight { name: "weak".into(), use_mushroom: false })
+        };
+        assert!(fights(&seen, &cfg, &mem));
+        // Also after the fights with XP, but not without end.
+        seen.arena.fights_for_xp = 10;
+        assert!(fights(&seen, &cfg, &mem));
+        mem.today.done.insert(today::ARENA.into(), 30);
+        assert!(!fights(&seen, &cfg, &mem));
+        mem.today.done.clear();
+        seen.arena.fights_for_xp = 3;
+        cfg.play.scrapbook_xp_fights = false;
+        assert!(!fights(&seen, &cfg, &mem));
+        // Chosen by hand it does not matter.
+        mem.target = Some("weak".into());
+        assert!(fights(&seen, &cfg, &mem));
+        seen.arena.next_free_fight = Some(now + Duration::minutes(5));
+        assert!(matches!(
+            decide(&seen, &cfg, &mem, now),
+            Decision::WaitUntil(..)
+        ));
+        seen.arena.next_free_fight = Some(now - Duration::minutes(1));
+        mem.target = None;
+        cfg.play.scrapbook_xp_fights = true;
+        mem.not_again.insert("weak".into());
+        assert!(!fights(&seen, &cfg, &mem));
     }
 
     #[test]

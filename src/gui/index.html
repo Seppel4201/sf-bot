@@ -101,7 +101,7 @@ const ATTR={Strength:'Stärke',Dexterity:'Geschicklichkeit',Intelligence:'Intell
 const CLASS={Warrior:'Krieger',Mage:'Magier',Scout:'Kundschafter',Assassin:'Assassine',BattleMage:'Kampfmagier',Berserker:'Berserker',DemonHunter:'Dämonenjäger',Druid:'Druide',Bard:'Barde',Necromancer:'Nekromant',Paladin:'Paladin',PlagueDoctor:'Pestdoktor',BloodWeaver:'Blood Weaver'};
 const SLOT={Hat:'Kopf',BreastPlate:'Brust',Gloves:'Hände',FootWear:'Füße',Amulet:'Amulett',Belt:'Gürtel',Ring:'Ring',Talisman:'Talisman',Weapon:'Waffe',Shield:'Schild'};
 const MOUNT={Cow:'Kuh',Horse:'Pferd',Tiger:'Tiger',Dragon:'Drache'};
-const MOD={Rewards:'Belohnungen',Items:'Rucksack',Gems:'Edelsteine',Mount:'Reittier',Shop:'Laden',Training:'Training',Arena:'Arena',Dungeons:'Dungeons',Tavern:'Taverne',Witch:'Hexe',Toilet:'Arkane Toilette',Hellevator:'Hellevator',WorldBoss:'Weltboss',Legendary:'Legendary Dungeon',Pets:'Haustiere',Guild:'Gilde',Fortress:'Festung',Underworld:'Unterwelt',Idle:'Arena-Manager'};
+const MOD={Rewards:'Belohnungen',Items:'Rucksack',Gems:'Edelsteine',Mount:'Reittier',Shop:'Laden',Training:'Training',Arena:'Arena',Dungeons:'Dungeons',Tavern:'Taverne',Witch:'Hexe',Toilet:'Arkane Toilette',Hellevator:'Hellevator',WorldBoss:'Weltboss',Legendary:'Legendary Dungeon',Pets:'Haustiere',Guild:'Gilde',Fortress:'Festung',Underworld:'Unterwelt',Idle:'Arena-Manager',Scrapbook:'Sammelalbum'};
 const FORT={Fortress:'Festung',LaborersQuarters:'Arbeiterquartier',WoodcuttersHut:'Holzfällerhütte',Quarry:'Steinbruch',GemMine:'Edelsteinmine',Academy:'Akademie',ArcheryGuild:'Bogenschützengilde',Barracks:'Kaserne',MagesTower:'Magierturm',Treasury:'Schatzkammer',Smithy:'Schmiede',Wall:'Mauer'};
 const UNDER={HeartOfDarkness:'Herz der Finsternis',Gate:'Tor der Unterwelt',GoldPit:'Goldgrube',SoulExtractor:'Seelenextraktor',GoblinPit:'Goblingrube',TortureChamber:'Folterkammer',GladiatorTrainer:'Gladiatorentrainer',TrollBlock:'Trollblock',Adventuromatic:'Zeitmaschine',Keeper:'Hüter'};
 const ELEM={Shadow:'Schatten',Light:'Licht',Earth:'Erde',Fire:'Feuer',Water:'Wasser'};
@@ -229,6 +229,21 @@ function byHand(module,on){
     if(await send('start',{characters:[S.id],only:module,once})){say('Wird ausgeführt …');setTimeout(()=>load(true),4000);setTimeout(()=>load(true),15000)}};
   return[h('h3',{},'Von Hand'),next(module),accountNote(),
    h('div',{className:'tools'},button('once','Nächsten Schritt ausführen',run(true),'',off||p.kind!=='do'),button('allDue','Alles Fällige erledigen',run(false),'',off||p.kind!=='do'))]}
+// Progress, the list of players and who to fight next. Read once per visit of the page.
+const bookBox=()=>{const box=h('div',{id:'book'},h('p',{className:'note'},'Lade …')),c=me();
+  if(C().level<10)return h('p',{},'Das Album gibt es ab Level 10.');
+  const bar=(name,list)=>{const a=list.reduce((n,x)=>n+x.have,0),b=list.reduce((n,x)=>n+x.all,0);return[h('p',{},h('b',{},name),' ',`${num(a)} von ${num(b)}`,' ',`(${Math.floor(1000*a/b)/10} %)`),meter(a,b)]};
+  const fight=t=>async()=>{if(!await ask(`Jetzt ${t.name} angreifen? Siegchance etwa ${Math.round(t.chance*100)} %, ${t.missing} fehlende Items.`))return;
+    if(await send('start',{characters:[c.id],only:'Arena',once:true,target:t.name})){say('Wird ausgeführt …');setTimeout(()=>load(true),8000);setTimeout(()=>load(true),30000)}};
+  fetch('/api/scrapbook?character='+encodeURIComponent(c.id),{headers:HEAD}).then(async r=>{if(!r.ok)throw Error(await r.text());return r.json()}).then(b=>{
+    const off=S.running!=null||isOut()||!c.settings.arena,of=f=>b.parts.filter(f),P=FIELD.scrapbook_parts[3];
+    box.replaceChildren(...[b.parts.length?[bar('Alle Items',b.parts),h('p',{className:'dim'},`Dazu ${num(b.monsters)} Monster. Die kommen durch Quests und Dungeons dazu, nicht durch die Arena.`),
+      h('h3',{},'Nach Art'),Object.entries(P).map(([k,t])=>bar(t,of(x=>x.part===k))),
+      h('details',{},h('summary',{},'Jede Klasse und jeder Platz'),table(['Klasse','Platz','#Gefunden','#Gibt es'],b.parts.map(x=>[x.class?CLASS[x.class]:'Alle Klassen',SLOT[x.slot],num(x.have),num(x.all)])))]:h('p',{},'Noch nicht geladen. Der Bot lädt es, sobald er spielt.'),
+     h('h3',{},'Lohnende Gegner'),h('p',{className:'dim'},b.players?`${num(b.players)} Spieler bekannt, ${num(b.waiting)} warten noch. Ehrenhalle: ${num(Math.min(b.pages_done,b.pages))} von ${num(b.pages)} Seiten. Zuletzt ${when(b.changed)}.`:'Noch keine Spieler bekannt. Der Bot schlägt sie nach, wenn sonst nichts ansteht.'),
+     table(['Spieler','#Level','Klasse','#Fehlende Items','#Siegchance',''],b.targets.slice(0,30).map((t,i)=>[t.name,num(t.level),CLASS[t.class]||t.class,num(t.missing),Math.round(t.chance*100)+' %',button('fight_'+i,'Kämpfen',fight(t),'small',off,`${t.name} angreifen`)]),'Gerade niemand.'),
+     b.targets.length>0&&h('p',{className:'dim'},'Siegchance geschätzt. Vor dem Kampf sieht der Bot noch einmal nach. Gekämpft wird nur, wenn der freie Kampf bereit ist.')].flat(9).filter(Boolean))}).catch(e=>box.replaceChildren(h('p',{className:'bad'},'Fehler: '+be(e.message))));
+  return box};
 const logBox=n=>h('pre',{id:'log'},S.log.slice(0,n).map(beLog).join('\n')||tr('Noch kein Protokoll.'));
 
 const FEATURES=[
@@ -258,7 +273,7 @@ const FEATURES=[
 ['Einstellungen pro Charakter','ja','Jeder Bereich hat einen Schalter und eigene Werte. Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
 ['Login-Prüfung und Abmelden','ja','Prüft Name und Passwort sofort und zeigt den Grund, wenn es nicht klappt. Abmelden löscht das Passwort, die Einstellungen bleiben.'],
 ['Dauerbetrieb','teil','Spielt, bis du stoppst, mehrere Charaktere nacheinander, und wartet dazwischen auf Timer. Weicht aus, wenn du selbst spielst.'],
-['Sammelalbum','teil','Bevorzugt Arena-Gegner mit fehlenden Items. Nicht live getestet.']];
+['Sammelalbum','teil','Zeigt den Fortschritt, schlägt Spieler nach und greift die mit den meisten fehlenden Items an.']];
 
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
 const PCT={min:0,max:100};
@@ -326,8 +341,14 @@ arena_fights:['Kämpfe am Tag','Nur die ersten zehn geben Erfahrung','int',{min:
 arena_target:['Welcher Gegner?','','sel',{safe:'Der mit der besten Siegchance',honor:'Der mit der meisten Ehre'}],
 arena_spare_guild:['Eigene Gilde verschonen','Greift keine Mitglieder deiner Gilde an','bool'],
 arena_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
-scrapbook:['Sammelalbum füllen','In der Arena Gegner mit fehlenden Items bevorzugen. Ab Level 10.','bool'],
-scrapbook_min_chance:['Bevorzugen ab Siegchance','Darunter zählt nur die Siegchance','pct',PCT],
+scrapbook:['Sammelalbum füllen','Wer einen Spieler besiegt, bekommt dessen Items ins Album. Ab Level 10, braucht die Arena.','bool'],
+scrapbook_min_chance:['Nur ab Siegchance','Wer schwerer zu schlagen ist, bleibt außen vor','pct',PCT],
+scrapbook_crawl:['Spieler des Servers nachschlagen','Liest nach und nach die Ehrenhalle und merkt sich, wer was trägt. Nur wenn sonst nichts ansteht.','bool'],
+scrapbook_lookups:['Höchstens pro Stunde nachschlagen','Weniger fällt weniger auf, dauert aber länger','int',{min:1,max:300}],
+scrapbook_hunt:['Passende Spieler selbst angreifen','Nimmt den mit den meisten fehlenden Items statt der drei Gegner der Arena','bool'],
+scrapbook_fights:['Kämpfe am Tag fürs Album','Zählt die normalen Arena-Kämpfe mit. Die Stadtwache wartet so lange.','int',{min:0,max:100}],
+scrapbook_xp_fights:['Auch die ersten zehn Kämpfe nutzen','Sie geben Erfahrung, egal gegen wen','bool'],
+scrapbook_parts:['Was soll voll werden?','Ist das voll, hört der Bot damit auf','set',{weapons:'Waffen',shields:'Schilde',armor:'Rüstung',jewelry:'Schmuck'}],
 dungeons:['Dungeons','','bool'],dungeons_light:['Lichtwelt','','bool'],dungeons_shadow:['Schattenwelt','','bool'],
 dungeon_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 shadow_min_chance:['Schattenwelt ab Siegchance','','pct',PCT],
@@ -436,7 +457,7 @@ quests:{title:'Quests',area:'Tavern',keys:['quests','goal','~quest_rule','#Sandu
 expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','expedition_loot','~expedition_by_list','~expedition_path','#Sanduhren','use_glasses','~glass_expeditions',...GLASS]},
 guard:{title:'Stadtwache',area:'Tavern',keys:['guard','guard_hours','guard_night','~guard_from','~guard_to']},
 arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance','~arena_target','~arena_spare_guild']},
-scrapbook:{title:'Sammelalbum',area:'Arena',keys:['scrapbook','scrapbook_min_chance']},
+scrapbook:{title:'Sammelalbum',area:'Arena',keys:['scrapbook','scrapbook_parts','#Angreifen','scrapbook_hunt','scrapbook_min_chance','scrapbook_fights','~scrapbook_xp_fights','#Nachschlagen','scrapbook_crawl','~scrapbook_lookups']},
 dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','dungeon_min_chance','dungeons_shadow','shadow_min_chance','~dungeon_by_list','~dungeon_order','#Dungeon-Pause','dungeon_pause','~dungeon_pause_from','~dungeon_pause_to','~dungeon_pause_shadow','~dungeon_pause_tower']},
 tower:{title:'Turm',area:'Dungeons',keys:['tower','tower_min_chance']},
 portal:{title:'Portal',area:'Dungeons',keys:['portal']},
@@ -641,7 +662,7 @@ quests:controlPage('quests',()=>{const t=S.state.tavern;return[tavernFacts(),tab
 expeditions:controlPage('expeditions',()=>[tavernFacts(),table(['Ziel','#Dauer'],S.state.tavern.expeditions.available.map(x=>[name_(x.target),x.thirst_for_adventure_sec+' s']),'Keine Expeditionen.')]),
 guard:controlPage('guard',()=>tavernFacts()),
 arena:controlPage('arena',()=>{const a=S.state.arena;return[facts([['XP-Kämpfe heute',`${a.fights_for_xp} von 10`],['Nächster freier Kampf',when(a.next_free_fight)]]),h('h3',{},'Letzte Kämpfe'),table(['Gegner','Ergebnis','Zeit'],S.state.mail.combat_log.map(m=>[m.player_name,m.won?'gewonnen':'verloren',when(m.time)]))]}),
-scrapbook:controlPage('scrapbook',()=>{const b=C().scrapbook;return h('p',{},b?`${num((b.items||[]).length)} Items im Album`:C().level<10?'Das Album gibt es ab Level 10.':'Noch nicht geladen. Der Bot lädt es vor dem nächsten Arena-Kampf.')}),
+scrapbook:controlPage('scrapbook',bookBox),
 dungeons:controlPage('dungeons',()=>[facts([['Nächster freier Kampf',when(S.state.dungeons.next_free_fight)]]),table(['Dungeon','Welt','#Besiegte Gegner'],dungeonRows(),'Noch kein Dungeon offen.')]),
 tower:controlPage('tower',()=>{const t=S.state.dungeons.light.Tower;return h('p',{},!t||t==='Locked'?'Noch gesperrt. Laut Playa-FAQ ab Level 125, nach den Dungeons 1 bis 9.':t==='Finished'?'Geschafft.':`${num(t.Open.finished)} Etagen geschafft`)}),
 portal:controlPage('portal',()=>{const p=S.state.dungeons.portal;return p?facts([['Besiegte Gegner',num(p.finished)],['Kampf heute',p.can_fight?'frei':'schon genutzt']]):h('p',{},'Noch gesperrt.')}),

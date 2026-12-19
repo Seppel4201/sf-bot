@@ -3,7 +3,14 @@
 //! to the class (main attribute, not "Strength"), so settings can be copied to
 //! any other class. Mushroom switches are not in here on purpose, they are
 //! never copied.
-use crate::{bot::Module, mushrooms::Mushrooms, profiles::profile};
+use crate::{
+    bot::{
+        scrapbook::{Part, PARTS},
+        Module,
+    },
+    mushrooms::Mushrooms,
+    profiles::profile,
+};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sf_api::{
@@ -427,6 +434,18 @@ pub struct Settings {
     /// the chance stays above `scrapbook_min_chance`.
     pub scrapbook: bool,
     pub scrapbook_min_chance: u8,
+    /// Read the Hall of Fame to find players with missing items.
+    pub scrapbook_crawl: bool,
+    /// Look at no more than this many pages and players per hour.
+    pub scrapbook_lookups: u16,
+    /// Fight these players instead of the three enemies of the arena.
+    pub scrapbook_hunt: bool,
+    /// Fights per day with them, also after `arena_fights` are done.
+    pub scrapbook_fights: u8,
+    /// The first ten fights, which give XP, may be used for it.
+    pub scrapbook_xp_fights: bool,
+    /// Stop when these parts are complete.
+    pub scrapbook_parts: Vec<Part>,
     /// Let the blacksmith take legendary and all-attribute gems out of items that
     /// were replaced. This destroys the item, so epics are left alone.
     pub extract_gems: bool,
@@ -747,6 +766,12 @@ impl Default for Settings {
             dungeon_min_chance: 30,
             scrapbook: true,
             scrapbook_min_chance: 75,
+            scrapbook_crawl: true,
+            scrapbook_lookups: 60,
+            scrapbook_hunt: true,
+            scrapbook_fights: 30,
+            scrapbook_xp_fights: true,
+            scrapbook_parts: PARTS.to_vec(),
             extract_gems: false,
             add_sockets: false,
             dismantle_items: false,
@@ -904,6 +929,14 @@ impl Settings {
             "the dungeon pause must end after it starts"
         );
         ensure!(self.arena_fights <= 100, "arena fights must be 0-100");
+        ensure!(
+            self.scrapbook_fights <= 100,
+            "fights for the scrapbook must be 0-100"
+        );
+        ensure!(
+            (1..=300).contains(&self.scrapbook_lookups),
+            "lookups for the scrapbook must be 1-300 per hour"
+        );
         ensure!(
             [self.guard_from, self.guard_to, self.play_from, self.play_to]
                 .iter()
