@@ -1,5 +1,5 @@
 //! Legendary Dungeon. The planner looks at the current state and names the next
-//! move, `decide` turns that into a step for the bot. Not live-tested.
+//! move, `decide` turns that into a step for the bot. The first five floors were played live.
 use super::{act, nothing, Decision};
 use crate::config::Config;
 use chrono::{DateTime, Duration, Local};
@@ -338,16 +338,12 @@ fn plan_room(
     }
     match status {
         RoomStatus::Finished => send(Command::LegendaryDungeonForcedContinue, "Room is done"),
-        RoomStatus::Interacted => match encounter {
-            RoomEncounter::Monster(_) => send(
-                Command::LegendaryDungeonMonsterCollectKey,
-                "Monster is beaten",
-            ),
-            _ => send(
-                Command::LegendaryDungeonForcedContinue,
-                "Already used this room",
-            ),
-        },
+        // Seen live: after a crate the server ignores `ForcedContinue`. Despite
+        // its name this command ends every used room, not only fights.
+        RoomStatus::Interacted => send(
+            Command::LegendaryDungeonMonsterCollectKey,
+            "Collect what is left in the room",
+        ),
         RoomStatus::Special => stop(format!(
             "Unhandled special stage in {typ:?} ({encounter:?})"
         )),
@@ -535,6 +531,55 @@ mod tests {
             &ctx(),
         )
         .next
+    }
+
+    /// Floors 1 to 5 of a real run. Every command here had the expected effect.
+    #[test]
+    fn plays_the_recorded_run_again() {
+        let states: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../testdata/legendary.json")).unwrap();
+        let sent = [
+            "PickDoor { pos: 1, typ: MysteryDoor }",
+            "EncounterLeave",
+            "ForcedContinue",
+            "PickDoor { pos: 0, typ: MysteryDoor }",
+            "EncounterInteract",
+            "TakeItem",
+            "MonsterCollectKey",
+            "ForcedContinue",
+            "PickDoor { pos: 1, typ: Monster1 }",
+            "MonsterFight",
+            "MonsterCollectKey",
+            "ForcedContinue",
+            "PickDoor { pos: 0, typ: MysteryDoor }",
+            "EncounterInteract",
+            "TakeItem",
+            "MonsterCollectKey",
+            "ForcedContinue",
+            "PickDoor { pos: 1, typ: KeyMasterShop }",
+            "BuyBlessing { effect: OneHitWonder, keys: 0 }",
+            "ForcedContinue",
+        ];
+        assert_eq!(states.len(), sent.len());
+        let ctx = Ctx {
+            free_slot: crate::bot::tests::state().character.inventory.free_slot(),
+            ..ctx()
+        };
+        for (i, (state, sent)) in states.into_iter().zip(sent).enumerate() {
+            let event: LegendaryDungeonEvent = serde_json::from_value(serde_json::json!({
+                "theme": "LordOfTheThings",
+                "start": "2026-01-01T00:00:00+01:00",
+                "end": "2099-01-01T00:00:00+01:00",
+                "close": "2099-01-02T00:00:00+01:00",
+                "active": state,
+            }))
+            .unwrap();
+            let next = format!("{:?}", plan(&event.status(), &ctx).next);
+            assert!(
+                next.starts_with(&format!("Send(LegendaryDungeon{sent}")),
+                "state {i}: {next}"
+            );
+        }
     }
 
     #[test]

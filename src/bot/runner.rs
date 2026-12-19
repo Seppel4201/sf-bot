@@ -13,6 +13,7 @@ use sf_api::{
     gamestate::{
         character::Mount,
         items::{GemSlot, ItemCommandIdent},
+        legendary_dungeon::{DungeonEffect, LegendaryDungeonStatus},
         tavern::CurrentAction,
         unlockables::HellevatorStatus,
         GameState,
@@ -54,6 +55,7 @@ impl Game for Player {
     fn save(&self) {
         let host = self.server_url().host_str().unwrap_or("server").to_string();
         if let Some(gs) = self.game_state() {
+            record(gs);
             if let Err(e) = crate::save_state(&host, gs) {
                 log(&format!("could not save the state: {e}"));
             }
@@ -85,6 +87,50 @@ pub struct Limits {
 /// The server ends the old session when the same character logs in elsewhere.
 fn is_conflict(error: &str) -> bool {
     error.to_lowercase().contains("session")
+}
+
+/// For tests in the real game: keeps every state of the Legendary Dungeon in
+/// the folder `SF_BOT_RECORD`, as material for regression tests.
+fn record(gs: &GameState) {
+    let Some(dir) = std::env::var_os("SF_BOT_RECORD") else {
+        return;
+    };
+    let name = Local::now().format("%H%M%S%3f.json").to_string();
+    let text = serde_json::to_string_pretty(&gs.legendary_dungeon).unwrap_or_default();
+    if let Err(e) = fs::write(std::path::Path::new(&dir).join(name), text) {
+        log(&format!("could not record the step: {e}"));
+    }
+}
+
+/// What a step in the Legendary Dungeon changed.
+fn dungeon_line(gs: &GameState) -> Option<String> {
+    use LegendaryDungeonStatus as S;
+    let d = match gs.legendary_dungeon.status() {
+        S::DoorSelect { dungeon, .. }
+        | S::Room { dungeon, .. }
+        | S::PickGem { dungeon, .. }
+        | S::TakeItem { dungeon, .. }
+        | S::Healing { dungeon, .. } => dungeon,
+        _ => return None,
+    };
+    let names = |list: &[Option<DungeonEffect>]| {
+        list.iter()
+            .flatten()
+            .map(|e| format!("{:?} x{}", e.typ, e.remaining_uses))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    Some(format!(
+        "  dungeon floor {}/{} hp {:.1}% keys {} blessings [{}] curses [{}] items {} silver {}",
+        d.current_floor,
+        d.max_floor,
+        d.current_hp as f64 * 100.0 / d.max_hp.max(1) as f64,
+        d.keys,
+        names(&d.blessings),
+        names(&d.curses),
+        d.stats.items_found,
+        d.stats.silver_found,
+    ))
 }
 
 /// Shorter waits are part of a visit.
@@ -526,6 +572,11 @@ pub async fn run_with<G: Game>(
                             new.level, new.xp, new.silver, new.mushrooms,
                             new.glasses, new.thirst, new.basis, new.mount, new.action
                         ));
+                        if module == Module::Legendary {
+                            if let Some(line) = dungeon_line(gs) {
+                                log(&line);
+                            }
+                        }
                         if let Err(why) = check_effect(&command, &old, &new) {
                             bail!("{module:?}: {why}");
                         }
