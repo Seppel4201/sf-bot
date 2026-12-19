@@ -96,8 +96,6 @@ const h=(tag,attrs,...kids)=>{const e=document.createElement(tag);for(let[k,v]of
 // Names from the game data: German if known, otherwise split into words.
 const name_=t=>LANG==='de'&&Object.hasOwn(DE_WORD,t)?DE_WORD[t]:t.replace(/([a-z])([A-Z])/g,'$1 $2');
 const num=n=>n==null?'–':Number(n).toLocaleString(LANG==='de'?'de-DE':'en-GB');
-// The game shows 100 silver as one gold. Everything from the server counts in silver.
-const money=g=>{const de=LANG==='de',f=(x,d)=>x.toLocaleString(de?'de-DE':'en-GB',{maximumFractionDigits:d});return g>=1e9?f(g/1e9,2)+(de?' Mrd.':' bn'):g>=1e6?f(g/1e6,2)+(de?' Mio.':' m'):f(g,g<1000?2:0)};
 const gold=n=>n==null?'–':money(n/100);
 const when=t=>t?new Date(t).toLocaleString(LANG==='de'?'de-DE':'en-GB',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
 const ATTR={Strength:'Stärke',Dexterity:'Geschicklichkeit',Intelligence:'Intelligenz',Constitution:'Ausdauer',Luck:'Glück',All:'Alle Attribute',Legendary:'Legendär',EternalLife:'Ewiges Leben'};
@@ -561,6 +559,14 @@ const unsaved=()=>h('span',{id:'unsaved',className:'bad',hidden:!dirty},'Noch ni
 const diff=(now,old)=>Object.fromEntries(Object.entries(now).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(old[k])));
 // Mushrooms can be bought with real money, so they get a page and a question of their own.
 const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']],['Reittier',['mount']]];
+// Asks once more before the bot may spend more than until now.
+async function allow(forms){
+  if(!forms.every(f=>f.ok()))return;
+  const c=me(),now=c.mushrooms_paid,next={...now,...Object.assign({},...forms.map(f=>f.read()))},out=diff(next,now);
+  if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
+  const more=next.per_day>0&&Object.entries(out).some(([k,v])=>k==='keep'?v<now.keep:k==='mount'?v!=='no':v>now[k]);
+  if(more&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(next.per_day)} Pilze am Tag ausgeben, bis nur noch ${num(next.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
+  saved('mushrooms',{id:c.id,changes:out},'Gespeichert.')}
 function mushrooms(){
   const c=me(),now=c.mushrooms_paid,t=S.today,parts=MUSH_PARTS.map(([n,keys])=>[n,form(keys,now,false,MUSH)]);
   return[h('h2',{},'Pilze'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Steht in keinem Preset und wird nie kopiert.'),live_(),
@@ -568,13 +574,7 @@ function mushrooms(){
    h('p',{className:'note'},h('b',{},now.per_day?'Der Bot darf Pilze ausgeben. ':'Der Bot gibt keine Pilze aus. '),'Dafür braucht es immer beides: ein Budget am Tag und eine Zahl bei der Aktion. Fehlen mehr Pilze als eingeplant, hört der Bot sofort auf.'),
    h('p',{className:'note'},h('b',{},'Experimentell: '),'Keine dieser Aktionen lief bisher im echten Spiel. Die Preise für Bier, Arena, Laden, Glücksrad, Edelstein und Hellevator stehen in der Playa-FAQ, die anderen sind angenommen.'),
    h('div',{className:'mushbox'},parts.map(([n,f])=>[h('h3',{},n),f.rows])),
-   h('div',{className:'tools save'},button('save','Speichern',async()=>{
-     if(!parts.every(([,f])=>f.ok()))return;
-     const next=Object.assign({},...parts.map(([,f])=>f.read())),out=diff(next,now);
-     if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
-     const more=next.per_day>0&&Object.entries(out).some(([k,v])=>k==='keep'?v<now.keep:k==='mount'?v!=='no':v>now[k]);
-     if(more&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(next.per_day)} Pilze am Tag ausgeben, bis nur noch ${num(next.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
-     saved('mushrooms',{id:c.id,changes:out},'Gespeichert.')},'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
+   h('div',{className:'tools save'},button('save','Speichern',()=>allow(parts.map(x=>x[1])),'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
 // A page with switch, settings, buttons and below that what is going on.
 const controlPage=(id,info)=>()=>{
   const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings,false,FIELD,c.class);
@@ -668,7 +668,13 @@ gems:controlPage('gems',()=>{const legend=[...loose().map(i=>typ(i)[1]),...Objec
  h('h3',{},'Sockel'),table(['Platz','Item','Stein'],gemRows()),h('h3',{},'Steine im Rucksack'),table(['Stein'],loose().map(i=>[itemName(i)]),'Keine Steine im Rucksack.'),
  h('p',{className:'dim'},'Legendäre Steine zählen wie Hauptattribut plus Ausdauer. Items mit legendärem Stein verkauft der Bot nie.')]}),
 potions:controlPage('potions',()=>potions()),
-mount:controlPage('mount',()=>{const c=C();return h('p',{},c.mount?`${MOUNT[c.mount]||c.mount} bis ${when(c.mount_end)}`:'Kein Reittier')}),
+mount:controlPage('mount',()=>{const c=C(),p=me().mushrooms_paid,f=form(['mount','per_day','keep'],p,false,MUSH,'','m_');
+  return[h('p',{id:'mounted'},c.mount?`${MOUNT[c.mount]||c.mount} bis ${when(c.mount_end)}`:'Kein Reittier'),
+   h('h3',{},'Alle vier Reittiere'),table(['Reittier','#Gold','#Pilze','#Reisezeit'],[['Cow',100,0,10],['Horse',500,0,20],['Tiger',1000,1,30],['Dragon',0,25,50]].map(([m,g,n,t])=>[[MOUNT[m],c.mount===m&&' ✓'],g?gold(g):'–',n||'–',`−${t} %`])),
+   h('p',{className:'dim'},'Miete für 14 Tage. Im Spiel heißen und aussehen die Tiere je nach Volk anders. Das Reittier für Pilze mietet der Bot erst, wenn das alte abgelaufen ist, sonst verfällt der Rest.'),
+   h('div',{className:'mushbox'},h('h3',{},'Reittier für Pilze'),
+    h('p',{},h('b',{},p.mount==='no'||!p.per_day?'Der Bot mietet kein Reittier für Pilze. ':`Der Bot darf mieten: ${tr(MUSH.mount[3][p.mount])}. `),p.mount!=='no'&&p.per_day<(p.mount==='tiger'?1:25)?'Das Budget am Tag reicht dafür nicht.':'Es zählt zum Pilz-Budget. Gilt nur für diesen Charakter, kein Preset ändert es.'),
+    f.rows,h('div',{className:'tools'},button('mountPaid','Reittier für Pilze speichern',()=>allow([f]),''))),]}),
 quests:controlPage('quests',()=>{const t=S.state.tavern;return[tavernFacts(),table(['Ort','#XP','#Gold','#Dauer','Item'],t.quests.map(q=>[q.location_id,num(q.base_experience),gold(q.base_silver),q.base_length+' s',q.item?itemName(q.item):'–']))]}),
 expeditions:controlPage('expeditions',()=>[tavernFacts(),table(['Ziel','#Dauer'],S.state.tavern.expeditions.available.map(x=>[name_(x.target),x.thirst_for_adventure_sec+' s']),'Keine Expeditionen.')]),
 guard:controlPage('guard',()=>tavernFacts()),

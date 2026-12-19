@@ -789,8 +789,9 @@ fn spawn(args: &[String]) -> Answer {
     let err = |e: std::io::Error| fail(StatusCode::INTERNAL_SERVER_ERROR, e);
     let exe = std::env::current_exe().map_err(err)?;
     let mut command = tokio::process::Command::new(exe);
-    // No console window of its own, so closing the GUI window does not end it.
-    #[cfg(windows)]
+    // Without a window of its own this is a console program, and closing the
+    // console must not end the bot. The other one has no console anyway.
+    #[cfg(all(windows, not(feature = "window")))]
     command.creation_flags(0x0800_0000);
     let mut child = command
         .args(args)

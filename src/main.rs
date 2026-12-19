@@ -397,6 +397,8 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
 
 fn main() -> Result<()> {
     startup::console();
+    #[cfg(all(windows, target_env = "gnu", feature = "window"))]
+    webview2::protect();
     env_logger::init();
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("sf-bot {}", startup::version());

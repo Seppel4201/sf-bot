@@ -7,6 +7,18 @@
 
 If a build fails, no release is made. Fix it and use the next number, tags are never moved.
 
+## Signing for Windows
+
+Nothing is signed yet, so SmartScreen warns and a new file has no reputation with Microsoft Defender. Every build is a
+new file. If Defender takes one for malware by mistake, report the exact file at
+<https://www.microsoft.com/wdsi/filesubmission> as a software developer.
+
+With a certificate, for example from Azure Artifact Signing or SignPath (free for open source), `release.yml` gets one
+more step between the build and the start test of the Windows job. Keys belong into the secrets of the repository:
+
+    signtool sign /fd SHA256 /tr <timestamp server of the issuer> /td SHA256 <certificate options> sf-bot.exe
+    signtool verify /pa sf-bot.exe
+
 ## Protection
 
 The rules are in `docs/rulesets/`. To switch one on, open **Settings > Rules > Rulesets > New ruleset > Import a
