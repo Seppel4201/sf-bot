@@ -19,7 +19,8 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
      If the file vanishes right after the download, look into the protection history of Windows Security.
    - macOS: in the terminal run `chmod +x` and `xattr -d com.apple.quarantine` on the file once.
    - Linux: `chmod +x` the file. Passwords need a Secret Service (GNOME Keyring, KWallet).
-3. Open **Accounts** and add yours:
+3. The first start leads you through it: account, characters, goal, gold reserve. More accounts are added
+   under **Settings > Accounts**, where the setup can also be started again.
    - **S&F account**: one login with all its characters.
    - **Local account**: a character name that exists on one server only. Enter the server as it is in the
      address bar, for example `s1.sfgame.eu`.
@@ -41,7 +42,8 @@ Every area is on for a new character. The badge "experimental" only means that i
 game yet, or only in part. One button switches everything on or off. Training and shop leave half of the
 most gold of the day, change that with **gold reserve** on the training page.
 
-The GUI has a page for each feature with its switch, all its settings, the next step and the state.
+The overview has a tile for each feature: its switch, what it does next, and a click opens the page with all
+its settings and the state. The search on the left (Ctrl+K) finds every setting, also with typing errors.
 The list of finished, partly finished and missing features is under **Feature list**.
 
 - It never spends mushrooms unless you allow it. The page **Mushrooms** has a number per day for each of 15

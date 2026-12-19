@@ -16,6 +16,7 @@ nav .who{margin:0 10px 14px;font-size:13px;color:var(--dim)}
 #find{margin:0 10px 12px;width:calc(100% - 20px)}#found h4{margin:12px 10px 2px;font-size:13px;color:var(--dim)}#found button{display:block;padding-left:10px}#found button small{display:block;color:var(--dim);font-size:12px;line-height:1.35}#found p{margin:8px 10px;color:var(--dim);font-size:13px}
 .hit{animation:hit 2.4s ease-out}@keyframes hit{0%,60%{background:var(--hover);box-shadow:0 0 0 6px var(--hover)}}@media(prefers-reduced-motion:reduce){.hit{animation:none;outline:3px solid var(--accent)}}
 #pick{margin:0 10px 12px;width:calc(100% - 20px)}
+#looks{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
 .look{display:block;margin:0 10px 12px;font-size:13px;color:var(--dim)}
 nav details{margin-bottom:4px}
 nav summary{cursor:pointer;padding:8px 10px;font-weight:600;border-radius:6px}
@@ -29,6 +30,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 #bar .grow{flex:1}
 #view{overflow:auto;padding:22px 26px 48px;flex:1}
 #view>*{max-width:1000px}
+h2.part{margin-top:34px;font-size:22px}
 h2{font-size:27px;line-height:1.15;margin:0 0 6px}
 h3{font-size:17px;margin:28px 0 8px}
 .dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
@@ -74,6 +76,10 @@ input:invalid{border-color:var(--bad)}
 .alarm{border:2px solid var(--bad)}.again{display:flex;gap:8px;min-width:220px}.again .btn,td>.btn{flex:none;white-space:nowrap}
 .who .card{cursor:default}.who .face{width:38px;height:38px}.who .tools{margin:8px 0 0;gap:8px}.who .btn{width:auto;margin:0;text-align:center}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:14px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:8px 0 18px}
+.tile{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.tile.off{background:none}.tile .open{border:0;background:none;color:inherit;font:inherit;font-weight:600;text-align:left;padding:4px 0;cursor:pointer}.tile .open:hover{color:var(--link)}.tile p{grid-column:1/-1;margin:0;font-size:13px;color:var(--dim)}
+.diary{list-style:none;margin:0;padding:0}.diary li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}.diary time{color:var(--dim);font-variant-numeric:tabular-nums}
+.steps{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:10px 0 20px;padding:0;color:var(--dim);font-size:13px}.steps [aria-current]{color:var(--ink);font-weight:700}.steps .done{color:var(--ok)}
 .card{display:flex;gap:12px;text-align:left;font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer}.card:hover,.card.mine{border-color:var(--accent)}
 .card .face{flex:none;width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--on);display:grid;place-items:center;font-size:20px;font-weight:700}
 .card .what{display:grid;gap:2px;font-size:13px;color:var(--dim);min-width:0;overflow-wrap:anywhere}.card .what b{font-size:16px;color:var(--ink)}.state{display:flex;gap:7px;align-items:baseline}.state i{flex:none;width:10px;height:10px;border-radius:50%;background:#8a8a8a}.state.on i{background:#2e9e4f}.state.err i{background:var(--bad)}.state.err{color:var(--bad)}.state.load i{background:var(--accent);animation:blink 1s infinite alternate}.state.on span,.state.load span{color:var(--ink);font-weight:600}@keyframes blink{to{opacity:.25}}
@@ -87,7 +93,7 @@ dialog{background:var(--bg);color:var(--ink);border:1px solid var(--accent);bord
 <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||''</script>
 </head>
 <body>
-<nav aria-label="Menü"><h1>SF-Bot</h1><div class="who" id="who">Lade …</div><input id="find" type="search" autocomplete="off" spellcheck="false" aria-controls="found"><select id="pick" aria-label="Charakter"></select><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><label class="look">Ansicht<select id="mode"><option value="">Einfach</option><option value="1">Erweitert</option></select></label><div id="found" hidden></div><div id="menu"></div><p class="who" id="version"></p></nav>
+<nav aria-label="Menü"><h1>SF-Bot</h1><div class="who" id="who">Lade …</div><input id="find" type="search" autocomplete="off" spellcheck="false" aria-controls="found"><select id="pick" aria-label="Charakter"></select><div id="found" hidden></div><div id="menu"></div><div id="looks"><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><label class="look">Ansicht<select id="mode"><option value="">Einfach</option><option value="1">Erweitert</option></select></label></div><p class="who" id="version"></p></nav>
 <main><div id="bar"></div><div id="view" tabindex="-1"></div></main>
 <div id="msg" role="status"></div>
 <script src="/lang.js"></script>
@@ -178,6 +184,16 @@ function control(){
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Er spielt, bis du stoppst. Ist nichts fällig, wartet er auf den nächsten Timer. ',lim&&button('toLimits','Limits ändern',()=>go('settings'),'small')),
    S.characters.length>1&&[h('h3',{},'Wer spielt mit?'),h('p',{className:'dim'},'Alle gewählten kommen nacheinander dran.'),S.characters.map(x=>{const box=h('input',{type:'checkbox',role:'switch',id:'play_'+x.id,checked:team().includes(x.id),disabled:S.running!=null||!canPlay(x),onchange:()=>{const ids=team().filter(i=>i!==x.id);if(box.checked)ids.push(x.id);if(!ids.length){box.checked=true;return say('Mindestens einer muss mitspielen.')}localStorage.setItem('team',JSON.stringify(ids))}});return h('label',{className:'row'},h('span',{},label(x)),box)})],
    accountNote()]}
+// One tile per area: its switch, what it does next, and the way to its settings.
+const tiles=()=>MENU.map(([group,items])=>[group,items.filter(([id])=>PAGE_OF[id])]).filter(x=>x[1].length).map(([group,items])=>[h('h3',{},group),h('div',{className:'tiles'},items.map(([id,name])=>{
+  const p=PAGE_OF[id],k=p.keys[0],c=me(),on=c.settings[k];
+  const box=h('input',{type:'checkbox',role:'switch',id:'area_'+k,checked:on,'aria-label':name,onchange:async()=>{if(await send('characters',{ids:[c.id],settings:{[k]:box.checked}})){say(box.checked?'Eingeschaltet.':'Ausgeschaltet.');load(true)}else box.checked=!box.checked}});
+  return h('div',{className:'tile'+(on?'':' off')},h('button',{type:'button',id:'open_'+id,className:'open',onclick:()=>go(id)},name,untested(k)),box,h('p',{},on?id==='potions'&&!c.settings.items?'Wartet: Dafür muss auch „Ausrüstung“ an sein.':line_(p.area):'Aus'))}))]);
+// What happened, without the numbers for the log.
+// Looking something up is no news.
+const diary=n=>{const l=S.log.filter(x=>!/ \[\d+\] \w+: (Look|Load|Refresh|Read) /.test(x)&&/ (\[\d+\] \w+:|Start:|End:|ERROR|STOPPED)/.test(x)).slice(0,n);
+  return l.length?h('ul',{id:'diary',className:'diary'},l.map(x=>{const[,time,rest]=x.match(/^\S+ (\d+:\d+)\S* ([\s\S]*)$/)||[,'',x],m=rest.match(/^\[\d+\] (\w+): ([\s\S]*)$/),o=rest.match(/^(Start|End): ([^|@]+)/);
+    return h('li',{},h('time',{},time),h('span',{},m?[h('b',{},MOD[m[1]]||m[1]),': ',be(m[2])]:o?(o[1]==='Start'?'Der Bot spielt mit ':'Der Bot hat aufgehört mit ')+o[2].trim()+'.':be(rest)))})):h('p',{className:'dim'},'Noch nichts passiert.')};
 const todayFacts=()=>{const t=S.today;return[h('h3',{},'Heute'),facts([['Aktionen',num(t.steps)],['Erfahrung',num(t.xp)],['Gold verdient',gold(t.silver_earned)],['Gold ausgegeben',gold(t.silver_spent)],['Gold-Reserve',gold(S.reserve)],['Pilze gefunden',num(t.mushrooms_found)],['Pilze ausgegeben',me().mushrooms_paid.per_day?`${num(t.mushrooms_spent)} von ${num(me().mushrooms_paid.per_day)}`:num(t.mushrooms_spent)]])]};
 // The last login of an account. Empty if there was none yet.
 const loginOf=id=>S.logins[id]||{};
@@ -232,7 +248,7 @@ async function logIn(account,pw){
   const got=await waitFor([id],a.characters.length,Date.now()-3000);
   if(got.length){
     loginResult={ok:true,title:'Angemeldet als',text:got.map(c=>`${c.name} (Level ${c.level}, ${CLASS[c.class]||c.class}, ${c.server})`).join(', ')};
-    if(dirty||page!=='accounts')return;
+    if(dirty||page!=='accounts'&&!step())return;
     chosen=got[0].id;localStorage.setItem('character',chosen);page='overview';history.replaceState(0,'','#overview');view.scrollTop=0;return load(true)}
   loginResult={ok:false,title:'Angemeldet, aber die Charaktere ließen sich nicht laden.',text:be(loginOf(id).text||'')};if(!dirty)load(true)}
 // One area by hand. The server still checks the allow list.
@@ -620,7 +636,7 @@ function accounts(){
    h('label',{className:'row'},h('span',{},'Name',h('small',{},'Bei lokalen Accounts der Charaktername')),name),where,
    h('label',{className:'row'},h('span',{},'Passwort'),pw),
    h('div',{className:'tools'},button('addAccount','Anmelden',()=>logIn({name:name.value,type:type.value,server:type.value==='local'?server.value:''},pw),'go',off),
-    button('accRefresh','Spielstand holen',fetchNow,'',off||!list.length))]}
+    button('accRefresh','Spielstand holen',fetchNow,'',off||!list.length),S.characters.length>0&&button('wizAgain','Einrichtung noch einmal starten',()=>toStep(2),'',off))]}
 const me=()=>S.characters.find(c=>c.id===S.id);
 const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
 const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
@@ -678,16 +694,48 @@ const mountPick=()=>{const c=C(),s=me().settings,p=me().mushrooms_paid,paid=p.mo
    h('div',{className:'mounts',id:'set_m_mount',role:'group','aria-label':'Welches Reittier soll der Bot mieten?'},MOUNTS.map(([m,g,n,t])=>h('button',{type:'button',id:'take_'+m,className:'pick'+(n?' shroom':''),'aria-pressed':String(want===m.toLowerCase()),onclick:()=>takeMount(m,n)},
      h('b',{},MOUNT[m]),h('span',{},[g&&gold(g)+' Gold',n&&(n===1?'1 Pilz':n+' Pilze')].filter(Boolean).map(x=>tr(x)).join(' + ')),h('span',{},`Reisezeit −${t} %`),n>0&&h('span',{className:'bad'},'Kostet Pilze'),h('span',{className:'state_'},[want===m.toLowerCase()&&'Ausgewählt',c.mount===m&&'Gerade gemietet'].filter(Boolean).map(x=>tr(x)).join(', ')||'\u00a0')))),
    paid&&(p.per_day<(p.mount==='tiger'?1:25)||c.mushrooms-(p.mount==='tiger'?1:25)<p.keep)&&h('p',{className:'note alarm'},`Dafür reichen die Pilze oder die Grenzen gerade nicht. Der Bot nimmt solange: ${tr(MOUNT[s.mount_best==='cow'?'Cow':'Horse'])}.`),
-   h('p',{className:'dim'},'Miete für 14 Tage. Ein anderes Reittier mietet der Bot erst, wenn das jetzige abgelaufen ist, sonst verfällt der Rest. Reicht das Gold fürs Pferd nicht, nimmt er die Kuh. Im Spiel heißen und aussehen die Tiere je nach Volk anders.')]};
+   h('p',{className:'dim'},'Miete für 14 Tage. Ein anderes Reittier mietet der Bot erst, wenn das jetzige abgelaufen ist, sonst verfällt der Rest. Reicht das Gold fürs Pferd nicht, nimmt er die Kuh. Im Spiel heißen und aussehen die Tiere je nach Volk anders.')]};// The first start: account, characters, goal, limits. Later found under accounts.
+const STEPS=['Account','Charaktere','Ziel','Grenzen','Fertig'];
+const step=()=>Number(localStorage.getItem('setup')||0);
+const toStep=n=>{localStorage.setItem('setup',n||'');dirty=false;loginResult=null;page='overview';history.replaceState(0,'','#overview');draw();view.scrollTop=0};
+const wizard=()=>step()>0||!S.config.accounts.length&&!S.characters.length;
+function setup(){
+  // Without an account there is nothing to choose yet.
+  const n=S.characters.length?Math.max(2,Math.min(5,step())):1,chosen_=team().map(id=>S.characters.find(c=>c.id===id)).filter(Boolean);
+  const next=(text,f)=>button('wizNext',text,f,'go'),back=n>2&&button('wizBack','Zurück',()=>toStep(n-1)),skip=button('wizSkip','Einrichtung überspringen',()=>toStep(0));
+  const same=k=>chosen_[0].settings[k];
+  const save=async(settings,to)=>{if(await send('characters',{ids:chosen_.map(c=>c.id),settings})){await load(true);toStep(to)}};
+  const body=n===1?()=>{
+      const on={oninput:()=>dirty=true},name=h('input',{...on,id:'accName',autocomplete:'off'}),server=h('input',{...on,id:'accServer',placeholder:'s1.sfgame.eu',autocomplete:'off'}),pw=h('input',{...on,id:'accPassword',type:'password',autocomplete:'new-password',onkeydown:e=>{if(e.key==='Enter')enter()}});
+      const where=h('label',{className:'row',hidden:true},h('span',{},'Server',h('small',{},'Steht in der Adresszeile, wenn du im Spiel bist')),server);
+      const type=h('select',{id:'accType',onchange:()=>where.hidden=type.value!=='local'},h('option',{value:'sf'},'S&F-Account'),h('option',{value:'local'},'Lokaler Account'));
+      const enter=()=>{localStorage.setItem('setup',2);logIn({name:name.value,type:type.value,server:type.value==='local'?server.value:''},pw)};
+      return[h('p',{},'Melde dich mit deinem Spiel-Account an. Der Bot prüft die Daten sofort. Dein Passwort bleibt im Passwortspeicher deines Computers.'),resultBox(),
+       h('label',{className:'row'},h('span',{},'Art',h('small',{},'Ein S&F-Account enthält alle Charaktere, ein lokaler gilt nur auf einem Server')),type),
+       h('label',{className:'row'},h('span',{},'Name',h('small',{},'Bei lokalen Accounts der Charaktername')),name),where,h('label',{className:'row'},h('span',{},'Passwort'),pw),
+       h('div',{className:'tools'},button('wizNext','Anmelden',enter,'go'))]}
+    :n===2?()=>{const boxes=S.characters.map(x=>h('input',{type:'checkbox',role:'switch',id:'wiz_'+x.id,value:x.id,checked:localStorage.getItem('team')?team().includes(x.id):true}));
+      return[h('p',{},'Mit wem soll der Bot spielen? Alle gewählten kommen nacheinander dran.'),S.characters.map((x,i)=>h('label',{className:'row'},h('span',{},x.name,h('small',{},`${CLASS[x.class]||x.class}, Level ${x.level}, ${x.server}`)),boxes[i])),
+       h('div',{className:'tools'},next('Weiter',()=>{const ids=boxes.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');localStorage.setItem('team',JSON.stringify(ids));toStep(3)}),skip)]}
+    :n===3?()=>{const f=form(['goal'],{goal:same('goal')},false);
+      return[h('p',{},'Worauf soll der Bot hinarbeiten? Training, Ausrüstung und Tränke richten sich von selbst nach der Klasse.'),f.rows,h('div',{className:'tools'},next('Weiter',()=>save(f.read(),4)),back,skip)]}
+    :n===4?()=>{const f=form(['silver_reserve_pct','silver_reserve'],{silver_reserve_pct:same('silver_reserve_pct'),silver_reserve:same('silver_reserve')},false);
+      for(const e of f.rows.flat(9))e.classList&&e.classList.remove('adv');
+      return[h('p',{},'Wie viel Gold soll liegen bleiben?'),f.rows,h('p',{className:'note'},h('b',{},'Pilze: '),'Der Bot gibt keine aus. Wenn du das später willst, stellst du es auf der Seite „Pilze“ für jeden Charakter einzeln ein.'),h('div',{className:'tools'},next('Weiter',()=>f.ok()&&save(f.read(),5)),back,skip)]}
+    :()=>[h('p',{},'Fertig. Der Bot spielt mit: ',h('b',{},chosen_.map(c=>c.name).join(', '))),h('p',{},'Auf der Übersicht startest du ihn mit „Bot starten“. Dort schaltest du auch einzelne Bereiche an und aus.'),
+       h('div',{className:'tools'},button('wizNext','Zur Übersicht',()=>{chosen=chosen_[0].id;localStorage.setItem('character',chosen);toStep(0);load(true)},'go'),back)];
+  return[h('h2',{},n===1?'Willkommen beim SF-Bot':'Einrichtung'),h('ol',{className:'steps'},STEPS.map((t,i)=>h('li',{className:i+1<n?'done':'','aria-current':i+1===n?'step':null},h('span',{},`${i+1}. `),t))),body()]}
 const PAGES={
 overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
  control(),
- offNow().length>0&&h('p',{className:'note'},h('b',{},`${offNow().length} Bereiche sind aus. `),h('span',{},offNow().map(k=>tr(FIELD[k][0])).join(', ')+'. '),quick('allOn','Alles an',true)),
- todayFacts(),S.characters.length>1&&[h('h3',{},'Deine Charaktere'),cards()],h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Gold',gold(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
+ todayFacts(),
+ h('h2',{className:'part'},'Was soll der Bot tun?'),h('div',{className:'tools'},quick('allOn','Alles an',true),quick('allOff','Alles aus',false)),tiles(),
+ h('h3',{},'Zuletzt passiert'),diary(10),
+ S.characters.length>1&&[h('h3',{},'Deine Charaktere'),cards()],h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Gold',gold(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
  h('h3',{},`Erfahrung ${num(c.experience)} von ${num(c.next_level_xp)}`),meter(c.experience,c.next_level_xp),
  h('h3',{},`Abenteuerlust ${num(Math.round(t.thirst_for_adventure_sec/60))} von 100 Minuten`),meter(t.thirst_for_adventure_sec,6000),
  h('h3',{},'Attribute'),facts(Object.keys(c.attribute_basis).map(a=>[ATTR[a],num(c.attribute_basis[a]+c.attribute_additions[a])])),
- h('h3',{},'Aktive Tränke'),potions(),h('h3',{},'Letzte Meldungen'),logBox(12)]},
+ h('h3',{},'Aktive Tränke'),potions()]},
 log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),logBox(300)],
 settings,accounts,play,presets,mushrooms,
 stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[a===p.main?[tr(ATTR[a]),' ','(Hauptattribut)'].map(x=>h('span',{},x)):ATTR[a],num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),gold(p.costs[a])+' Gold']))]}),
@@ -725,19 +773,21 @@ idle:controlPage('idle',()=>{const i=S.state.idle_game,link=(t,u)=>h('a',{href:u
  h('p',{},h('b',{},'Opfern: '),'number13 opfert, wenn sich die Runen verdoppeln oder verdreifachen, die offizielle FAQ rät zu mindestens 20 Runen. ',link('Playa-FAQ','https://playa-games.helpshift.com/hc/faq/30-arena-manager')),
  h('p',{className:'note'},h('b',{},'Händler: '),'Seine Angebote für Pilze kann der Bot nicht kaufen. Die Spielschnittstelle kennt dafür keinen Befehl.')]}),
 features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
-const MENU=[['Bot',[['overview','Übersicht'],['log','Protokoll'],['accounts','Accounts'],['settings','Einstellungen'],['features','Feature-Liste']]],
-['Charakter',[['play','Ziel und Reihenfolge'],['presets','Klassen-Presets'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['mushrooms','Pilze']]],
-['Spiel',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['shop','Laden'],['rewards','Belohnungen']]],
+const MENU=[['Start',[['overview','Übersicht'],['log','Protokoll']]],
+['Charakter',[['play','Ziel und Reihenfolge'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['shop','Laden'],['witch','Hexe'],['toilet','Arkane Toilette']]],
+['Abenteuer',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['rewards','Belohnungen']]],
+['Kämpfe',[['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['pets','Haustiere'],['guild','Gilde']]],
+['Festung & Co.',[['fortress','Festung'],['underworld','Unterwelt'],['idle','Arena-Manager']]],
 ['Events',[['legendary','Legendary Dungeon'],['hellevator','Hellevator'],['worldboss','Weltboss']]],
-['Später im Spiel',[['fortress','Festung'],['underworld','Unterwelt'],['pets','Haustiere'],['guild','Gilde'],['witch','Hexe'],['toilet','Arkane Toilette'],['idle','Arena-Manager']]]];
+['Einstellungen',[['accounts','Accounts'],['settings','Einstellungen'],['mushrooms','Pilze'],['presets','Klassen-Presets'],['features','Feature-Liste']]]];
 const FREE=['accounts','log','settings','features','presets'];
 
-for(const[name,items]of MENU)menu.append(h('details',{open:true},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
+for(const[name,items]of MENU)menu.append(h('details',{open:name==='Start'},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
 async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return false;dirty=false;loginResult=null;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0;return true}
 // The search knows every page, setting, help text and a few buttons, in both languages.
 const both=t=>{const x=[t].flat(3).filter(y=>typeof y==='string').join('');return x?[x,keep_(x,en_)]:[]};
 const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['now']],['Spielstand holen','overview',['fresh']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
- ['Alle Bereiche an- oder ausschalten','play',['allOn']],['Einstellungen von einem anderen Charakter kopieren','play',['copyFrom','from']],['Klassen-Preset laden','play',['usePreset']],['Sprache','',['lang']],['Farben','',['theme']],['Ansicht: einfach oder erweitert','',['mode']]];
+ ['Alle Bereiche an- oder ausschalten','play',['allOn']],['Einstellungen von einem anderen Charakter kopieren','play',['copyFrom','from']],['Klassen-Preset laden','play',['usePreset']],['Einrichtung noch einmal starten','accounts',['wizAgain']],['Sprache','',['lang']],['Farben','',['theme']],['Ansicht: einfach oder erweitert','',['mode']]];
 function findable(){
   const list=[],names=Object.fromEntries(MENU.flatMap(m=>m[1])),cls=S.state?C().class:'',seen=new Set();
   const add=(title,where,help,to,more=[])=>list.push(prepared({title:both(title),where:where?both(names[where]):[],help:[...both(help||''),...more.flatMap(both)],text:help&&tr(help),...to}));
@@ -780,12 +830,14 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.preventDefault();box_.value='';seek();box_.focus()}
   else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();all[Math.max(0,Math.min(all.length-1,at+(e.key==='ArrowDown'?1:-1)))].focus()}
   else if(e.key==='Enter'&&at===0&&all[1]){e.preventDefault();all[1].click()}});
+let shown='';
 function draw(){
   if(!PAGES[page])page='overview';
   pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},`${x.name}, ${x.server}: `,status_(x.account)[1])));pick.hidden=!S.characters.length;
   for(const b of document.querySelectorAll('#menu button')){const id=b.id.slice(4),k=PAGE_OF[id]&&PAGE_OF[id].keys[0];b.querySelector('.exp').hidden=!S.experimental.includes(k)}
   version.textContent='sf-bot '+S.version;
-  for(const b of menu.querySelectorAll('button'))b.toggleAttribute('aria-current',b.id==='nav_'+page);
+  for(const b of menu.querySelectorAll('button')){const here=b.id==='nav_'+page;b.toggleAttribute('aria-current',here);if(here&&shown!==page)b.closest('details').open=true}
+  shown=page;
   for(const[id,p]of Object.entries(PAGE_OF)){const m=document.getElementById('nav_'+id).lastChild,on=S.state&&me().settings[p.keys[0]];m.textContent=tr(S.state?on?'an':'aus':'');m.className=on?'on':''}
   const c=S.state&&C();
   const mine=myAccount(),busy=loading.size>0;
@@ -793,7 +845,7 @@ function draw(){
     h('div',{className:'tools'},isOut()?button('navIn','Anmelden',()=>go('accounts'),'go small'):[button('navFresh','Aktualisieren',fetchNow,'small',busy||S.running!=null),button('navOut','Abmelden',()=>logOut(mine),'small',busy)])].flat(9).filter(Boolean));
   bar.replaceChildren(...[h('span',{className:'dot '+(S.running!=null?'ok':'dim')},S.running!=null?'Bot läuft'+(S.running?' mit '+S.running.split('_').slice(1).join('_'):''):'Bot steht'),S.running!=null&&S.waiting&&Date.parse(S.waiting.until)>Date.now()&&h('span',{className:'dim'},`wartet bis ${clock(S.waiting.until)}`),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},gold(c.silver)),' Gold'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[])].filter(Boolean));
   const top=view.scrollTop,focus=document.activeElement&&document.activeElement.id;
-  view.replaceChildren(...[!c&&!FREE.includes(page)?S.config.accounts.length?[h('h2',{},isOut()?'Noch nicht angemeldet':'Noch kein Spielstand'),isOut()?[h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:[h('p',{},'Hole ihn einmal, dann füllen sich die Seiten.'),button('fresh','Spielstand holen',fetchNow,'go',S.running!=null||loading.size>0)],h('h3',{},'Letzte Meldungen'),logBox(12)]:page==='overview'?accounts():[h('h2',{},'Noch nicht angemeldet'),h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:PAGES[page]()].flat(9).filter(Boolean));
+  view.replaceChildren(...[page==='overview'&&wizard()?setup():!c&&!FREE.includes(page)?S.config.accounts.length?[h('h2',{},isOut()?'Noch nicht angemeldet':'Noch kein Spielstand'),isOut()?[h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:[h('p',{},'Hole ihn einmal, dann füllen sich die Seiten.'),button('fresh','Spielstand holen',fetchNow,'go',S.running!=null||loading.size>0)],h('h3',{},'Letzte Meldungen'),logBox(12)]:page==='overview'?accounts():[h('h2',{},'Noch nicht angemeldet'),h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:PAGES[page]()].flat(9).filter(Boolean));
   view.scrollTop=top;if(focus&&document.getElementById(focus))document.getElementById(focus).focus({preventScroll:true});
 }
 let last='',chosen=localStorage.getItem('character')||'';
