@@ -2,10 +2,11 @@
 
 use super::wheel::{self, Wheel};
 use super::{
-    decide, is_allowed, next_action, spares_items, training, Action, Decision, Lure, Memory, Module,
+    decide, is_allowed, next_action_with, spares_items, training, Action, Decision, Lure, Memory,
+    Module,
 };
 use crate::player::Player;
-use crate::{config::Config, login::Problem};
+use crate::{config::Config, login::Problem, today::Today};
 use anyhow::bail;
 use chrono::Local;
 use sf_api::{
@@ -34,6 +35,11 @@ pub trait Game {
     }
     /// Called after every successful command, so the GUI stays current.
     fn save(&self) {}
+    /// What is written down about this day.
+    fn today(&self) -> Today {
+        Today::default()
+    }
+    fn keep_today(&self, _: &Today) {}
     /// The settings as they are on disk now. None keeps the old ones.
     fn config(&self) -> Option<anyhow::Result<Config>> {
         None
@@ -51,6 +57,14 @@ impl Game for Player {
     }
     fn wheels(&self) -> Vec<Wheel> {
         Player::wheels(self).to_vec()
+    }
+    fn today(&self) -> Today {
+        Today::load(&self.id())
+    }
+    fn keep_today(&self, today: &Today) {
+        if let Err(e) = today.save(&self.id()) {
+            log(&format!("could not save the numbers of the day: {e}"));
+        }
     }
     fn save(&self) {
         let host = self.server_url().host_str().unwrap_or("server").to_string();
@@ -82,6 +96,24 @@ pub struct Limits {
     /// Come back with the next timer instead of waiting for it, and give way if
     /// someone else is logged in.
     pub visit: bool,
+}
+
+/// Why a visit ended without an error.
+#[derive(Debug, Default)]
+pub struct Pause {
+    /// The next timer, if there is one.
+    pub until: Option<chrono::DateTime<Local>>,
+    pub why: String,
+    /// A limit ended the visit, there was more to do.
+    pub more: bool,
+    pub actions: u32,
+}
+
+/// For the GUI: what a running bot waits for.
+fn announce(until: chrono::DateTime<Local>, why: &str) {
+    if !cfg!(test) {
+        crate::gui::set_waiting(Some((until, why)));
+    }
 }
 
 /// The server ends the old session when the same character logs in elsewhere.
@@ -432,13 +464,12 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
         .map(|_| ())
 }
 
-/// Gives back the next timer, if the run ended because nothing is due.
 pub async fn run_with<G: Game>(
     s: &mut G,
     cfg: &Config,
     limits: Limits,
     mem: &mut Memory,
-) -> anyhow::Result<Option<chrono::DateTime<Local>>> {
+) -> anyhow::Result<Pause> {
     let mut on_disk = cfg.clone();
     let mut broken = false;
     let started = Instant::now();
@@ -457,11 +488,19 @@ pub async fn run_with<G: Game>(
     loop {
         if limits.max_actions.is_some_and(|m| actions >= m) {
             log("Action limit reached");
-            return Ok(None);
+            return Ok(Pause {
+                more: true,
+                actions,
+                ..Pause::default()
+            });
         }
         if time_left().is_zero() {
             log("Time limit reached");
-            return Ok(None);
+            return Ok(Pause {
+                more: true,
+                actions,
+                ..Pause::default()
+            });
         }
         match s.config() {
             Some(Ok(new)) => {
@@ -514,14 +553,36 @@ pub async fn run_with<G: Game>(
         let Some(gs) = s.state() else { continue };
         let old = Snapshot::new(gs);
         let now = Local::now();
+        if mem.today.date.is_none() {
+            mem.today = s.today();
+        }
+        let before = mem.today.clone();
+        mem.today.see(gs, now);
+        if mem.today != before {
+            s.keep_today(&mem.today);
+        }
+        let cfg = &cfg.with_reserve(&mem.today);
+        let mut idle = Vec::new();
         let (module, decision) = match limits.only {
             Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
-            None => next_action(gs, cfg, mem, now),
+            None => next_action_with(gs, cfg, mem, now, |m, why| idle.push((m, why))),
         };
+        // Looking at enemies and then not fighting needs an explanation.
+        for (m, why) in idle {
+            let fights = matches!(m, Module::Arena | Module::Dungeons | Module::Legendary);
+            if fights && mem.said.get(&m) != Some(&why) {
+                log(&format!("{m:?}: {why}"));
+                mem.said.insert(m, why);
+            }
+        }
         if limits.only.is_some() || !limits.steps.is_empty() {
             if let Decision::WaitUntil(_, why) | Decision::Nothing(why) = &decision {
                 log(&format!("Nothing due: {why}"));
-                return Ok(None);
+                return Ok(Pause {
+                    why: why.clone(),
+                    actions,
+                    ..Pause::default()
+                });
             }
         }
         match (module, decision) {
@@ -553,6 +614,7 @@ pub async fn run_with<G: Game>(
                 if command == Command::ViewScrapbook {
                     mem.scrapbook_asked = true;
                 }
+                let who = gs.character.clone();
                 let mut s_saved = false;
                 let sent = s.send(&command).await;
                 match sent.and_then(|()| s.state().ok_or("no state".into())) {
@@ -566,6 +628,10 @@ pub async fn run_with<G: Game>(
                         }
                         s_saved = true;
                         let new = Snapshot::new(gs);
+                        if !is_lookup(&command) {
+                            mem.today.count(&who, &gs.character);
+                            s.keep_today(&mem.today);
+                        }
                         compare_training_cost(&command, &old, &new);
                         log(&format!(
                             "  level {} xp {} silver {} mushrooms {} glasses {} thirst {} basis {:?} mount {:?} {:?}",
@@ -608,7 +674,10 @@ pub async fn run_with<G: Game>(
                     }
                     if limits.once && !is_lookup(&command) {
                         log("Step done");
-                        return Ok(None);
+                        return Ok(Pause {
+                            actions,
+                            ..Pause::default()
+                        });
                     }
                 }
             }
@@ -620,9 +689,15 @@ pub async fn run_with<G: Game>(
                 let wait = (t - Local::now()).to_std().unwrap_or_default();
                 if limits.visit && wait > VISIT_WAIT {
                     log(&format!("Nothing due: {why}"));
-                    return Ok(Some(t));
+                    return Ok(Pause {
+                        until: Some(t),
+                        why,
+                        actions,
+                        more: false,
+                    });
                 }
                 let wait = wait.min(MAX_SLEEP).min(time_left());
+                announce(t, &why);
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
                 nap(s, &on_disk, wait).await;
                 refresh = true;
@@ -630,9 +705,14 @@ pub async fn run_with<G: Game>(
             (_, Decision::Nothing(why) | Decision::Halt(why)) => {
                 if limits.visit {
                     log(&format!("Nothing due: {why}"));
-                    return Ok(None);
+                    return Ok(Pause {
+                        why,
+                        actions,
+                        ..Pause::default()
+                    });
                 }
                 let wait = MAX_SLEEP.min(time_left());
+                announce(Local::now() + wait, &why);
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
                 nap(s, &on_disk, wait).await;
                 refresh = true;
@@ -763,7 +843,9 @@ mod tests {
         }
     }
     fn live() -> Config {
-        Config { ..cfg() }
+        let mut cfg = cfg();
+        cfg.play.silver_reserve_pct = 0;
+        cfg
     }
     fn limits(actions: u32, minutes: u64) -> Limits {
         Limits {
@@ -777,6 +859,21 @@ mod tests {
     }
     fn is_quest(c: &Command) -> bool {
         matches!(c, Command::FinishQuest { .. })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn many_small_purchases_leave_the_daily_share() {
+        let mut cfg = live();
+        cfg.play.silver_reserve_pct = 50;
+        let mut g = Fake::new();
+        g.gs.character.silver = 5_000;
+        let only = Limits {
+            only: Some(Module::Training),
+            ..limits(500, 6000)
+        };
+        run(&mut g, &cfg, only).await.unwrap();
+        assert!(g.count(is_training) > 1);
+        assert!(g.gs.character.silver >= 2_500, "{}", g.gs.character.silver);
     }
 
     #[tokio::test(start_paused = true)]
@@ -811,7 +908,10 @@ mod tests {
         let next = run_with(&mut g, &cfg, visit.clone(), &mut mem)
             .await
             .unwrap();
-        assert!(next.is_some_and(|t| t >= end), "{next:?}");
+        assert!(
+            next.until.is_some_and(|t| t >= end) && !next.more,
+            "{next:?}"
+        );
         assert_eq!(g.sent[0], Command::Update, "the old state is refreshed");
 
         // Someone else plays: one try, then leave.

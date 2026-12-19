@@ -7,6 +7,7 @@ use crate::{
     creds, login, profiles,
     settings::{self, CharacterFile, Settings, Store},
     startup,
+    today::Today,
 };
 use anyhow::{bail, Context, Result};
 use axum::{
@@ -28,6 +29,7 @@ const TEXTS: &str = include_str!("lang.js");
 const LOCK: &str = "logs/run.lock";
 const PLAYER: &str = "logs/run.player";
 const STOP: &str = "logs/stop";
+const WAITING: &str = "logs/run.waiting";
 
 /// Held by `run` as long as it lives. Who plays is in a second file, because
 /// Windows does not let others read a locked one.
@@ -42,6 +44,7 @@ pub fn lock_run(character: &str) -> Result<fs::File> {
         bail!("another run is already active");
     }
     fs::write(PLAYER, character)?;
+    set_waiting(None);
     // A stop request for an earlier run does not count.
     let _ = fs::remove_file(STOP);
     Ok(f)
@@ -50,6 +53,17 @@ pub fn lock_run(character: &str) -> Result<fs::File> {
 /// The daemon changes characters while it holds the lock.
 pub fn set_player(character: &str) {
     let _ = fs::write(PLAYER, character);
+}
+
+/// What the bot waits for right now, with the reason in the words of the log.
+pub fn set_waiting(next: Option<(DateTime<Local>, &str)>) {
+    let _ = match next {
+        Some((until, why)) => fs::write(WAITING, json!({"until": until, "why": why}).to_string()),
+        None => fs::remove_file(WAITING),
+    };
+}
+fn waiting() -> Option<Value> {
+    serde_json::from_str(&fs::read_to_string(WAITING).ok()?).ok()
 }
 
 /// The character of the active run. Empty if the run was started without one.
@@ -236,8 +250,8 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
     }
     let mut out = json!({
         "version": startup::version(),
-        "experimental": settings::EXPERIMENTAL, "basic": settings::BASIC,
-        "running": running(), "logins": login::all(),
+        "experimental": settings::EXPERIMENTAL, "areas": settings::AREAS,
+        "running": running(), "waiting": running().and_then(|_| waiting()), "logins": login::all(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,
     });
@@ -253,10 +267,19 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         out["id"] = json!(k.id);
         out["state"] = k.raw.clone();
         out["saved"] = json!(k.saved);
-        out["plan"] = plan(&k.gs, &cfg);
+        let today = today(k);
+        out["plan"] = plan(&k.gs, &cfg.with_reserve(&today));
+        out["reserve"] = json!(today.reserve(&cfg.play));
+        out["today"] = json!(today);
         out["profile"] = profile(&k.gs);
     }
     Ok(Json(out))
+}
+
+fn today(k: &Known) -> Today {
+    let mut today = Today::load(&k.id);
+    today.see(&k.gs, Local::now());
+    today
 }
 
 #[derive(Deserialize)]
@@ -362,11 +385,10 @@ fn area(key: &str) -> Option<bot::Module> {
 /// What the bot would do with only this switch on. Nothing is sent.
 fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
     let module = area(key).context("unknown area")?;
-    let mut change: serde_json::Map<_, _> = settings::EXPERIMENTAL
+    let mut change: serde_json::Map<_, _> = settings::AREAS
         .iter()
         // Parts of an area stay as they are.
         .filter(|k| area(k).is_some())
-        .chain(&settings::BASIC)
         .map(|k| (k.to_string(), false.into()))
         .collect();
     change.insert(key.into(), true.into());
@@ -415,7 +437,8 @@ async fn preview(Query(q): Query<HashMap<String, String>>) -> Answer {
     let cfg = Config {
         play,
         ..Config::load().map_err(bad)?
-    };
+    }
+    .with_reserve(&today(k));
     let key = q.get("area").map_or("", String::as_str);
     let d = would_do(&k.gs, &cfg, key).map_err(bad)?;
     Ok(Json(describe(d)))
@@ -462,14 +485,24 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "max_delay_secs",
         "sleep_from_hour",
         "sleep_to_hour",
-        "max_actions",
-        "max_minutes",
+        "limit_actions",
+        "limit_minutes",
         "gui_port",
         "daemon_check_minutes",
     ];
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
     // A switch of older versions.
     doc.remove("dry_run");
+    // The old limits, under their new names.
+    let now = Config::parse(raw)?;
+    for (old, name, value) in [
+        ("max_actions", "limit_actions", i64::from(now.limit_actions)),
+        ("max_minutes", "limit_minutes", now.limit_minutes as i64),
+    ] {
+        if doc.remove(old).is_some() {
+            doc[name] = toml_edit::value(value);
+        }
+    }
     for (key, value) in new {
         if !EDITABLE.contains(&key.as_str()) {
             bail!("{key} can not be changed here");
@@ -628,8 +661,9 @@ async fn remove_account(Json(old): Json<OldAccount>) -> Answer {
 
 #[derive(Deserialize)]
 struct Start {
-    character: String,
-    /// Only this area, until nothing is due there.
+    /// They take turns until the bot is stopped.
+    characters: Vec<String>,
+    /// Only this area of one character, until nothing is due there.
     only: Option<bot::Module>,
     /// With `only`: a single step.
     #[serde(default)]
@@ -641,37 +675,44 @@ async fn start(Json(new): Json<Start>) -> Answer {
         return Err(fail(StatusCode::CONFLICT, "the bot is already running"));
     }
     let cfg = Config::load().map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    if !known().iter().any(|k| k.id == new.character) {
-        return Err(fail(StatusCode::BAD_REQUEST, "unknown character"));
+    if new.characters.is_empty() {
+        return Err(fail(StatusCode::BAD_REQUEST, "no character chosen"));
     }
-    let file = Store::new(".").character(&new.character).ok().flatten();
-    if file.is_some_and(|f| login::is_out(&f.account)) {
-        return Err(fail(StatusCode::CONFLICT, login::Problem::LoggedOut));
-    }
-    let mut args: Vec<String> = ["run", "--character", &new.character]
-        .map(Into::into)
-        .into();
-    if cfg.max_actions > 0 {
-        args.extend(["--max-actions".into(), cfg.max_actions.to_string()]);
-    }
-    if cfg.max_minutes > 0 {
-        args.extend(["--max-minutes".into(), cfg.max_minutes.to_string()]);
-    }
-    if let Some(module) = new.only {
-        args.extend(["--only".into(), format!("{module:?}")]);
-        if new.once {
-            args.push("--once".into());
+    let (all, store) = (known(), Store::new("."));
+    for id in &new.characters {
+        if !all.iter().any(|k| k.id == *id) {
+            return Err(fail(StatusCode::BAD_REQUEST, "unknown character"));
+        }
+        let file = store.character(id).ok().flatten();
+        if file.is_some_and(|f| login::is_out(&f.account)) {
+            return Err(fail(StatusCode::CONFLICT, login::Problem::LoggedOut));
         }
     }
-    spawn(&args)
-}
-
-/// Plays all characters with "autoplay" until it is stopped.
-async fn daemon() -> Answer {
-    if running().is_some() {
-        return Err(fail(StatusCode::CONFLICT, "the bot is already running"));
+    let mut args: Vec<String> = match new.only {
+        Some(module) => {
+            let (id, only) = (new.characters[0].clone(), format!("{module:?}"));
+            vec![
+                "run".into(),
+                "--character".into(),
+                id,
+                "--only".into(),
+                only,
+            ]
+        }
+        None => std::iter::once("daemon".into())
+            .chain(new.characters)
+            .collect(),
+    };
+    if new.once {
+        args.push("--once".into());
     }
-    spawn(&["daemon".to_string()])
+    if cfg.limit_actions > 0 {
+        args.extend(["--max-actions".into(), cfg.limit_actions.to_string()]);
+    }
+    if cfg.limit_minutes > 0 {
+        args.extend(["--max-minutes".into(), cfg.limit_minutes.to_string()]);
+    }
+    spawn(&args)
 }
 
 /// Logs in and saves a fresh state without playing.
@@ -773,7 +814,6 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/characters", post(save_characters))
         .route("/api/preset", post(save_preset))
         .route("/api/start", post(start))
-        .route("/api/daemon", post(daemon))
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
         .route("/api/window", post(window))
@@ -891,16 +931,9 @@ mod tests {
     #[test]
     fn every_main_switch_has_a_preview() {
         let gs = crate::bot::tests::state();
-        // Only shown as part of another page, or no area at all.
-        let parts = [
-            "autoplay",
-            "dungeons_shadow",
-            "dungeon_pause",
-            "extract_gems",
-            "add_sockets",
-            "dismantle_items",
-        ];
-        for key in settings::EXPERIMENTAL.iter().chain(&settings::BASIC) {
+        // Only shown as part of another page.
+        let parts = ["dungeons_shadow"];
+        for key in settings::AREAS.iter() {
             let d = would_do(&gs, &Config::default(), key);
             assert_eq!(d.is_ok(), !parts.contains(key), "{key}: {d:?}");
         }
@@ -919,7 +952,7 @@ mod tests {
                 },
                 ..Config::default()
             };
-            for key in settings::EXPERIMENTAL.iter().chain(&settings::BASIC) {
+            for key in settings::AREAS.iter() {
                 if area(key).is_some() {
                     would_do(&k.gs, &cfg, key).unwrap_or_else(|e| panic!("{}, {key}: {e}", k.id));
                 }

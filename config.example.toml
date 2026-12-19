@@ -15,9 +15,9 @@ max_delay_secs = 9
 sleep_from_hour = 2         # bot pauses between these local hours
 sleep_to_hour = 7
 
-# Limits for runs started in the GUI, 0 = none
-max_actions = 25
-max_minutes = 20
+# The bot plays until it is stopped. Optional limits for a start in the GUI, 0 = none
+limit_actions = 0
+limit_minutes = 0
 
 gui_port = 8787             # used from the next start of the GUI
 daemon_check_minutes = 30   # continuous mode looks at a character at least this often

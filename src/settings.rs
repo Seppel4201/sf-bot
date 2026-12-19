@@ -164,6 +164,8 @@ pub struct Settings {
     pub buy_items: bool,
     /// Training and the shop never go below this.
     pub silver_reserve: u64,
+    /// The same as a share of the most silver the character had today.
+    pub silver_reserve_pct: u8,
     /// Target shares of the trained attributes in percent, 100 in total.
     pub train_main: u8,
     pub train_constitution: u8,
@@ -255,9 +257,56 @@ pub struct Settings {
     pub legendary_min_hp: u8,
 }
 
-/// Never ran in the real game. These are off for new characters, and also if an
-/// older file does not mention them.
-pub const EXPERIMENTAL: [&str; 22] = [
+/// The main switches. "Everything on" in the GUI means these.
+pub const AREAS: [&str; 25] = [
+    "rewards",
+    "quests",
+    "expeditions",
+    "guard",
+    "training",
+    "items",
+    "buy_items",
+    "gems",
+    "mount",
+    "arena",
+    "scrapbook",
+    "dungeons",
+    "dungeons_shadow",
+    "tower",
+    "portal",
+    "fortress",
+    "underworld",
+    "pets",
+    "guild",
+    "witch",
+    "toilet",
+    "idle",
+    "hellevator",
+    "world_boss",
+    "legendary",
+];
+/// Did not run in the real game yet, or only a small part of it did. Only a
+/// badge in the GUI.
+pub const EXPERIMENTAL: [&str; 15] = [
+    "quests",
+    "guard",
+    "scrapbook",
+    "tower",
+    "dungeons_shadow",
+    "dungeon_pause",
+    "gems",
+    "extract_gems",
+    "add_sockets",
+    "underworld",
+    "witch",
+    "hellevator",
+    "world_boss",
+    "legendary",
+    "idle_sacrifice",
+];
+/// These were off unless a file said otherwise. They stay off for a character
+/// or preset whose file is older than the switch.
+const ONCE_OFF: [&str; 23] = [
     "autoplay",
     "quests",
     "guard",
@@ -277,21 +326,25 @@ pub const EXPERIMENTAL: [&str; 22] = [
     "witch",
     "toilet",
     "idle",
+    "idle_sacrifice",
     "hellevator",
     "world_boss",
     "legendary",
 ];
-/// The other main switches. Together with the list above this is everything.
-pub const BASIC: [&str; 8] = [
-    "rewards",
-    "expeditions",
-    "training",
-    "items",
-    "buy_items",
-    "mount",
-    "arena",
-    "dungeons",
-];
+
+/// Files of older versions.
+fn migrate(settings: &mut toml::Table) {
+    for key in ONCE_OFF {
+        settings.entry(key).or_insert(false.into());
+    }
+    // Someone who chose a fixed amount gets exactly that.
+    let fixed = settings
+        .get("silver_reserve")
+        .and_then(toml::Value::as_integer);
+    if fixed.is_some_and(|n| n > 0) {
+        settings.entry("silver_reserve_pct").or_insert(0.into());
+    }
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -308,12 +361,12 @@ impl Default for Settings {
             reward_daily: true,
             reward_event: true,
             reward_mail: true,
-            quests: false,
+            quests: true,
             expeditions: true,
             expedition_loot: Loot::ALL.to_vec(),
             glass_min_secs: 60,
             glass_reserve: 0,
-            guard: false,
+            guard: true,
             guard_hours: 1,
             guard_night: true,
             training: true,
@@ -323,20 +376,21 @@ impl Default for Settings {
             buy_gear: true,
             buy_potions: true,
             drink_potions: true,
-            gems: false,
+            gems: true,
             mount: true,
             mount_best: SilverMount::Horse,
             arena: true,
             arena_fights: 10,
             dungeons: true,
             dungeons_light: true,
-            dungeons_shadow: false,
-            tower: false,
+            dungeons_shadow: true,
+            tower: true,
             tower_min_chance: 30,
-            portal: false,
+            portal: true,
             use_glasses: true,
             buy_items: true,
             silver_reserve: 0,
+            silver_reserve_pct: 50,
             train_main: 60,
             train_constitution: 30,
             train_luck: 10,
@@ -345,7 +399,7 @@ impl Default for Settings {
             potion_luck: true,
             arena_min_chance: 50,
             dungeon_min_chance: 30,
-            scrapbook: false,
+            scrapbook: true,
             scrapbook_min_chance: 75,
             extract_gems: false,
             add_sockets: false,
@@ -356,7 +410,7 @@ impl Default for Settings {
             item_constitution: 70,
             item_luck: 35,
             item_armor: 10,
-            fortress: false,
+            fortress: true,
             fortress_collect: true,
             fortress_collect_pct: 50,
             fortress_build: true,
@@ -367,7 +421,7 @@ impl Default for Settings {
             fortress_unit_upgrades: true,
             fortress_hall: false,
             fortress_save: true,
-            underworld: false,
+            underworld: true,
             underworld_collect_pct: 50,
             underworld_thirst: true,
             underworld_build: true,
@@ -375,34 +429,34 @@ impl Default for Settings {
             underworld_units: true,
             underworld_save: true,
             underworld_lure: true,
-            pets: false,
+            pets: true,
             pets_feed: true,
             pets_focus: PetFocus::Strongest,
             pets_explore: true,
             pets_min_chance: 40,
             pets_arena: true,
-            guild: false,
+            guild: true,
             guild_battles: true,
             guild_portal: true,
             guild_hydra: true,
-            witch: false,
+            witch: true,
             witch_cauldron: true,
             witch_enchant: true,
             witch_epic_only: true,
-            toilet: false,
-            idle: false,
+            toilet: true,
+            idle: true,
             idle_upgrades: 10,
-            idle_sacrifice: true,
+            idle_sacrifice: false,
             idle_sacrifice_pct: 100,
-            hellevator: false,
+            hellevator: true,
             hellevator_rewards: true,
             hellevator_reserve: 0,
-            world_boss: false,
+            world_boss: true,
             world_boss_catapult: true,
             world_boss_upgrades: true,
             world_boss_ammo: true,
             world_boss_reserve: 10,
-            legendary: false,
+            legendary: true,
             legendary_min_hp: 40,
         }
     }
@@ -420,30 +474,15 @@ impl Settings {
         }
     }
 
-    /// Switches all untested areas off, except the named ones.
-    pub fn only(&self, keep: &[&str]) -> Result<Self> {
-        self.with(
-            &EXPERIMENTAL
-                .iter()
-                .filter(|k| !keep.contains(k))
-                .map(|k| (k.to_string(), false.into()))
-                .collect(),
-        )
-    }
-
-    /// Everything on, for tests.
+    /// Really everything on, for tests.
     #[cfg(test)]
     pub fn all_on() -> Self {
-        let on = |k: &&str| !["dungeon_pause", "add_sockets", "dismantle_items"].contains(k);
-        Self::default()
-            .with(
-                &EXPERIMENTAL
-                    .iter()
-                    .filter(|k| on(k))
-                    .map(|k| (k.to_string(), true.into()))
-                    .collect(),
-            )
-            .unwrap()
+        Self {
+            autoplay: true,
+            extract_gems: true,
+            idle_sacrifice: true,
+            ..Self::default()
+        }
     }
 
     pub fn check(&self) -> Result<()> {
@@ -458,10 +497,11 @@ impl Settings {
                 self.scrapbook_min_chance,
                 self.tower_min_chance,
                 self.pets_min_chance,
+                self.silver_reserve_pct,
             ]
             .iter()
             .all(|c| *c <= 100),
-            "chances must be 0-100"
+            "chances and shares must be 0-100"
         );
         ensure!(
             self.dungeon_pause_from < self.dungeon_pause_to,
@@ -562,7 +602,7 @@ impl Store {
 
     /// The user's own preset for this class, if there is one.
     pub fn own_preset(&self, class: Class) -> Result<Option<Settings>> {
-        let s: Option<Settings> = read(&self.preset_path(class))?;
+        let s: Option<Settings> = read(&self.preset_path(class), migrate)?;
         if let Some(s) = &s {
             s.check()?;
         }
@@ -587,7 +627,11 @@ impl Store {
     }
 
     pub fn character(&self, id: &str) -> Result<Option<CharacterFile>> {
-        let f: Option<CharacterFile> = read(&self.character_path(id))?;
+        let f: Option<CharacterFile> = read(&self.character_path(id), |file| {
+            if let Some(toml::Value::Table(settings)) = file.get_mut("settings") {
+                migrate(settings);
+            }
+        })?;
         if let Some(f) = &f {
             f.settings.check()?;
         }
@@ -616,13 +660,12 @@ impl Store {
         }
         Ok(())
     }
-    /// The settings of a character. A new one gets the preset of its class, but
-    /// untested areas always start switched off.
+    /// The settings of a character. A new one gets the preset of its class.
     pub fn ensure(&self, id: &str, account: &str, class: Class) -> Result<Settings> {
         if let Some(f) = self.character(id)? {
             return Ok(f.settings);
         }
-        let settings = self.preset(class)?.only(&[])?;
+        let settings = self.preset(class)?;
         let file = CharacterFile {
             account: account.into(),
             settings,
@@ -632,12 +675,19 @@ impl Store {
     }
 }
 
-fn read<T: for<'a> Deserialize<'a>>(path: &Path) -> Result<Option<T>> {
+fn read<T: for<'a> Deserialize<'a>>(
+    path: &Path,
+    migrate: impl Fn(&mut toml::Table),
+) -> Result<Option<T>> {
     if !path.exists() {
         return Ok(None);
     }
     let raw = fs::read_to_string(path)?;
-    toml::from_str(&raw)
+    raw.parse::<toml::Table>()
+        .and_then(|mut file| {
+            migrate(&mut file);
+            file.try_into()
+        })
         .map(Some)
         .with_context(|| format!("{} is broken", path.display()))
 }
@@ -786,24 +836,29 @@ pub mod tests {
     }
 
     #[test]
-    fn untested_areas_start_switched_off() {
-        let store = temp_store("untested");
-        // Even if the own preset or an old file says otherwise.
-        store.save_preset(Class::Mage, &Settings::all_on()).unwrap();
+    fn new_characters_start_with_everything_on_and_old_files_stay_as_they_are() {
+        let store = temp_store("areas");
         let new = store.ensure("a", "acc", Class::Mage).unwrap();
-        let old: Settings = toml::from_str("arena = true").unwrap();
-        for s in [new, old, Settings::builtin(Class::Bard)] {
+        for s in [new, Settings::builtin(Class::Bard)] {
             let all = serde_json::to_value(&s).unwrap();
-            assert!(EXPERIMENTAL.iter().all(|k| all[*k] == false), "{all}");
-            assert!(BASIC.iter().all(|k| all[*k] == true), "{all}");
+            assert!(AREAS.iter().all(|k| all[*k] == true), "{all}");
+            // Protection, not a lack of trust.
+            assert!(s.protect_epics && !s.idle_sacrifice && s.silver_reserve_pct == 50);
         }
-        // A character that is already there keeps its switches.
-        let on = CharacterFile {
-            account: "acc".into(),
-            settings: Settings::all_on(),
-        };
-        store.save_character("b", &on).unwrap();
-        assert_eq!(store.ensure("b", "acc", Class::Mage).unwrap(), on.settings);
+        // An old file that never heard of the late areas.
+        let file = store.character_path("old");
+        fs::write(
+            &file,
+            "account = \"acc\"\n[settings]\narena = false\ntoilet = true",
+        )
+        .unwrap();
+        let old = store.ensure("old", "acc", Class::Mage).unwrap();
+        assert!(!old.arena && old.toilet && old.training);
+        assert!(!old.fortress && !old.witch && !old.autoplay && !old.idle_sacrifice);
+        assert_eq!(old.silver_reserve_pct, 50);
+        fs::write(&file, "account = \"acc\"\n[settings]\nsilver_reserve = 9").unwrap();
+        let old = store.ensure("old", "acc", Class::Mage).unwrap();
+        assert_eq!((old.silver_reserve, old.silver_reserve_pct), (9, 0));
         fs::remove_dir_all(&store.root).unwrap();
     }
 }

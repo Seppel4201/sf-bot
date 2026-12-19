@@ -1,5 +1,5 @@
 //! Global settings from config.toml. Every default is the safe choice.
-use crate::{account::Account, settings::Settings};
+use crate::{account::Account, settings::Settings, today::Today};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -22,7 +22,12 @@ pub struct Config {
     pub sleep_from_hour: u32,
     pub sleep_to_hour: u32,
     /// Limits for runs started in the GUI, 0 = none.
+    pub limit_actions: u32,
+    pub limit_minutes: u64,
+    /// Old spelling of the limits, see `parse`.
+    #[serde(skip_serializing)]
     pub max_actions: u32,
+    #[serde(skip_serializing)]
     pub max_minutes: u64,
     pub gui_port: u16,
     /// The daemon looks at a character at least this often.
@@ -46,8 +51,10 @@ impl Default for Config {
             max_delay_secs: 9,
             sleep_from_hour: 2,
             sleep_to_hour: 7,
-            max_actions: 25,
-            max_minutes: 20,
+            limit_actions: 0,
+            limit_minutes: 0,
+            max_actions: 0,
+            max_minutes: 0,
             gui_port: 8787,
             daemon_check_minutes: 30,
             play: Settings::default(),
@@ -76,8 +83,26 @@ impl Config {
             }
         }
         cfg.accounts = all;
+        // Every config had 25 and 20 in it. Only other numbers were a choice.
+        let (actions, minutes) = (
+            std::mem::take(&mut cfg.max_actions),
+            std::mem::take(&mut cfg.max_minutes),
+        );
+        if cfg.limit_actions == 0 && actions != 25 {
+            cfg.limit_actions = actions;
+        }
+        if cfg.limit_minutes == 0 && minutes != 20 {
+            cfg.limit_minutes = minutes;
+        }
         cfg.check()?;
         Ok(cfg)
+    }
+
+    /// Every area keeps the larger one of the fixed amount and the daily share.
+    pub fn with_reserve(&self, today: &Today) -> Self {
+        let mut cfg = self.clone();
+        cfg.play.silver_reserve = today.reserve(&cfg.play);
+        cfg
     }
 
     /// For characters without a file of their own.
@@ -114,6 +139,18 @@ impl Config {
 mod tests {
     use super::*;
     use crate::account::AccountType;
+
+    #[test]
+    fn old_standard_limits_are_gone_and_chosen_ones_stay() {
+        let limits = |raw: &str| {
+            let cfg = Config::parse(raw).unwrap();
+            (cfg.limit_actions, cfg.limit_minutes)
+        };
+        assert_eq!(limits(""), (0, 0));
+        assert_eq!(limits("max_actions = 25\nmax_minutes = 20"), (0, 0));
+        assert_eq!(limits("max_actions = 80\nmax_minutes = 20"), (80, 0));
+        assert_eq!(limits("max_minutes = 5\nlimit_minutes = 9"), (0, 9));
+    }
 
     #[test]
     fn reads_both_account_types_and_the_old_spelling() {

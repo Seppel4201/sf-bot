@@ -20,7 +20,7 @@ pub mod underworld;
 pub mod wheel;
 pub mod witch;
 
-use crate::{config::Config, settings::Settings};
+use crate::{config::Config, settings::Settings, today::Today};
 use chrono::{DateTime, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use sf_api::{
@@ -139,6 +139,9 @@ pub struct Memory {
     pub wheels: Option<(DateTime<Local>, Vec<wheel::Wheel>)>,
     /// Deliveries that were claimed in this run.
     pub claimed: HashSet<i64>,
+    pub today: Today,
+    /// Why an area did not fight, so the log says it only once.
+    pub said: HashMap<Module, String>,
 }
 impl Memory {
     pub fn refused(&self, cmd: &Command) -> bool {
@@ -241,6 +244,17 @@ pub fn next_action(
     mem: &Memory,
     now: DateTime<Local>,
 ) -> (Option<Module>, Decision) {
+    next_action_with(gs, cfg, mem, now, |_, _| ())
+}
+
+/// Also tells why the areas before it have nothing to do.
+pub fn next_action_with(
+    gs: &GameState,
+    cfg: &Config,
+    mem: &Memory,
+    now: DateTime<Local>,
+    mut idle: impl FnMut(Module, String),
+) -> (Option<Module>, Decision) {
     let mut wait: Option<(Module, DateTime<Local>, String)> = None;
     for module in cfg.play.order.iter().copied() {
         match decide(module, gs, cfg, mem, now) {
@@ -250,7 +264,7 @@ pub fn next_action(
                     wait = Some((module, t, why));
                 }
             }
-            Decision::Nothing(_) => {}
+            Decision::Nothing(why) => idle(module, why),
         }
     }
     match wait {
@@ -591,9 +605,8 @@ pub mod tests {
     #[test]
     fn nothing_is_sent_for_an_area_that_is_off() {
         let (mut gs, mut cfg, now) = (state(), cfg(), Local::now());
-        let off: serde_json::Map<_, _> = crate::settings::EXPERIMENTAL
+        let off: serde_json::Map<_, _> = crate::settings::AREAS
             .iter()
-            .chain(&crate::settings::BASIC)
             .map(|k| (k.to_string(), false.into()))
             .collect();
         cfg.play = cfg.play.with(&off).unwrap();

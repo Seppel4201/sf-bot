@@ -34,6 +34,10 @@ struct Turn {
     off: bool,
     mem: Memory,
     mem_day: Option<chrono::NaiveDate>,
+    /// What it waits for, for the GUI.
+    why: String,
+    /// The settings of the last visit. New ones are tried right away.
+    seen: Option<Config>,
 }
 
 /// 15, 30, 60, 120 and then 240 minutes.
@@ -68,7 +72,7 @@ fn jitter() -> Duration {
     Duration::seconds(fastrand::i64(0..=180))
 }
 
-/// Characters with "autoplay" on whose account is set up.
+/// The named characters, or all with "autoplay" on, if their account is set up.
 fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
     let (store, out) = (Store::new("."), login::all());
     let mut list: Vec<_> = gui::known()
@@ -76,7 +80,7 @@ fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
         .filter(|k| only.is_empty() || only.contains(&k.id))
         .filter_map(|k| {
             let file = store.character(&k.id).ok()??;
-            let chosen = file.settings.autoplay
+            let chosen = (!only.is_empty() || file.settings.autoplay)
                 && cfg.account(&file.account).is_some()
                 && !out
                     .get(&file.account)
@@ -90,11 +94,15 @@ fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
 }
 
 /// Runs until it is stopped. Ends by itself only when no character is left.
-pub async fn run(only: &[String]) -> Result<()> {
+pub async fn run(only: &[String], limits: Limits) -> Result<()> {
     let _lock = gui::lock_run("")?;
     runner::log("Daemon started");
     let result = tokio::select! {
-        r = play(only) => r,
+        r = play(only, limits.max_actions) => r,
+        () = end_after(limits.max_minutes) => {
+            runner::log("Time limit reached");
+            Ok(())
+        }
         why = stopped() => {
             runner::log(why);
             Ok(())
@@ -105,6 +113,13 @@ pub async fn run(only: &[String]) -> Result<()> {
     }
     runner::log("Daemon ended");
     result
+}
+
+async fn end_after(minutes: Option<u64>) {
+    match minutes {
+        Some(m) => sleep(m * 60).await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn stopped() -> &'static str {
@@ -127,7 +142,7 @@ async fn stopped() -> &'static str {
     }
 }
 
-async fn play(only: &[String]) -> Result<()> {
+async fn play(only: &[String], mut actions_left: Option<u32>) -> Result<()> {
     let mut cfg = Config::load()?;
     let mut turns: HashMap<String, Turn> = HashMap::new();
     let mut sessions: HashMap<String, Player> = HashMap::new();
@@ -162,14 +177,25 @@ async fn play(only: &[String]) -> Result<()> {
             return Ok(());
         };
         let turn = turns.entry(id.clone()).or_default();
+        // Someone who switches something on does not want to wait for it.
+        let seen = current_config(id).ok();
+        if turn.fails == 0 && turn.due.is_some() && turn.seen != seen {
+            runner::log(&format!("Settings changed: {id}"));
+            turn.due = None;
+        }
+        turn.seen = seen;
         if let Some(due) = turn.due.filter(|t| *t > now) {
+            gui::set_player(id);
+            gui::set_waiting(Some((due, &turn.why)));
             say(format!("Next visit: {id} at {}", due.format("%H:%M")));
             let wait = (due - now).num_seconds().clamp(1, 30);
             sleep(wait as u64).await;
             continue;
         }
         gui::set_player(id);
-        let result = visit(&cfg, id, account, &mut sessions, turn).await;
+        gui::set_waiting(None);
+        let most = actions_left.unwrap_or(MAX_ACTIONS).min(MAX_ACTIONS);
+        let result = visit(&cfg, id, account, &mut sessions, turn, most).await;
         let problem = result.as_ref().err().and_then(|e| e.downcast_ref());
         if result.is_ok() || problem.is_some() {
             login::note(account, problem);
@@ -179,17 +205,30 @@ async fn play(only: &[String]) -> Result<()> {
             Some(Problem::Credentials | Problem::NoCharacters) => MAX_LOGINS,
             _ => MAX_FAILS,
         };
-        gui::set_player("");
         let now = Local::now();
         match result {
             Ok(wait) => {
                 turn.fails = 0;
-                turn.due = Some(next_visit(wait, &cfg, now, jitter()));
+                turn.due = Some(if wait.more {
+                    // The others first, then go on here.
+                    now + Duration::seconds(5)
+                } else {
+                    next_visit(wait.until, &cfg, now, jitter())
+                });
+                turn.why = wait.why;
+                if let Some(left) = &mut actions_left {
+                    *left = left.saturating_sub(wait.actions);
+                    if *left == 0 {
+                        runner::log("Action limit reached");
+                        return Ok(());
+                    }
+                }
             }
             Err(e) if e.is::<Problem>() => {
                 sessions.remove(id);
                 turn.fails += 1;
                 turn.due = Some(now + backoff(turn.fails) + jitter());
+                turn.why = e.to_string();
                 runner::log(&format!("{id}: {e:#}"));
                 if turn.fails >= max_fails {
                     turn.off = true;
@@ -220,7 +259,8 @@ async fn visit(
     account: &str,
     sessions: &mut HashMap<String, Player>,
     turn: &mut Turn,
-) -> Result<Option<DateTime<Local>>> {
+    most: u32,
+) -> Result<runner::Pause> {
     if !sessions.contains_key(want) {
         let Some(entry) = cfg.account(account) else {
             bail!("the account {account} is not set up");
@@ -246,7 +286,7 @@ async fn visit(
     }
     runner::log(&format!("Visit: {want}"));
     let limits = Limits {
-        max_actions: Some(MAX_ACTIONS),
+        max_actions: Some(most),
         visit: true,
         ..Limits::default()
     };

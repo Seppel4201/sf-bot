@@ -15,6 +15,7 @@ mod player;
 mod profiles;
 mod settings;
 mod startup;
+mod today;
 #[cfg(all(windows, target_env = "gnu", feature = "window"))]
 mod webview2;
 #[cfg(feature = "window")]
@@ -439,7 +440,14 @@ async fn start() -> Result<()> {
             let (limits, character) = parse_run(&args[1..])?;
             run(&cfg, limits, character).await
         }
-        Some("daemon") => daemon::run(&args[1..]).await,
+        Some("daemon") => {
+            let names = args[1..]
+                .iter()
+                .take_while(|a| !a.starts_with("--"))
+                .count();
+            let (limits, _) = parse_run(&args[1 + names..])?;
+            daemon::run(&args[1..=names], limits).await
+        }
         Some(other) => bail!(
             "unknown command {other}. Available: \
              check, explore, plan, dungeon, run, daemon, copy, preset, password, gui"

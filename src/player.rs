@@ -52,6 +52,13 @@ impl Player {
     pub fn server_url(&self) -> &url::Url {
         self.session.server_url()
     }
+    /// Names the files of this character.
+    pub fn id(&self) -> String {
+        crate::id(
+            self.server_url().host_str().unwrap_or("server"),
+            self.username(),
+        )
+    }
     pub fn username(&self) -> &str {
         self.session.username()
     }

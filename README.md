@@ -26,8 +26,9 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
    **Log in** checks name and password right away and says what is wrong. Only a login that works is
    stored. Your characters then load by themselves, with the preset of their class.
 4. Look at **Next steps** to see what the bot would do. Looking sends no game actions.
-5. Start the bot on the overview. **It plays for real from then on.** One run ends after 25 actions or
-   20 minutes, unless you change that under **Settings**.
+5. Start the bot on the overview. **It plays for real from then on, until you stop it.** If nothing is
+   due, it waits for the next timer and shows for what. With several characters you choose who takes turns.
+   Limits for actions and minutes are optional, under **Settings**.
 
 **Log out** stops the bot for this account and deletes the stored password, the settings stay.
 **Remove account** also takes the account off the list.
@@ -35,6 +36,10 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
 Do not open the game in the browser while the bot plays, or they log each other out.
 
 ## What it does and does not do
+
+Every area is on for a new character. The badge "experimental" only means that it did not run in the real
+game yet, or only in part. One button switches everything on or off. Training and shop leave half of the
+most silver of the day, change that with **silver reserve** on the training page.
 
 The GUI has a page for each feature with its switch, all its settings, the next step and the state.
 The list of finished, partly finished and missing features is under **Feature list**.
@@ -80,10 +85,10 @@ without a restart.
   Guides suggest to start at 360 to 390 and to end at 450 to 480
   ([2023](https://www.youtube.com/watch?v=y1wuW-2XgHU), [2024](https://www.youtube.com/watch?v=q2JDyfTUeoY)),
   and in [2025](https://www.youtube.com/watch?v=peUaO33wjao) some already ended it at about 460. The default is 370 to 470.
-- **Late areas** (Legendary Dungeon, Hellevator, world boss, fortress, underworld, pets, guild, witch,
-  toilet, arena manager) are tested only with made-up game states so far. Their pages say so. Watch the
-  log during the first runs. If the server refuses a step, the bot tries the next one, and after two
-  errors the area is off for that run.
+- **Late areas** (Hellevator, world boss, underworld, witch and others with the badge) are tested mostly with
+  made-up game states. If the server refuses a step, the bot tries the next one, and after two errors
+  the area is off for that run.
+- **Sacrificing** in the arena manager resets it, so it is off until you switch it on yourself.
 
 ## Command line
 
@@ -100,18 +105,18 @@ Without a command the GUI starts.
 | `copy FROM TO...` | Gives TO the settings of FROM | nothing |
 | `preset CHARACTER...` | Back to the preset of the class | nothing |
 | `run` | Plays for real | game actions |
-| `daemon [CHARACTER...]` | Plays all characters with `autoplay` in turn until stopped | game actions |
+| `daemon [CHARACTER...]` | Plays the named characters, or all with `autoplay`, in turn until stopped | game actions |
 
 `run` takes `--character ID`, `--max-actions N`, `--max-minutes M`, and `--only AREA` with `--once` for a
 single step.
 
 ### Daemon
 
-`daemon` (GUI page **Continuous mode**) logs in once per account, visits each character and sleeps until
-something is due, at least 5 minutes and at most `daemon_check_minutes`. `max_actions` and `max_minutes`
-do not count here. It steps back on server errors or if someone else is logged in, and tries again after
+`daemon` is also what **Start bot** in the GUI runs. It logs in once per account, visits each character and sleeps until
+something is due, at least 5 minutes and at most `daemon_check_minutes`. It takes
+`--max-actions N` and `--max-minutes M` too. It steps back on server errors or if someone else is logged in, and tries again after
 15, 30, 60, 120 and then every 240 minutes. After 8 errors in a row, or if mushrooms go missing, that
-character stays off until the next start. It is not tested in the real game yet.
+character stays off until the next start.
 
 Nothing starts with the computer by itself. Examples for macOS, Windows and Linux are in
 [autostart](autostart/README.md).
