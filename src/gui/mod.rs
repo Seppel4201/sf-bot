@@ -23,6 +23,7 @@ use sf_api::gamestate::{character::Class, GameState};
 use std::{collections::HashMap, fs, process::Stdio};
 
 const PAGE: &str = include_str!("index.html");
+const TEXTS: &str = include_str!("lang.js");
 const LOCK: &str = "logs/run.lock";
 const PLAYER: &str = "logs/run.player";
 const STOP: &str = "logs/stop";
@@ -502,6 +503,15 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
     }
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
+        .route(
+            "/lang.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+                    TEXTS,
+                )
+            }),
+        )
         .route("/api/status", get(status))
         .route("/api/config", post(set_config))
         .route("/api/account", post(add_account))

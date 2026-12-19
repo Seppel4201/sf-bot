@@ -19,8 +19,8 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
    - **S&F account**: one login with all its characters.
    - **Local account**: a character name that exists on one server only. Enter the server as it is in the
      address bar, for example `s1.sfgame.eu`.
-4. Click **Spielstand holen** to load your characters. They start with the preset of their class.
-5. Look around. **Dry run is on**, so nothing is played yet. Switch it off under **Einstellungen**, then
+4. Click **Load characters** to load your characters. They start with the preset of their class.
+5. Look around. **Dry run is on**, so nothing is played yet. Switch it off under **Settings**, then
    start the bot on the overview.
 
 Do not open the game in the browser while the bot plays, or they log each other out.
@@ -28,7 +28,7 @@ Do not open the game in the browser while the bot plays, or they log each other 
 ## What it does and does not do
 
 The GUI has a page for each feature with its switch, all its settings, the next step and the state.
-The list of finished, partly finished and missing features is under **Feature-Liste**.
+The list of finished, partly finished and missing features is under **Feature list**.
 
 - It never spends mushrooms unless you allow it. Those switches are off, marked red, ask again, and are
   never copied or part of a preset. If mushrooms go down for any other reason, the bot stops.
@@ -36,7 +36,7 @@ The list of finished, partly finished and missing features is under **Feature-Li
 - What may be sent at all is an allow list, `is_allowed` in `src/bot/mod.rs`.
 - Passwords are in the keyring of your system (Windows Credential Manager, macOS Keychain, Secret
   Service), never in a file or log. With a single account the variable `SF_PASSWORD` works as a fallback.
-- The GUI can be reached only from your own computer.
+- The GUI can be reached only from your own computer. It speaks English and German, the log file is always English.
 
 ## Files
 
