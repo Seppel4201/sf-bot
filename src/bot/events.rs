@@ -1,20 +1,82 @@
 //! Hellevator and world boss. Both pay only with their own event currency.
 //! Not live-tested.
 use super::{act, after_timer, nothing, timer_done, Decision, Memory, Module};
-use crate::{config::Config, mushrooms::Spend};
+use crate::{
+    config::Config,
+    mushrooms::Spend,
+    settings::{HellPlain, Settings},
+    today,
+};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
     gamestate::{
-        event::*, fortress::FortressResourceType, rewards::RewardType,
-        unlockables::HellevatorStatus, GameState,
+        event::*,
+        fortress::FortressResourceType,
+        rewards::RewardType,
+        unlockables::{Hellevator, HellevatorStatus},
+        GameState,
     },
 };
 
 /// Official FAQ, article 135.
 const HELLEVATOR_LEVEL: u16 = 10;
+/// Official FAQ, article 135: signing up costs this many cards, once a day.
+const HELL_ATTACK_CARDS: u32 = 5;
+const PLAIN_FLOORS: u32 = 50;
 /// Catapults last 4 to 10 hours, one catalyst per hour (sf-api's example).
 const CATAPULT_HOURS: std::ops::RangeInclusive<u32> = 4..=10;
+
+/// The plain (from 1) to sign up for today, if that is still to be done.
+fn hell_attack(
+    gs: &GameState,
+    h: &Hellevator,
+    play: &Settings,
+    mem: &Memory,
+    now: DateTime<Local>,
+) -> Option<usize> {
+    // The best floor is the one that was reached, not the one that was beaten.
+    let done = (h.own_best_floor.saturating_sub(1) / PLAIN_FLOORS) as usize;
+    let done = done.min(h.guild_raid_floors.len());
+    let signed = h
+        .guild_raid_floors
+        .iter()
+        .any(|f| f.today_assigned.contains(&gs.character.name));
+    // From the start of the attack until the server names the next one.
+    let over = h.guild_raid_start <= now;
+    if !play.hell_attack || done == 0 || signed || over || mem.today.times(today::HELL) > 0 {
+        return None;
+    }
+    Some(match play.hell_attack_plain {
+        HellPlain::Highest => done,
+        HellPlain::Fixed => done.min(play.hell_attack_fixed.into()),
+        // With the same number of members the higher one.
+        HellPlain::Guild => (1..=done).max_by_key(|p| {
+            let there = h.guild_raid_floors[p - 1].today_assigned.len();
+            (there, *p)
+        })?,
+    })
+}
+
+/// Only for key cards. Special offers may want something else, so they stay.
+fn treat(h: &Hellevator, play: &Settings, spare: u32) -> Option<Command> {
+    if !play.hellevator_treats || h.current_treat.as_ref().is_some_and(|t| t.duration > 0) {
+        return None;
+    }
+    let most = spare.min(play.hellevator_treat_price);
+    h.shop_items
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.is_special && (1..=most).contains(&t.price))
+        .filter(|(_, t)| play.hellevator_treat_types.contains(&t.typ))
+        .min_by_key(|(_, t)| t.price)
+        .map(|(position, t)| Command::HellevatorBuy {
+            position,
+            typ: t.typ,
+            price: t.price,
+            use_mushroom: false,
+        })
+}
 
 pub fn hellevator(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let play = &cfg.play;
@@ -57,7 +119,37 @@ pub fn hellevator(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Loca
             }
         }
     }
-    if h.key_cards > play.hellevator_reserve {
+    let plain = hell_attack(gs, h, play, mem, now);
+    if let Some(p) = plain {
+        let command = Command::HellevatorJoinHellAttack {
+            use_mushroom: false,
+            plain: p - 1,
+        };
+        if h.guild_raid_signup_start <= now
+            && h.key_cards >= HELL_ATTACK_CARDS
+            && !mem.refused(&command)
+        {
+            return act(
+                format!(
+                    "Sign up for the Hell Attack on plain {p} for {HELL_ATTACK_CARDS} key cards"
+                ),
+                command,
+            );
+        }
+    }
+    let held = plain.map_or(0, |_| HELL_ATTACK_CARDS);
+    let keep = play.hellevator_reserve.max(held);
+    if let Some(command) = treat(h, play, h.key_cards.saturating_sub(keep)) {
+        if let Command::HellevatorBuy { typ, price, .. } = &command {
+            if !mem.refused(&command) {
+                return act(
+                    format!("Buy the treat {typ:?} for {price} key cards"),
+                    command,
+                );
+            }
+        }
+    }
+    if h.key_cards > keep {
         let Some(m) = &h.current_monster else {
             return nothing("no Hellevator monster in sight");
         };
@@ -277,6 +369,133 @@ mod tests {
         }))
         .unwrap();
         gs
+    }
+
+    /// Plain 1 and 2 are done, the guild is mostly on plain 1.
+    fn before_the_attack(change: serde_json::Value) -> GameState {
+        let now = Local::now();
+        let floor = |names: &[&str]| {
+            json!({"today": 0, "yesterday": 0, "point_reward": 1, "silver_reward": 1,
+                "today_assigned": names, "yesterday_assigned": []})
+        };
+        let mut run = json!({
+            "current_floor": 110, "own_best_floor": 110, "key_cards": 6,
+            "current_monster": {"id": 1, "level": 20, "typ": "Fire"},
+            "guild_raid_signup_start": now - Duration::hours(1),
+            "guild_raid_start": now + Duration::hours(5),
+            "guild_raid_floors": [floor(&["a", "b"]), floor(&["c"]), floor(&["d", "e", "f"])],
+        });
+        for (k, v) in change.as_object().unwrap() {
+            run[k] = v.clone();
+        }
+        let mut gs = in_hellevator(run);
+        gs.character.name = "me".into();
+        gs
+    }
+
+    #[test]
+    fn hell_attack_signs_up_once_for_the_chosen_plain() {
+        let (mut cfg, mut mem, now) = (cfg(), Memory::default(), Local::now());
+        let plain = |gs: &GameState, cfg: &Config, mem: &Memory| match command(hellevator(
+            gs, cfg, mem, now,
+        )) {
+            Some(c @ Command::HellevatorJoinHellAttack { plain, .. }) => {
+                assert!(crate::bot::is_allowed(&c, cfg));
+                Some(plain + 1)
+            }
+            _ => None,
+        };
+        let gs = before_the_attack(json!({}));
+        assert_eq!(plain(&gs, &cfg, &mem), Some(2));
+        cfg.play.hell_attack_plain = HellPlain::Guild;
+        assert_eq!(plain(&gs, &cfg, &mem), Some(1));
+        cfg.play.hell_attack_plain = HellPlain::Fixed;
+        assert_eq!(plain(&gs, &cfg, &mem), Some(1));
+        // Nobody can sign up for a plain that is not done.
+        cfg.play.hell_attack_fixed = 9;
+        assert_eq!(plain(&gs, &cfg, &mem), Some(2));
+
+        let never = |change| plain(&before_the_attack(change), &cfg, &mem).is_none();
+        assert!(never(json!({"own_best_floor": 49})));
+        assert!(never(json!({"own_best_floor": 50})));
+        assert!(never(
+            json!({"guild_raid_start": now - Duration::minutes(1)})
+        ));
+        assert!(never(
+            json!({"guild_raid_signup_start": now + Duration::minutes(5)})
+        ));
+        assert!(never(json!({"key_cards": 4})));
+        let mut signed = before_the_attack(json!({}));
+        signed.character.name = "c".into();
+        assert_eq!(plain(&signed, &cfg, &mem), None);
+        let mut alone = before_the_attack(json!({}));
+        alone.guild = None;
+        assert_eq!(plain(&alone, &cfg, &mem), None);
+        mem.today.note(&Command::HellevatorJoinHellAttack {
+            use_mushroom: false,
+            plain: 1,
+        });
+        assert_eq!(plain(&gs, &cfg, &mem), None);
+    }
+
+    #[test]
+    fn cards_for_the_hell_attack_are_not_played() {
+        let (mut cfg, mem, now) = (cfg(), Memory::default(), Local::now());
+        let fights = |gs: &GameState, cfg: &Config| {
+            matches!(
+                command(hellevator(gs, cfg, &mem, now)),
+                Some(Command::HellevatorFight { .. })
+            )
+        };
+        // The sign-up opens later, five cards wait for it.
+        let later = now + Duration::hours(1);
+        let gs = |cards: u32| {
+            before_the_attack(json!({"guild_raid_signup_start": later, "key_cards": cards}))
+        };
+        assert!(!fights(&gs(5), &cfg) && fights(&gs(6), &cfg));
+        cfg.play.hell_attack = false;
+        assert!(fights(&gs(1), &cfg));
+        // Nothing to wait for before the first plain is done.
+        cfg.play.hell_attack = true;
+        assert!(fights(
+            &before_the_attack(json!({"own_best_floor": 30, "key_cards": 1})),
+            &cfg
+        ));
+    }
+
+    #[test]
+    fn treats_are_optional_and_cost_only_key_cards() {
+        let (mut cfg, mem, now) = (cfg(), Memory::default(), Local::now());
+        cfg.play.hell_attack = false;
+        let offer = |typ, price: u32, special| {
+            json!({"is_special": special, "typ": typ, "price": price, "duration": 5,
+                "effect_strength": 10})
+        };
+        let gs = before_the_attack(json!({"shop_items": [
+            offer("Electroshock", 1, true), offer("CannedSpinach", 3, false),
+            offer("BeerBiscuit", 2, false)]}));
+        let buys = |gs: &GameState, cfg: &Config| match command(hellevator(gs, cfg, &mem, now)) {
+            Some(c @ Command::HellevatorBuy { position, .. }) => {
+                assert!(crate::bot::is_allowed(&c, cfg));
+                Some(position)
+            }
+            _ => None,
+        };
+        assert_eq!(buys(&gs, &cfg), None);
+        cfg.play.hellevator_treats = true;
+        assert_eq!(buys(&gs, &cfg), Some(2));
+        cfg.play.hellevator_treat_types = vec![HellevatorTreatType::CannedSpinach];
+        assert_eq!(buys(&gs, &cfg), Some(1));
+        cfg.play.hellevator_treat_price = 2;
+        assert_eq!(buys(&gs, &cfg), None);
+        cfg.play.hellevator_treat_price = 3;
+        cfg.play.hellevator_reserve = 4;
+        assert_eq!(buys(&gs, &cfg), None);
+        cfg.play.hellevator_reserve = 0;
+        let eating = before_the_attack(json!({"current_treat": offer("BeerBiscuit", 2, false),
+            "shop_items": [offer("CannedSpinach", 1, false), offer("CannedSpinach", 1, false),
+                offer("CannedSpinach", 1, false)]}));
+        assert_eq!(buys(&eating, &cfg), None);
     }
 
     #[test]

@@ -357,6 +357,8 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::UnderworldUpgradeStart { mushrooms, .. }
         | C::UnderworldUpgradeFinish { mushrooms, .. } => *mushrooms == 0,
         C::GuildPetBattle { use_mushroom } | C::HellevatorFight { use_mushroom } => !use_mushroom,
+        C::HellevatorBuy { use_mushroom, .. }
+        | C::HellevatorJoinHellAttack { use_mushroom, .. } => !use_mushroom,
         C::FightPetDungeon { use_mush, .. } => !use_mush,
         C::WorldBossBuyUpgrade { use_mushrooms, .. } => !use_mushrooms,
         C::LegendaryDungeonEnter { .. }
@@ -530,6 +532,17 @@ pub mod tests {
                 mushrooms: 1,
             },
             Command::HellevatorFight { use_mushroom: true },
+            Command::HellevatorRefreshShop,
+            Command::HellevatorJoinHellAttack {
+                use_mushroom: true,
+                plain: 0,
+            },
+            Command::HellevatorBuy {
+                position: 0,
+                typ: Default::default(),
+                price: 1,
+                use_mushroom: true,
+            },
             Command::GuildPetBattle { use_mushroom: true },
             Command::WorldBossBuyUpgrade {
                 offer_idx: 0,

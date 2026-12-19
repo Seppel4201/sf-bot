@@ -30,6 +30,7 @@ pub struct Today {
 pub const ARENA: &str = "arena";
 pub const MOUNT: &str = "mount";
 pub const GLASS: &str = "glass";
+pub const HELL: &str = "hell attack";
 
 fn path(id: &str) -> PathBuf {
     PathBuf::from("logs/today").join(format!("{id}.json"))
@@ -69,6 +70,7 @@ impl Today {
         let what = match cmd {
             C::Fight { .. } => ARENA,
             C::BuyMount { .. } => MOUNT,
+            C::HellevatorJoinHellAttack { .. } => HELL,
             C::FinishQuest {
                 skip: Some(TimeSkip::Glass),
             }

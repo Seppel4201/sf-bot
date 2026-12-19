@@ -252,7 +252,7 @@ const FEATURES=[
 ['Hexe','teil','Ab Level 66. Kessel und Verzauberungen. Brauen mit Früchten fehlt. Nicht live getestet.'],
 ['Arkane Toilette','ja','Ab Level 100. Opfern und Spülen. Live getestet.'],
 ['Arena-Manager','ja','Ab Level 105. Käufe nach Ertrag live getestet. Opfern für Runen ist aus und ungetestet.'],
-['Hellevator','teil','Event. Kämpft mit Schlüsselkarten und holt Truhen. Leckereien und Höllenangriff fehlen. Nicht live getestet.'],
+['Hellevator','teil','Event. Kämpft mit Schlüsselkarten, meldet dich zum Höllenangriff an, holt Truhen. Leckereien auf Wunsch. Nicht live getestet, das Event läuft gerade nicht.'],
 ['Weltboss','teil','Event. Ziel, Katapult, Verbesserungen, Geschosse, Truhen. Nicht live getestet.'],
 ['Einstellungen pro Charakter','ja','Jeder Bereich hat einen Schalter und eigene Werte. Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
 ['Login-Prüfung und Abmelden','ja','Prüft Name und Passwort sofort und zeigt den Grund, wenn es nicht klappt. Abmelden löscht das Passwort, die Einstellungen bleiben.'],
@@ -261,6 +261,7 @@ const FEATURES=[
 
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
 const PCT={min:0,max:100};
+const TREAT={ChocolateChilliPepper:'Schoko-Chili',PeppermintChocolate:'Pfefferminzschokolade',Electroshock:'Elektroschocker',ChillIceCream:'Eiscreme',CracklingChewingGum:'Knister-Kaugummi',PeppermintChewingGum:'Pfefferminz-Kaugummi',BeerBiscuit:'Bierkeks',GingerBreadHeart:'Lebkuchenherz',FortuneCookie:'Glückskeks',CannedSpinach:'Dosenspinat',StoneBiscuit:'Steinkeks',OrganicGranolaBar:'Müsliriegel',ChocolateGoldCoin:'Schoko-Goldmünze'};
 const GEM={best:'Der wertvollste',main:'Hauptattribut',constitution:'Ausdauer',luck:'Glück'};
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
@@ -387,6 +388,12 @@ idle_sacrifice:['Opfern für Runen','Setzt den Arena-Manager zurück und bringt 
 idle_sacrifice_pct:['Opfern ab Runen-Zuwachs (Prozent)','100 heißt, dass sich deine Runen verdoppeln','int',{min:1,max:1000}],
 hellevator:['Hellevator','Event. Braucht Level 10 und eine Gilde.','bool'],
 hellevator_rewards:['Truhen abholen','Tagestruhen und die Belohnung am Ende','bool'],
+hell_attack:['Höllenangriff der Gilde','Meldet dich einmal am Tag für 5 Schlüsselkarten an, sobald du 50 Etagen geschafft hast. Bis dahin hält der Bot 5 Karten zurück.','bool'],
+hell_attack_plain:['Für welche Ebene?','Nur Ebenen, die du schon geschafft hast','sel',{highest:'Die höchste geschaffte',guild:'Wo die meisten aus der Gilde sind',fixed:'Immer dieselbe'}],
+hell_attack_fixed:['Feste Ebene','Gilt nur bei „Immer dieselbe“','int',{min:1,max:100}],
+hellevator_treats:['Leckereien kaufen','Nur für Schlüsselkarten und nur, wenn gerade keine wirkt','bool'],
+hellevator_treat_price:['Höchstens so viele Karten','','int',{min:1,max:15}],
+hellevator_treat_types:['Welche Leckereien?','','set',TREAT],
 hellevator_reserve:['Schlüsselkarten aufheben','Jeder Kampf kostet eine Karte, ohne Karte kämpft der Bot nie','int',{min:0,max:1000}],
 world_boss:['Weltboss','Event. Greift an und holt alle Truhen.','bool'],
 world_boss_catapult:['Katapult kaufen','Für Katalysatoren, 4 bis 10 Stunden','bool'],
@@ -444,7 +451,7 @@ gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','ad
 mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best','~mount_renew_hours']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
-hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','hellevator_reserve']},
+hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','~hellevator_reserve','#Höllenangriff','hell_attack','hell_attack_plain','~hell_attack_fixed','#Leckereien','hellevator_treats','~hellevator_treat_price','~hellevator_treat_types']},
 worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','~world_boss_reserve']},
 fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','fortress_unit_upgrades',...SILVER]},
 underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','#Gebäude','underworld_build','underworld_order','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
@@ -628,7 +635,7 @@ portal:controlPage('portal',()=>{const p=S.state.dungeons.portal;return p?facts(
 shop:controlPage('shop',()=>Object.entries(S.state.shops).map(([k,s])=>[h('h3',{},k==='Weapon'?'Waffenladen':'Zauberladen'),table(['Angebot','Werte','#Silber','#Pilze'],s.items.map(i=>[itemName(i),stats(i),num(i.price),num(i.mushroom_price)]))])),
 rewards:controlPage('rewards',()=>{const s=S.state.specials,d=s.tasks.daily;return[facts([['Kalender wieder ab',when(s.calendar.next_possible)],['Glücksmünzen',num(s.wheel.lucky_coins)]]),h('h3',{},'Tagestruhen'),table(['Truhe','#Punkte nötig','Status'],d.rewards.map((r,i)=>[i+1,r.required_points,r.opened?'geöffnet':'zu'])),h('h3',{},'Tagesaufgaben'),table(['Aufgabe','#Fortschritt','#Punkte'],d.tasks.map(t=>[(typeof t.typ==='string'?[t.typ]:Object.entries(t.typ)[0]).map(x=>name_(String(x))).join(': '),`${num(t.current)} / ${num(t.target)}`,t.point_reward]))]}),
 legendary:controlPage('legendary',()=>{const l=S.state.legendary_dungeon;return[facts([['Thema',l.theme?name_(l.theme):'–'],['Neue Läufe bis',when(l.end)],['Schließt',when(l.close)]]),l.active?facts([['Leben',`${num(l.active.current_hp)} / ${num(l.active.max_hp)}`],['Etage',num(l.active.current_floor)],['Schlüssel',num(l.active.keys)]]):h('p',{className:'dim'},'Kein Lauf aktiv.')]}),
-hellevator:controlPage('hellevator',()=>{const e=S.state.hellevator,a=e.active;return[h('p',{},e.start?`Event seit ${when(e.start)}, bis ${when(e.end)}.`:'Das Event läuft gerade nicht.'),a&&facts([['Etage',num(a.current_floor)],['Schlüsselkarten',num(a.key_cards)],['Punkte',num(a.points)],['Nächste Karte',when(a.next_card_generated)]])]}),
+hellevator:controlPage('hellevator',()=>{const e=S.state.hellevator,a=e.active;return[h('p',{},e.start?`Event seit ${when(e.start)}, bis ${when(e.end)}.`:'Das Event läuft gerade nicht.'),a&&facts([['Etage',num(a.current_floor)],['Schlüsselkarten',num(a.key_cards)],['Punkte',num(a.points)],['Nächste Karte',when(a.next_card_generated)],['Beste Etage',num(a.own_best_floor)]]),a&&a.guild_raid_floors.length>0&&[h('h3',{},'Höllenangriff'),table(['#Ebene','Heute angemeldet'],a.guild_raid_floors.map((f,i)=>[num(i+1),f.today_assigned.join(', ')||'niemand']))]]}),
 worldboss:controlPage('worldboss',()=>{const w=S.state.world_boss;return w?facts([['Katalysatoren',num(w.catalysts)],['Medaillen',num(w.medals)],['Schaden pro Stunde',num(w.damage_per_hour)],['Katapult bis',when(w.catapult&&w.catapult.breaks)]]):h('p',{},'Das Event läuft gerade nicht.')}),
 fortress:controlPage('fortress',()=>{const f=S.state.fortress;return f?[facts([['Holz',num(f.resources.Wood.current)],['Stein',num(f.resources.Stone.current)],['Im Bau',f.building_upgrade.target?FORT[f.building_upgrade.target]:'–'],['Mine fertig',when(f.gem_search.finish)]]),table(['Gebäude','#Stufe'],Object.entries(f.buildings).map(([k,x])=>[FORT[k],num(x.level)])),table(['Einheit','#Anzahl','#Stufe'],Object.entries(f.units).map(([k,x])=>[ARMY[k],num(x.count),num(x.level)]))]:h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 25.')}),
 underworld:controlPage('underworld',()=>{const u=S.state.underworld;return u?[facts([['Seelen',`${num(u.souls_current)} / ${num(u.souls_limit)}`],['Im Bau',u.upgrade_building?UNDER[u.upgrade_building]:'–'],['Heute angelockt',num(u.lured_today)]]),table(['Gebäude','#Stufe'],Object.entries(u.buildings).map(([k,x])=>[UNDER[k],num(x.level)])),table(['Einheit','#Anzahl','#Stufe'],Object.entries(u.units).map(([k,x])=>[ARMY[k],num(x.count),num(x.level)]))]:h('p',{},'Noch gesperrt.')}),

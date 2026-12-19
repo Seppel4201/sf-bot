@@ -11,6 +11,7 @@ use sf_api::{
     gamestate::{
         character::Class,
         dungeons::CompanionClass,
+        event::HellevatorTreatType,
         fortress::FortressBuildingType,
         items::{EquipmentSlot, PotionSize, PotionType},
         underworld::{UnderworldBuildingType, UnderworldUnitType},
@@ -50,6 +51,16 @@ impl Loot {
 pub enum SilverMount {
     Cow,
     Horse,
+}
+
+/// For which plain of the Hellevator the bot signs up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HellPlain {
+    Highest,
+    Fixed,
+    /// Where most members of the guild are.
+    Guild,
 }
 
 /// The smallest potion that is worth a place.
@@ -181,6 +192,24 @@ const PATH: [PathPart; 4] = [
     PathPart::Chest,
     PathPart::Heroism,
 ];
+pub const TREATS: [HellevatorTreatType; 13] = {
+    use HellevatorTreatType::*;
+    [
+        ChocolateChilliPepper,
+        PeppermintChocolate,
+        Electroshock,
+        ChillIceCream,
+        CracklingChewingGum,
+        PeppermintChewingGum,
+        BeerBiscuit,
+        GingerBreadHeart,
+        FortuneCookie,
+        CannedSpinach,
+        StoneBiscuit,
+        OrganicGranolaBar,
+        ChocolateGoldCoin,
+    ]
+};
 const DUNGEONS: [DungeonKind; 3] = [DungeonKind::Light, DungeonKind::Shadow, DungeonKind::Tower];
 const COMPANIONS: [CompanionClass; 3] = [
     CompanionClass::Warrior,
@@ -431,6 +460,13 @@ pub struct Settings {
     pub hellevator_rewards: bool,
     /// Key cards to keep.
     pub hellevator_reserve: u32,
+    pub hell_attack: bool,
+    pub hell_attack_plain: HellPlain,
+    pub hell_attack_fixed: u8,
+    pub hellevator_treats: bool,
+    /// Most key cards for one treat.
+    pub hellevator_treat_price: u32,
+    pub hellevator_treat_types: Vec<HellevatorTreatType>,
     pub world_boss: bool,
     pub world_boss_catapult: bool,
     pub world_boss_upgrades: bool,
@@ -714,6 +750,12 @@ impl Default for Settings {
             hellevator: true,
             hellevator_rewards: true,
             hellevator_reserve: 0,
+            hell_attack: true,
+            hell_attack_plain: HellPlain::Highest,
+            hell_attack_fixed: 1,
+            hellevator_treats: false,
+            hellevator_treat_price: 3,
+            hellevator_treat_types: TREATS.to_vec(),
             world_boss: true,
             world_boss_catapult: true,
             world_boss_upgrades: true,
@@ -791,6 +833,10 @@ impl Settings {
         ensure!(
             self.mount_renew_hours <= 336,
             "a mount can be rented again 0-336 hours before the end"
+        );
+        ensure!(
+            self.hell_attack_fixed > 0 && (1..=15).contains(&self.hellevator_treat_price),
+            "plains start at 1 and a treat may cost 1-15 key cards"
         );
         ensure!(self.potion_stock <= 10, "the potion stock must be 0-10");
         ensure!(
@@ -1203,6 +1249,8 @@ pub mod tests {
             r#"{"arena_min_chance": -1}"#,
             r#"{"arena_fights": 101}"#,
             r#"{"play_from": 24}"#,
+            r#"{"hell_attack_fixed": 0}"#,
+            r#"{"hellevator_treat_price": 16}"#,
             r#"{"train_side1": 5}"#,
             r#"{"pets_fruits": 0}"#,
             r#"{"buy_max_share": 0}"#,
