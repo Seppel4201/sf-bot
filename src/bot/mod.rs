@@ -19,12 +19,16 @@ pub mod training;
 pub mod underworld;
 pub mod witch;
 
-use crate::config::Config;
+use crate::{config::Config, settings::Settings};
 use chrono::{DateTime, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use sf_api::{
     command::{BlacksmithAction, Command, FortunePayment, TimeSkip},
-    gamestate::{tavern::CurrentAction, GameState},
+    gamestate::{
+        items::{GemSlot, ItemType, PlayerItemPosition},
+        tavern::CurrentAction,
+        GameState,
+    },
     PlayerId,
 };
 use std::collections::{HashMap, HashSet};
@@ -130,6 +134,8 @@ pub struct Memory {
     /// Commands the server answered with an error. The late areas try something
     /// else then, because not every requirement is in the state.
     pub refused: Vec<Command>,
+    /// Deliveries that were claimed in this run.
+    pub claimed: HashSet<i64>,
 }
 impl Memory {
     pub fn refused(&self, cmd: &Command) -> bool {
@@ -203,7 +209,7 @@ pub fn decide(
         return nothing("switched off in the settings");
     }
     match module {
-        Module::Rewards => rewards::decide(gs, &cfg.play, now),
+        Module::Rewards => rewards::decide(gs, &cfg.play, mem, now),
         Module::Items => items::decide(gs, &cfg.play, now),
         Module::Shop => shop::decide(gs, cfg, now),
         Module::Training => training::decide(gs, cfg),
@@ -272,6 +278,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::CollectDailyQuestReward { .. }
         | C::CollectEventTaskReward { .. }
         | C::UnlockFeature { .. }
+        | C::ClaimableClaim { .. }
         | C::SellShop { .. }
         | C::UsePotion { .. }
         | C::Equip { .. }
@@ -354,6 +361,45 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
     }
 }
 
+/// The second line of defence, for items. Whatever an area decided, nothing
+/// valuable or worn is given away, and nothing good is replaced.
+pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
+    use Command as C;
+    let c = &gs.character;
+    let find = |pos: PlayerItemPosition| {
+        c.inventory
+            .iter()
+            .find(|(p, _)| PlayerItemPosition::from(*p) == pos)
+            .and_then(|(_, i)| i)
+    };
+    match cmd {
+        // An item that is not in the backpack is worn, so it stays.
+        C::SellShop { item_pos, .. }
+        | C::ToiletDrop { item_pos }
+        | C::WitchDropCauldron { item_pos } => {
+            find(*item_pos).is_some_and(|i| items::is_junk(c, i, play))
+        }
+        C::Blacksmith {
+            item_pos,
+            action: BlacksmithAction::GemExtract,
+            ..
+        } => {
+            play.extract_gems
+                && find(*item_pos).is_some_and(|i| !i.is_epic() && !items::is_upgrade(c, i, play))
+        }
+        C::Equip {
+            from_pos, to_slot, ..
+        } => find(*from_pos).is_some_and(|i| match i.typ {
+            // A new gem would destroy the old one.
+            ItemType::Gem(_) => c.equipment.0[*to_slot]
+                .as_ref()
+                .is_some_and(|w| w.gem_slot == Some(GemSlot::Empty)),
+            _ => items::is_upgrade(c, i, play),
+        }),
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -376,6 +422,7 @@ pub mod tests {
         Config {
             sleep_from_hour: 0,
             sleep_to_hour: 0,
+            play: Settings::all_on(),
             ..Config::default()
         }
     }
@@ -467,6 +514,100 @@ pub mod tests {
             },
             &cfg
         ));
+    }
+
+    #[test]
+    fn valuable_and_worn_items_are_never_given_away() {
+        use sf_api::gamestate::items::{EquipmentSlot, Gem, GemType};
+        let mut gs = state();
+        let play = Settings::default();
+        gs.character.inventory.backpack.fill(None);
+        let worn = gs.character.equipment.0[EquipmentSlot::Weapon]
+            .clone()
+            .unwrap();
+        let put = |gs: &mut GameState, item: &sf_api::gamestate::items::Item| {
+            gs.character.inventory.backpack[0] = Some(item.clone());
+        };
+        put(&mut gs, &worn);
+        let bag = gs.character.inventory.iter().next().unwrap().0;
+        let ways = |pos: PlayerItemPosition| {
+            [
+                Command::SellShop {
+                    item_pos: pos,
+                    item_ident: worn.command_ident(),
+                },
+                Command::ToiletDrop { item_pos: pos },
+                Command::WitchDropCauldron { item_pos: pos },
+            ]
+        };
+        let ok =
+            |gs: &GameState, pos, play: &Settings| ways(pos).map(|c| spares_items(&c, gs, play));
+        assert_eq!(ok(&gs, bag.into(), &play), [true; 3]);
+        assert_eq!(ok(&gs, EquipmentSlot::Weapon.into(), &play), [false; 3]);
+
+        let mut epic = worn.clone();
+        epic.model_id = 55;
+        put(&mut gs, &epic);
+        assert_eq!(ok(&gs, bag.into(), &play), [false; 3]);
+
+        let gem = |typ| {
+            let mut i = worn.clone();
+            i.gem_slot = Some(GemSlot::Filled(Gem { typ, value: 0 }));
+            i
+        };
+        put(&mut gs, &gem(GemType::Strength));
+        assert_eq!(ok(&gs, bag.into(), &play), [false; 3]);
+        let loose = Settings {
+            protect_gems: false,
+            ..Settings::default()
+        };
+        assert_eq!(ok(&gs, bag.into(), &loose), [true; 3]);
+        // Legendary gems stay in any case.
+        put(&mut gs, &gem(GemType::Legendary));
+        assert_eq!(ok(&gs, bag.into(), &loose), [false; 3]);
+
+        // The same item again is no improvement.
+        put(&mut gs, &worn);
+        let equip = Command::Equip {
+            from_pos: bag.into(),
+            to_slot: EquipmentSlot::Weapon,
+            item_ident: worn.command_ident(),
+        };
+        assert!(!spares_items(&equip, &gs, &play));
+    }
+
+    /// A step the user started in the game is not finished by the bot.
+    #[test]
+    fn nothing_is_sent_for_an_area_that_is_off() {
+        let (mut gs, mut cfg, now) = (state(), cfg(), Local::now());
+        let off: serde_json::Map<_, _> = crate::settings::EXPERIMENTAL
+            .iter()
+            .chain(&crate::settings::BASIC)
+            .map(|k| (k.to_string(), false.into()))
+            .collect();
+        cfg.play = cfg.play.with(&off).unwrap();
+        for action in [
+            CurrentAction::Idle,
+            CurrentAction::Expedition,
+            CurrentAction::CityGuard {
+                hours: 1,
+                busy_until: now - Duration::hours(1),
+            },
+            CurrentAction::Quest {
+                quest_idx: 0,
+                busy_until: now - Duration::hours(1),
+            },
+            CurrentAction::Quest {
+                quest_idx: 0,
+                busy_until: now + Duration::hours(1),
+            },
+        ] {
+            gs.tavern.current_action = action;
+            for m in Module::ALL {
+                let d = decide(m, &gs, &cfg, &Memory::default(), now);
+                assert!(!matches!(d, Decision::Do(_)), "{m:?}: {d:?}");
+            }
+        }
     }
 
     #[test]

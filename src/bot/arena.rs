@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn the_scrapbook_decides_only_between_good_chances() {
-        let mut play = Settings::default();
+        let mut play = Settings::all_on();
         let list = [(0.99, 1), (0.80, 4), (0.60, 9)];
         assert_eq!(choose(&list, &play), Some(1));
         play.scrapbook = false;

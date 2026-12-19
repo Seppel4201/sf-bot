@@ -65,6 +65,40 @@ fn has_price(c: &FortressCost) -> bool {
     c.wood > 0 || c.stone > 0 || c.silver > 0
 }
 
+/// The fortress and the silver without what the next building will cost.
+fn spare(f: &Fortress, play: &Settings, silver: u64, mem: &Memory) -> (Fortress, u64) {
+    let mut left = f.clone();
+    if !(play.fortress_save && play.fortress_build) {
+        return (left, silver);
+    }
+    // Which one comes next if money were no object?
+    let mut rich = f.clone();
+    for r in rich.resources.values_mut() {
+        r.current = u64::MAX;
+    }
+    let storage = |r| f.resources[r].limit;
+    let next = play.fortress_order.iter().copied().find(|b| {
+        let c = &f.buildings[*b].upgrade_cost;
+        has_price(c)
+            && c.wood <= storage(FortressResourceType::Wood)
+            && c.stone <= storage(FortressResourceType::Stone)
+            && rich.can_build(*b, u64::MAX)
+            && !mem.refused(&Command::FortressBuild { f_type: *b })
+    });
+    let Some(b) = next else {
+        return (left, silver);
+    };
+    let c = &f.buildings[b].upgrade_cost;
+    for (r, price) in [
+        (FortressResourceType::Wood, c.wood),
+        (FortressResourceType::Stone, c.stone),
+    ] {
+        let x = &mut left.resources[r].current;
+        *x = x.saturating_sub(price);
+    }
+    (left, silver.saturating_sub(c.silver))
+}
+
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let Some(f) = &gs.fortress else {
         return nothing("the fortress is still locked");
@@ -116,6 +150,8 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             );
         }
     }
+    let (rest, silver) = spare(f, play, silver, mem);
+    let f = &rest;
     if play.fortress_gems
         && f.buildings[FortressBuildingType::GemMine].level > 0
         && f.building_upgrade.target != Some(FortressBuildingType::GemMine)

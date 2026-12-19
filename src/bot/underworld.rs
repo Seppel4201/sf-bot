@@ -91,11 +91,26 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     }
     // Buildings get the souls first.
     if play.underworld_units && (uw.upgrade_building.is_some() || !play.underworld_build) {
+        // The next building of the list comes first.
+        let next = play.underworld_order.iter().copied().find(|b| {
+            let x = &uw.buildings[*b];
+            let c = &x.upgrade_cost;
+            (*b == UnderworldBuildingType::HeartOfDarkness || x.level < heart)
+                && (c.silver > 0 || c.souls > 0)
+                && c.souls <= uw.souls_limit
+        });
+        let mut rest = uw.clone();
+        let mut silver = silver;
+        if let (true, true, Some(b)) = (play.underworld_save, play.underworld_build, next) {
+            let c = &uw.buildings[b].upgrade_cost;
+            rest.souls_current = rest.souls_current.saturating_sub(c.souls);
+            silver = silver.saturating_sub(c.silver);
+        }
         for (unit, u) in &uw.units {
             let command = Command::UnderworldUnitUpgrade { unit };
             if u.count > 0
                 && u.upgrade_next_lvl > u.level
-                && payable(uw, &u.upgrade_cost, silver)
+                && payable(&rest, &u.upgrade_cost, silver)
                 && !mem.refused(&command)
             {
                 return act(

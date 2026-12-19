@@ -1,10 +1,10 @@
 //! Free rewards: unlocks, calendars, the free wheel spin and task chests.
-use super::{act, nothing, timer_done, Decision};
+use super::{act, nothing, timer_done, Decision, Memory};
 use crate::settings::Settings;
 use chrono::{DateTime, Local};
 use sf_api::{
     command::{Command, FortunePayment},
-    gamestate::{rewards::RewardChest, GameState},
+    gamestate::{rewards::RewardChest, social::ClaimableStatus, GameState},
 };
 
 fn worth_opening(chests: &[RewardChest; 3], pos: usize) -> bool {
@@ -12,7 +12,7 @@ fn worth_opening(chests: &[RewardChest; 3], pos: usize) -> bool {
     chests[pos].required_points > 0 && !chests[pos].rewards.is_empty()
 }
 
-pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision {
+pub fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local>) -> Decision {
     if play.reward_unlocks {
         if let Some(unlockable) = gs.pending_unlocks.first().copied() {
             return act(
@@ -62,6 +62,21 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
             );
         }
     }
+    // A delivery can hold items. Messages are never deleted or answered.
+    if play.reward_mail && gs.character.inventory.free_slot().is_some() {
+        let next = gs.mail.claimables.iter().find(|m| {
+            m.status != ClaimableStatus::Claimed
+                && m.claimable_until.is_none_or(|t| t > now)
+                && !mem.claimed.contains(&m.msg_id)
+                && !mem.refused(&Command::ClaimableClaim { msg_id: m.msg_id })
+        });
+        if let Some(m) = next {
+            return act(
+                format!("Claim the delivery \"{}\"", m.name),
+                Command::ClaimableClaim { msg_id: m.msg_id },
+            );
+        }
+    }
     nothing("no reward ready")
 }
 
@@ -73,7 +88,12 @@ mod tests {
     #[test]
     fn empty_event_chests_are_not_opened() {
         assert!(matches!(
-            decide(&state(), &Settings::default(), Local::now()),
+            decide(
+                &state(),
+                &Settings::default(),
+                &Memory::default(),
+                Local::now()
+            ),
             Decision::Nothing(_)
         ));
     }
@@ -88,18 +108,24 @@ mod tests {
             reward_daily: false,
             ..Settings::default()
         };
-        assert!(matches!(decide(&gs, &off, now), Decision::Nothing(_)));
+        assert!(matches!(
+            decide(&gs, &off, &Memory::default(), now),
+            Decision::Nothing(_)
+        ));
         gs.specials.calendar.next_possible = Some(now - chrono::Duration::hours(1));
         if !gs.specials.calendar.rewards.is_empty() {
             assert_eq!(
-                decide(&gs, &off, now),
+                decide(&gs, &off, &Memory::default(), now),
                 act("Collect the calendar", Command::CollectCalendar)
             );
             let off = Settings {
                 reward_calendar: false,
                 ..off
             };
-            assert!(matches!(decide(&gs, &off, now), Decision::Nothing(_)));
+            assert!(matches!(
+                decide(&gs, &off, &Memory::default(), now),
+                Decision::Nothing(_)
+            ));
         }
     }
 
@@ -109,11 +135,43 @@ mod tests {
         let task = &mut gs.specials.tasks.daily.tasks[0];
         task.current = task.target;
         assert_eq!(
-            decide(&gs, &Settings::default(), Local::now()),
+            decide(&gs, &Settings::default(), &Memory::default(), Local::now()),
             act(
                 "Open daily chest 1",
                 Command::CollectDailyQuestReward { pos: 0 }
             )
         );
+    }
+
+    #[test]
+    fn deliveries_are_claimed_once() {
+        use sf_api::gamestate::social::{ClaimableMail, ClaimableMailType};
+        let (mut gs, mut mem, now) = (state(), Memory::default(), Local::now());
+        let mail = |msg_id, status, hours| ClaimableMail {
+            msg_id,
+            typ: ClaimableMailType::Coupon,
+            status,
+            name: "Gift".into(),
+            received: None,
+            claimable_until: Some(now + chrono::Duration::hours(hours)),
+        };
+        gs.mail.claimables = vec![
+            mail(1, ClaimableStatus::Claimed, 5),
+            mail(2, ClaimableStatus::Unread, -5),
+            mail(3, ClaimableStatus::Read, 5),
+        ];
+        let play = Settings::default();
+        assert_eq!(
+            decide(&gs, &play, &mem, now),
+            act(
+                "Claim the delivery \"Gift\"",
+                Command::ClaimableClaim { msg_id: 3 }
+            )
+        );
+        mem.claimed.insert(3);
+        assert!(matches!(
+            decide(&gs, &play, &mem, now),
+            Decision::Nothing(_)
+        ));
     }
 }

@@ -63,13 +63,16 @@ pub fn is_upgrade(c: &Character, item: &Item, play: &Settings) -> bool {
     usable && old.is_none_or(|old| score(item, c.class, play) > old)
 }
 
-/// Equipment that will never be worn. Epics, legendaries and items with a rare
-/// gem stay.
+/// Never sold, sacrificed or thrown into a cauldron.
+pub fn is_protected(item: &Item, play: &Settings) -> bool {
+    (play.protect_epics && (item.is_epic() || item.is_legendary()))
+        || (play.protect_gems && matches!(item.gem_slot, Some(GemSlot::Filled(_))))
+        || gems::holds_precious_gem(item)
+}
+
+/// Equipment that will never be worn and is not protected.
 pub fn is_junk(c: &Character, item: &Item, play: &Settings) -> bool {
-    item.typ.equipment_slot().is_some()
-        && !is_upgrade(c, item, play)
-        && !item.is_epic()
-        && !gems::holds_precious_gem(item)
+    item.typ.equipment_slot().is_some() && !is_upgrade(c, item, play) && !is_protected(item, play)
 }
 
 pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision {

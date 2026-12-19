@@ -5,7 +5,7 @@ use crate::{
     bot,
     config::Config,
     creds, login, profiles,
-    settings::{CharacterFile, Settings, Store},
+    settings::{self, CharacterFile, Settings, Store},
     startup,
 };
 use anyhow::{bail, Context, Result};
@@ -154,6 +154,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
     }
     let mut out = json!({
         "version": startup::version(),
+        "experimental": settings::EXPERIMENTAL, "basic": settings::BASIC,
         "running": running(), "logins": login::all(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,
@@ -241,16 +242,105 @@ fn plan(gs: &GameState, cfg: &Config) -> Value {
         .iter()
         .copied()
         .map(|m| {
-            let (kind, text, until) = match bot::decide(m, gs, cfg, &mem, now) {
-                bot::Decision::Do(a) => ("do", a.text, None),
-                bot::Decision::WaitUntil(t, why) => ("wait", why, Some(t)),
-                bot::Decision::Nothing(why) => ("nothing", why, None),
-                bot::Decision::Halt(why) => ("halt", why, None),
-            };
-            json!({"module": format!("{m:?}"), "kind": kind, "text": text, "until": until})
+            let mut v = describe(bot::decide(m, gs, cfg, &mem, now));
+            v["module"] = json!(format!("{m:?}"));
+            v
         })
         .collect();
     json!(list)
+}
+
+/// Which area a main switch belongs to.
+fn area(key: &str) -> Option<bot::Module> {
+    use bot::Module::*;
+    Some(match key {
+        "quests" | "expeditions" | "guard" => Tavern,
+        "arena" | "scrapbook" => Arena,
+        "dungeons" | "tower" | "portal" => Dungeons,
+        "training" => Training,
+        "items" | "drink_potions" => Items,
+        "buy_items" => Shop,
+        "gems" => Gems,
+        "mount" => Mount,
+        "rewards" => Rewards,
+        "legendary" => Legendary,
+        "hellevator" => Hellevator,
+        "world_boss" => WorldBoss,
+        "fortress" => Fortress,
+        "underworld" => Underworld,
+        "pets" => Pets,
+        "guild" => Guild,
+        "witch" => Witch,
+        "toilet" => Toilet,
+        "idle" => Idle,
+        _ => return None,
+    })
+}
+
+/// What the bot would do with only this switch on. Nothing is sent.
+fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
+    let module = area(key).context("unknown area")?;
+    let mut change: serde_json::Map<_, _> = settings::EXPERIMENTAL
+        .iter()
+        // Parts of an area stay as they are.
+        .filter(|k| area(k).is_some())
+        .chain(&settings::BASIC)
+        .map(|k| (k.to_string(), false.into()))
+        .collect();
+    change.insert(key.into(), true.into());
+    if key == "scrapbook" {
+        change.insert("arena".into(), true.into());
+    }
+    let cfg = Config {
+        play: cfg.play.with(&change)?,
+        sleep_from_hour: 0,
+        sleep_to_hour: 0,
+        ..cfg.clone()
+    };
+    let now = Local::now();
+    // Otherwise the answer would only be to look something up first.
+    let mem = bot::Memory {
+        arena_checked: Some(now),
+        dungeons_checked: Some(now),
+        ..bot::Memory::default()
+    };
+    let d = bot::decide(module, gs, &cfg, &mem, now);
+    if let bot::Decision::Do(a) = &d {
+        if !bot::is_allowed(&a.command, &cfg) || !bot::spares_items(&a.command, gs, &cfg.play) {
+            bail!("refused by the safety rules: {}", a.text);
+        }
+    }
+    Ok(d)
+}
+
+async fn preview(Query(q): Query<HashMap<String, String>>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    let all = known();
+    let k = all
+        .iter()
+        .find(|k| Some(&k.id) == q.get("character"))
+        .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "unknown character"))?;
+    let play = match Store::new(".").character(&k.id).map_err(bad)? {
+        Some(f) => f.settings,
+        None => Settings::builtin(k.gs.character.class),
+    };
+    let cfg = Config {
+        play,
+        ..Config::load().map_err(bad)?
+    };
+    let key = q.get("area").map_or("", String::as_str);
+    let d = would_do(&k.gs, &cfg, key).map_err(bad)?;
+    Ok(Json(describe(d)))
+}
+
+fn describe(d: bot::Decision) -> Value {
+    let (kind, text, until) = match d {
+        bot::Decision::Do(a) => ("do", a.text, None),
+        bot::Decision::WaitUntil(t, why) => ("wait", why, Some(t)),
+        bot::Decision::Nothing(why) => ("nothing", why, None),
+        bot::Decision::Halt(why) => ("halt", why, None),
+    };
+    json!({"kind": kind, "text": text, "until": until})
 }
 
 fn profile(gs: &GameState) -> Value {
@@ -575,6 +665,7 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
             }),
         )
         .route("/api/status", get(status))
+        .route("/api/preview", get(preview))
         .route("/api/config", post(set_config))
         .route("/api/login", post(log_in))
         .route("/api/logout", post(log_out))
@@ -670,6 +761,23 @@ mod tests {
         for key in keys.iter().filter(|k| *k != "accounts") {
             assert!(PAGE.contains(&format!("{key}:['")), "{key} has no field");
             assert!(PAGE.contains(&format!("'{key}'")), "{key} is on no page");
+        }
+    }
+
+    #[test]
+    fn every_main_switch_has_a_preview() {
+        let gs = crate::bot::tests::state();
+        // Only shown as part of another page, or no area at all.
+        let parts = [
+            "autoplay",
+            "dungeons_shadow",
+            "dungeon_pause",
+            "extract_gems",
+            "add_sockets",
+        ];
+        for key in settings::EXPERIMENTAL.iter().chain(&settings::BASIC) {
+            let d = would_do(&gs, &Config::default(), key);
+            assert_eq!(d.is_ok(), !parts.contains(key), "{key}: {d:?}");
         }
     }
 

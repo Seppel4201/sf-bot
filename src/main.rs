@@ -200,7 +200,10 @@ async fn check(cfg: &Config) -> Result<()> {
 
 /// Phase 0: log in and save the full state of every character.
 async fn explore(cfg: &Config, only: &[String]) -> Result<()> {
-    for (account, mut s) in login_all(cfg, only).await? {
+    for (i, (account, mut s)) in login_all(cfg, only).await?.into_iter().enumerate() {
+        if i > 0 {
+            bot::runner::pause(cfg).await;
+        }
         let host = host(&s);
         let gs = match update(&mut s).await {
             Ok(gs) => gs,

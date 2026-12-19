@@ -116,12 +116,18 @@ pub struct Settings {
     /// Which area gets its turn first.
     #[serde(deserialize_with = "order")]
     pub order: Vec<Module>,
+    /// Epic and legendary items are never sold or sacrificed.
+    pub protect_epics: bool,
+    /// The same for every item with a gem in it.
+    pub protect_gems: bool,
     pub rewards: bool,
     pub reward_unlocks: bool,
     pub reward_calendar: bool,
     pub reward_wheel: bool,
     pub reward_daily: bool,
     pub reward_event: bool,
+    /// Deliveries in the mailbox, like coupons.
+    pub reward_mail: bool,
     pub quests: bool,
     pub expeditions: bool,
     /// Best first.
@@ -198,12 +204,15 @@ pub struct Settings {
     pub fortress_unit_upgrades: bool,
     /// Needs the same resources as the buildings, so it is off at first.
     pub fortress_hall: bool,
+    /// Everything but buildings leaves enough for the next building.
+    pub fortress_save: bool,
     pub underworld: bool,
     pub underworld_collect_pct: u8,
     pub underworld_thirst: bool,
     pub underworld_build: bool,
     pub underworld_order: Vec<UnderworldBuildingType>,
     pub underworld_units: bool,
+    pub underworld_save: bool,
     pub underworld_lure: bool,
     pub pets: bool,
     pub pets_feed: bool,
@@ -243,24 +252,64 @@ pub struct Settings {
     pub legendary_min_hp: u8,
 }
 
+/// Never ran in the real game. These are off for new characters, and also if an
+/// older file does not mention them.
+pub const EXPERIMENTAL: [&str; 21] = [
+    "autoplay",
+    "quests",
+    "guard",
+    "scrapbook",
+    "tower",
+    "portal",
+    "dungeons_shadow",
+    "dungeon_pause",
+    "gems",
+    "extract_gems",
+    "add_sockets",
+    "fortress",
+    "underworld",
+    "pets",
+    "guild",
+    "witch",
+    "toilet",
+    "idle",
+    "hellevator",
+    "world_boss",
+    "legendary",
+];
+/// The other main switches. Together with the list above this is everything.
+pub const BASIC: [&str; 8] = [
+    "rewards",
+    "expeditions",
+    "training",
+    "items",
+    "buy_items",
+    "mount",
+    "arena",
+    "dungeons",
+];
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             goal: Goal::Xp,
-            autoplay: true,
+            autoplay: false,
             order: Module::ALL.to_vec(),
+            protect_epics: true,
+            protect_gems: true,
             rewards: true,
             reward_unlocks: true,
             reward_calendar: true,
             reward_wheel: true,
             reward_daily: true,
             reward_event: true,
-            quests: true,
+            reward_mail: true,
+            quests: false,
             expeditions: true,
             expedition_loot: Loot::ALL.to_vec(),
             glass_min_secs: 60,
             glass_reserve: 0,
-            guard: true,
+            guard: false,
             guard_hours: 1,
             guard_night: true,
             training: true,
@@ -270,17 +319,17 @@ impl Default for Settings {
             buy_gear: true,
             buy_potions: true,
             drink_potions: true,
-            gems: true,
+            gems: false,
             mount: true,
             mount_best: SilverMount::Horse,
             arena: true,
             arena_fights: 10,
             dungeons: true,
             dungeons_light: true,
-            dungeons_shadow: true,
-            tower: true,
+            dungeons_shadow: false,
+            tower: false,
             tower_min_chance: 30,
-            portal: true,
+            portal: false,
             use_glasses: true,
             buy_items: true,
             silver_reserve: 0,
@@ -292,9 +341,9 @@ impl Default for Settings {
             potion_luck: true,
             arena_min_chance: 50,
             dungeon_min_chance: 30,
-            scrapbook: true,
+            scrapbook: false,
             scrapbook_min_chance: 75,
-            extract_gems: true,
+            extract_gems: false,
             add_sockets: false,
             dungeon_pause: false,
             dungeon_pause_from: 370,
@@ -302,7 +351,7 @@ impl Default for Settings {
             item_constitution: 70,
             item_luck: 35,
             item_armor: 30,
-            fortress: true,
+            fortress: false,
             fortress_collect_pct: 50,
             fortress_build: true,
             fortress_order: FORTRESS_ORDER.to_vec(),
@@ -311,41 +360,43 @@ impl Default for Settings {
             fortress_soldiers: false,
             fortress_unit_upgrades: true,
             fortress_hall: false,
-            underworld: true,
+            fortress_save: true,
+            underworld: false,
             underworld_collect_pct: 50,
             underworld_thirst: true,
             underworld_build: true,
             underworld_order: UNDERWORLD_ORDER.to_vec(),
             underworld_units: true,
+            underworld_save: true,
             underworld_lure: true,
-            pets: true,
+            pets: false,
             pets_feed: true,
             pets_focus: PetFocus::Strongest,
             pets_explore: true,
             pets_min_chance: 40,
             pets_arena: true,
-            guild: true,
+            guild: false,
             guild_battles: true,
             guild_portal: true,
             guild_hydra: true,
-            witch: true,
+            witch: false,
             witch_cauldron: true,
             witch_enchant: true,
             witch_epic_only: true,
-            toilet: true,
-            idle: true,
+            toilet: false,
+            idle: false,
             idle_upgrades: 10,
             idle_sacrifice: true,
             idle_sacrifice_pct: 100,
-            hellevator: true,
+            hellevator: false,
             hellevator_rewards: true,
             hellevator_reserve: 0,
-            world_boss: true,
+            world_boss: false,
             world_boss_catapult: true,
             world_boss_upgrades: true,
             world_boss_ammo: true,
             world_boss_reserve: 10,
-            legendary: true,
+            legendary: false,
             legendary_min_hp: 40,
         }
     }
@@ -361,6 +412,32 @@ impl Settings {
             train_luck,
             ..Self::default()
         }
+    }
+
+    /// Switches all untested areas off, except the named ones.
+    pub fn only(&self, keep: &[&str]) -> Result<Self> {
+        self.with(
+            &EXPERIMENTAL
+                .iter()
+                .filter(|k| !keep.contains(k))
+                .map(|k| (k.to_string(), false.into()))
+                .collect(),
+        )
+    }
+
+    /// Everything on, for tests.
+    #[cfg(test)]
+    pub fn all_on() -> Self {
+        let on = |k: &&str| !["dungeon_pause", "add_sockets"].contains(k);
+        Self::default()
+            .with(
+                &EXPERIMENTAL
+                    .iter()
+                    .filter(|k| on(k))
+                    .map(|k| (k.to_string(), true.into()))
+                    .collect(),
+            )
+            .unwrap()
     }
 
     pub fn check(&self) -> Result<()> {
@@ -533,12 +610,13 @@ impl Store {
         }
         Ok(())
     }
-    /// The settings of a character. A new one gets the preset of its class.
+    /// The settings of a character. A new one gets the preset of its class, but
+    /// untested areas always start switched off.
     pub fn ensure(&self, id: &str, account: &str, class: Class) -> Result<Settings> {
         if let Some(f) = self.character(id)? {
             return Ok(f.settings);
         }
-        let settings = self.preset(class)?;
+        let settings = self.preset(class)?.only(&[])?;
         let file = CharacterFile {
             account: account.into(),
             settings,
@@ -699,5 +777,27 @@ pub mod tests {
         ] {
             assert!(change(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn untested_areas_start_switched_off() {
+        let store = temp_store("untested");
+        // Even if the own preset or an old file says otherwise.
+        store.save_preset(Class::Mage, &Settings::all_on()).unwrap();
+        let new = store.ensure("a", "acc", Class::Mage).unwrap();
+        let old: Settings = toml::from_str("arena = true").unwrap();
+        for s in [new, old, Settings::builtin(Class::Bard)] {
+            let all = serde_json::to_value(&s).unwrap();
+            assert!(EXPERIMENTAL.iter().all(|k| all[*k] == false), "{all}");
+            assert!(BASIC.iter().all(|k| all[*k] == true), "{all}");
+        }
+        // A character that is already there keeps its switches.
+        let on = CharacterFile {
+            account: "acc".into(),
+            settings: Settings::all_on(),
+        };
+        store.save_character("b", &on).unwrap();
+        assert_eq!(store.ensure("b", "acc", Class::Mage).unwrap(), on.settings);
+        fs::remove_dir_all(&store.root).unwrap();
     }
 }

@@ -1,6 +1,8 @@
 //! The live loop: pick an action, pause, send it, check what it did.
 
-use super::{decide, is_allowed, next_action, training, Action, Decision, Lure, Memory, Module};
+use super::{
+    decide, is_allowed, next_action, spares_items, training, Action, Decision, Lure, Memory, Module,
+};
 use crate::{config::Config, login::Problem};
 use anyhow::bail;
 use chrono::Local;
@@ -320,6 +322,9 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         Command::ViewLureSuggestion { .. } => mem.lure = Lure::Found,
         Command::UnderworldAttack { .. } => mem.lure = Lure::Start,
         Command::IdleUpgrade { .. } => mem.idle_buys.push(now),
+        Command::ClaimableClaim { msg_id } => {
+            mem.claimed.insert(*msg_id);
+        }
         Command::WorldBossEnter | Command::WorldBossUpdate => {
             mem.asked.insert(Module::WorldBoss, now);
         }
@@ -457,6 +462,13 @@ pub async fn run_with<G: Game>(
             (Some(module), Decision::Do(Action { text, command })) => {
                 if !is_allowed(&command, cfg) {
                     bail!("refused a command that is not on the allow list: {command:?}");
+                }
+                if !spares_items(&command, gs, &cfg.play) {
+                    log(&format!(
+                        "{module:?} is off for this run, item protection: {text}"
+                    ));
+                    mem.disabled.insert(module);
+                    continue;
                 }
                 if last
                     .as_ref()

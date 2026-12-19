@@ -162,7 +162,7 @@ mod tests {
         gs.character.inventory.backpack[0] = Some(item);
         // No socket yet.
         assert!(matches!(
-            decide(&gs, &Settings::default()),
+            decide(&gs, &Settings::all_on()),
             Decision::Nothing(_)
         ));
         let worn = |gs: &mut GameState, slot| {
@@ -173,11 +173,11 @@ mod tests {
         };
         worn(&mut gs, GemSlot::Filled(gem(GemType::Luck, 1)));
         assert!(matches!(
-            decide(&gs, &Settings::default()),
+            decide(&gs, &Settings::all_on()),
             Decision::Nothing(_)
         ));
         worn(&mut gs, GemSlot::Empty);
-        let Decision::Do(a) = decide(&gs, &Settings::default()) else {
+        let Decision::Do(a) = decide(&gs, &Settings::all_on()) else {
             panic!()
         };
         assert!(a.text.contains("Legendary"), "{}", a.text);
@@ -201,7 +201,7 @@ mod tests {
         use super::super::{is_allowed, tests::cfg};
         use sf_api::gamestate::unlockables::Blacksmith;
         let mut gs = state();
-        let mut play = Settings::default();
+        let mut play = Settings::all_on();
         let legendary = Gem {
             typ: GemType::Legendary,
             value: 1,

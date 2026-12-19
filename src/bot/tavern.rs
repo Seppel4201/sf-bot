@@ -27,6 +27,16 @@ fn glass_pays(gs: &GameState, cfg: &Config, until: DateTime<Local>, now: DateTim
 }
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
+    // Maybe the user started it. Hands off then.
+    let on = match gs.tavern.current_action {
+        CurrentAction::CityGuard { .. } => cfg.play.guard,
+        CurrentAction::Quest { .. } => cfg.play.quests,
+        CurrentAction::Expedition => cfg.play.expeditions || gs.tavern.is_idle(),
+        _ => true,
+    };
+    if !on {
+        return nothing("busy with something that is switched off here");
+    }
     match gs.tavern.current_action {
         CurrentAction::Unknown(until) => {
             Decision::Halt(format!("unknown tavern action until {until:?}"))
@@ -507,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn switches_stop_new_trips_but_not_running_ones() {
+    fn switches_stop_new_trips_and_leave_running_ones_alone() {
         let now = Local::now();
         let mut cfg = cfg();
         cfg.play.expeditions = false;
@@ -527,6 +537,8 @@ mod tests {
             quest_idx: 0,
             busy_until: now - Duration::seconds(5),
         };
+        assert!(matches!(start(&gs, &cfg), Decision::Nothing(_)));
+        cfg.play.quests = true;
         assert!(matches!(start(&gs, &cfg), Decision::Do(_)));
     }
 

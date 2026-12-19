@@ -72,6 +72,7 @@ input:invalid{border-color:var(--bad)}
 .card .face{flex:none;width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--on);display:grid;place-items:center;font-size:20px;font-weight:700}
 .card .what{display:grid;gap:2px;font-size:13px;color:var(--dim);min-width:0;overflow-wrap:anywhere}.card .what b{font-size:16px;color:var(--ink)}.state{display:flex;gap:7px;align-items:baseline}.state i{flex:none;width:10px;height:10px;border-radius:50%;background:#8a8a8a}.state.on i{background:#2e9e4f}.state.err i{background:var(--bad)}.state.err{color:var(--bad)}.state.load i{background:var(--accent);animation:blink 1s infinite alternate}.state.on span,.state.load span{color:var(--ink);font-weight:600}@keyframes blink{to{opacity:.25}}
 .spin{display:inline-block;width:14px;height:14px;margin-right:8px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;vertical-align:-2px;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
+.exp{font-style:normal;font-size:11px;font-weight:600;border:1px solid currentColor;border-radius:4px;padding:1px 5px;margin-left:8px;vertical-align:middle;white-space:nowrap;opacity:.8}
 #msg{position:fixed;right:20px;bottom:20px;background:var(--ink);color:var(--bg);border-left:5px solid var(--accent);padding:12px 16px;border-radius:8px;max-width:420px}
 #msg:empty{display:none}
 @media(max-width:720px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{max-height:38vh}#view,#bar{padding-inline:16px}.row{grid-template-columns:minmax(0,1fr) 150px}.row.tall{grid-template-columns:minmax(0,1fr)}}
@@ -128,6 +129,7 @@ function control(){
     h('button',{id:'halt',className:'btn halt',disabled:S.running==null,onclick:async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(load,1500)}}},'Stoppen'),
     h('button',{id:'fresh',className:'btn',disabled:S.running!=null,onclick:fetchNow},'Spielstand holen')),
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Ein Start läuft ohne Limit, bis du stoppst. ',button('toLimits','Limits ändern',()=>go('settings'),'small')),
+   risks().length>0&&h('p',{className:'note'},h('b',{},'Noch nicht im echten Spiel getestet, aber an: '),h('span',{},risks().map(k=>tr(FIELD[k][0])).join(', ')+'. '),quick('onlyBasic','Nur Basis',true)),
    accountNote(),
    h('p',{className:'dim'},'Während der Bot läuft, das Spiel nicht im Browser öffnen, sonst fliegt einer von beiden raus.')]}
 // The last login of an account. Empty if there was none yet.
@@ -233,8 +235,8 @@ order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
 use_glasses:['Sanduhren nutzen','Überspringt Wartezeiten von Quests und Expeditionen','bool'],
 glass_min_secs:['Sanduhr erst ab (Sekunden)','Kürzere Wartezeiten wartet der Bot ab','int',{min:0,max:3600}],
 glass_reserve:['Sanduhren aufheben','So viele bleiben immer übrig','int',{min:0,max:100000}],
-quests:['Quests spielen','Laufende Quests beendet der Bot auch, wenn das aus ist','bool'],
-expeditions:['Expeditionen spielen','Laufende Expeditionen beendet der Bot auch, wenn das aus ist','bool'],
+quests:['Quests spielen','Ist das aus, rührt der Bot auch eine laufende Quest nicht an','bool'],
+expeditions:['Expeditionen spielen','Ist das aus, rührt der Bot auch eine laufende Expedition nicht an','bool'],
 expedition_loot:['Belohnung zur Halbzeit','Der Bot nimmt das Oberste, das angeboten wird','order',{legendary_gem:'Legendärer Edelstein',mushrooms:'Pilze',egg:'Ei',goal:'Erfahrung oder Silber, je nach Ziel'}],
 guard:['Stadtwache','Arbeitet, wenn die Abenteuerlust verbraucht ist. Ab Level 12.','bool'],
 guard_hours:['Schicht am Tag (Stunden)','','int',{min:1,max:10}],
@@ -244,7 +246,8 @@ train_main:['Hauptattribut','','pct',PCT],train_constitution:['Ausdauer','','pct
 silver_reserve:['Silber-Reserve','Training und Laden lassen so viel übrig','int',{min:0,max:1e12}],
 items:['Rucksack verwalten','Schalter für Anlegen, Verkaufen und Trinken','bool'],
 equip_items:['Bessere Items anlegen','','bool'],
-sell_items:['Schlechtere Items verkaufen','Epische und Items mit seltenen Steinen behält der Bot immer','bool'],
+sell_items:['Schlechtere Items verkaufen','Getragene Items und solche mit legendärem Stein verkauft der Bot nie','bool'],
+protect_epics:['Epische und legendäre Items schützen','Nie verkaufen, opfern oder in den Kessel werfen','bool'],protect_gems:['Items mit Edelstein schützen','Dasselbe für jedes Item, in dem ein Stein steckt. Kann den Rucksack füllen.','bool'],
 item_constitution:['Wert von Ausdauer','Im Vergleich zu einem Punkt Hauptattribut','pct',PCT],item_luck:['Wert von Glück','','pct',PCT],item_armor:['Wert von Rüstung','','pct',PCT],
 buy_items:['Im Laden kaufen','Nur Angebote ohne Pilzpreis, die mehr bringen als Training','bool'],
 buy_gear:['Ausrüstung kaufen','Nur wenn der Bot Items auch anlegen darf','bool'],
@@ -267,7 +270,7 @@ dungeon_pause:['Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine 
 dungeon_pause_from:['Pause ab Level','','int',{min:1,max:1000}],dungeon_pause_to:['Pause bis Level','','int',{min:1,max:1000}],
 tower:['Turm','Teilt sich den freien Kampf mit den Dungeons','bool'],tower_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 portal:['Portal','Ein freier Kampf am Tag','bool'],
-rewards:['Belohnungen abholen','','bool'],reward_unlocks:['Neue Bereiche freischalten','','bool'],reward_calendar:['Kalender und Adventskalender','','bool'],reward_wheel:['Gratis-Dreh am Glücksrad','Nur der kostenlose','bool'],reward_daily:['Truhen der Tagesaufgaben','','bool'],reward_event:['Truhen der Event-Aufgaben','','bool'],
+rewards:['Belohnungen abholen','','bool'],reward_unlocks:['Neue Bereiche freischalten','','bool'],reward_mail:['Lieferungen im Postfach','Nimmt Gutscheine und Geschenke an. Nachrichten löscht oder beantwortet der Bot nie.','bool'],reward_calendar:['Kalender und Adventskalender','','bool'],reward_wheel:['Gratis-Dreh am Glücksrad','Nur der kostenlose','bool'],reward_daily:['Truhen der Tagesaufgaben','','bool'],reward_event:['Truhen der Event-Aufgaben','','bool'],
 fortress:['Festung','Sammeln, bauen und Einheiten ausbilden. Greift nie andere Festungen an. Ab Level 25.','bool'],
 fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
 fortress_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Silber-Reserve bleibt.','bool'],
@@ -276,12 +279,14 @@ fortress_gems:['Edelsteine suchen','Schickt die Mine los und holt den Stein. Die
 fortress_units:['Verteidiger ausbilden','Bogenschützen und Magier','bool'],
 fortress_soldiers:['Soldaten ausbilden','Soldaten greifen nur an, deshalb ist das zu Beginn aus','bool'],
 fortress_unit_upgrades:['Einheiten verbessern','Braucht die Schmiede der Festung','bool'],
+fortress_save:['Für das nächste Gebäude sparen','Mine, Einheiten und Halle lassen Holz, Stein und Silber dafür übrig','bool'],
 fortress_hall:['Halle der Ritter ausbauen','Nur mit Gilde. Kostet dieselben Rohstoffe wie die Gebäude.','bool'],
 underworld:['Unterwelt','Sammeln, bauen und Helden anlocken. Braucht Turm und Edelsteinmine.','bool'],
 underworld_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
 underworld_thirst:['Abenteuerlust abholen','Aus der Zeitmaschine, sobald weniger als 20 Minuten übrig sind','bool'],
 underworld_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Silber-Reserve bleibt.','bool'],
 underworld_order:['Baureihenfolge','Kein Gebäude kann höher sein als das Herz der Finsternis','order',UNDER],
+underworld_save:['Für das nächste Gebäude sparen','Einheiten lassen Seelen und Silber dafür übrig','bool'],
 underworld_units:['Einheiten verbessern','Solange ein Gebäude im Bau ist, damit die Gebäude zuerst Seelen bekommen','bool'],
 underworld_lure:['Helden anlocken','Bis zu fünf am Tag. Nur der Vorschlag des Spiels und nur, wenn er nicht stärker als deine beste Einheit ist.','bool'],
 pets:['Haustiere','Ab Level 75','bool'],
@@ -334,22 +339,22 @@ dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','du
 tower:{title:'Turm',area:'Dungeons',keys:['tower','tower_min_chance']},
 portal:{title:'Portal',area:'Dungeons',keys:['portal']},
 stats:{title:'Werte und Training',area:'Training',keys:['training','train_main','train_constitution','train_luck','silver_reserve']},
-gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','item_constitution','item_luck','item_armor']},
+gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','protect_epics','protect_gems','item_constitution','item_luck','item_armor']},
 shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','silver_reserve']},
 potions:{title:'Tränke',area:'Items',keys:['drink_potions','potion_main','potion_constitution','potion_luck']},
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets']},
 mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best'],mush:['spend_mushrooms','allow_dragon']},
-rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event']},
-legendary:{title:'Legendary Dungeon',area:'Legendary',late:true,keys:['legendary','legendary_min_hp']},
-hellevator:{title:'Hellevator',area:'Hellevator',late:true,keys:['hellevator','hellevator_rewards','hellevator_reserve']},
-worldboss:{title:'Weltboss',area:'WorldBoss',late:true,keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','world_boss_reserve']},
-fortress:{title:'Festung',area:'Fortress',late:true,keys:['fortress','fortress_collect_pct','fortress_build','fortress_order','fortress_gems','fortress_units','fortress_soldiers','fortress_unit_upgrades','fortress_hall','silver_reserve']},
-underworld:{title:'Unterwelt',area:'Underworld',late:true,keys:['underworld','underworld_collect_pct','underworld_thirst','underworld_build','underworld_order','underworld_units','underworld_lure','silver_reserve']},
-pets:{title:'Haustiere',area:'Pets',late:true,keys:['pets','pets_feed','pets_focus','pets_explore','pets_min_chance','pets_arena']},
-guild:{title:'Gilde',area:'Guild',late:true,keys:['guild','guild_battles','guild_portal','guild_hydra']},
-witch:{title:'Hexe',area:'Witch',late:true,keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','silver_reserve']},
-toilet:{title:'Arkane Toilette',area:'Toilet',late:true,keys:['toilet']},
-idle:{title:'Arena-Manager',area:'Idle',late:true,keys:['idle','idle_upgrades','idle_sacrifice','idle_sacrifice_pct']}};
+rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
+legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
+hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','hellevator_reserve']},
+worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','world_boss_reserve']},
+fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect_pct','fortress_build','fortress_order','fortress_gems','fortress_units','fortress_soldiers','fortress_unit_upgrades','fortress_hall','fortress_save','silver_reserve']},
+underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','underworld_collect_pct','underworld_thirst','underworld_build','underworld_order','underworld_units','underworld_save','underworld_lure','silver_reserve']},
+pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_feed','pets_focus','pets_explore','pets_min_chance','pets_arena']},
+guild:{title:'Gilde',area:'Guild',keys:['guild','guild_battles','guild_portal','guild_hydra']},
+witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','silver_reserve']},
+toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet']},
+idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_upgrades','idle_sacrifice','idle_sacrifice_pct']}};
 const SPLIT=['train_main','train_constitution','train_luck'];
 // A list to sort with buttons, works with the keyboard too.
 function sorter(key,names,start,off,changed){
@@ -358,6 +363,11 @@ function sorter(key,names,start,off,changed){
   const paint=()=>box.replaceChildren(...now.map((x,i)=>h('li',{},h('span',{},names[x]||x),button(`up_${key}_${x}`,'▲',()=>move(i,-1),'small',off||!i,(names[x]||x)+' nach oben'),button(`down_${key}_${x}`,'▼',()=>move(i,1),'small',off||i===now.length-1,(names[x]||x)+' nach unten'))));
   now=[...now];paint();
   return{el:box,get:()=>now,set:v=>{now=[...v];paint()}}}
+const untested=k=>S.experimental.includes(k)&&h('i',{className:'exp'},'Experimentell');
+// What the bot would do with this area switched on. Asks the server, sends nothing to the game.
+const preview=key=>{const box=h('p',{className:'note',id:'preview'},'Lade …');
+  fetch(`/api/preview?character=${encodeURIComponent(S.id)}&area=${key}`).then(async r=>{if(!r.ok)throw Error(await r.text());const p=await r.json();box.replaceChildren(h('b',{},KIND[p.kind],': '),be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):''))}).catch(e=>box.textContent=be(e.message));
+  return[h('h3',{},'Vorschau'),h('p',{className:'dim'},'Das würde der Bot hier als Nächstes tun, wenn nur dieser Bereich an ist. Berechnet aus dem gespeicherten Stand, gesendet wird nichts.'),box]};
 // Builds the rows for some settings. read() gives the values back.
 function form(keys,values,off){
   const f={},sum=h('p',{className:'dim',role:'status'});
@@ -370,7 +380,7 @@ function form(keys,values,off){
     else if(kind==='pct'){const out=h('output',{},v+' %');el=h('input',{...on,type:'range',...o,step:1,value:v,oninput:()=>{out.textContent=el.value+' %';changed()}});show=h('div',{className:'slide'},el,out);f[k]={get:()=>Number(el.value),set:x=>{el.value=x;out.textContent=x+' %'}}}
     else el=h('input',{...on,type:kind==='int'?'number':'text',...(kind==='int'?{...o,step:1,required:true}:{}),value:v});
     f[k]=f[k]||(el.type==='checkbox'?{get:()=>el.checked,set:x=>el.checked=x}:kind==='int'?{get:()=>Number(el.value),set:x=>el.value=x,el}:{get:()=>el.value,set:x=>el.value=x});
-    const line=h('label',{className:'row'+(kind==='mush'?' mush':'')+(i===0&&kind==='bool'?' main':'')},h('span',{},t,d&&h('small',{},d)),show||el);
+    const line=h('label',{className:'row'+(kind==='mush'?' mush':'')+(i===0&&kind==='bool'?' main':'')},h('span',{},t,untested(k),d&&h('small',{},d)),show||el);
     return k==='train_luck'?[line,sum]:line});
   const total=()=>{if(!f.train_luck)return;const n=SPLIT.reduce((a,k)=>a+f[k].get(),0);sum.textContent=tr(`Verteilung zusammen: ${n} %`+(n===100?'':' – muss 100 % ergeben'));sum.className=n===100?'ok':'bad';return n};
   total();
@@ -388,7 +398,7 @@ const risky=out=>(out.spend_mushrooms||out.allow_dragon||out.max_beers_with_mush
 // A page with switch, settings, buttons and below that what is going on.
 const controlPage=(id,info)=>()=>{
   const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings),m=p.mush&&form(p.mush,S.config);
-  return[h('h2',{},p.title),live_(),p.late&&h('p',{className:'note'},h('b',{},'Noch nicht im echten Spiel getestet. '),'Nur mit nachgebauten Spielständen geprüft. Schau bei den ersten Läufen ins Protokoll.'),f.rows,
+  return[h('h2',{},p.title,untested(p.keys[0])),live_(),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Noch nicht im echten Spiel getestet. '),'Bei neuen Charakteren ist das deshalb aus. Sieh dir vor dem Einschalten die Vorschau an.'),f.rows,
    m&&h('div',{className:'mushbox'},h('h3',{},'Pilze'),h('p',{className:'dim'},'Gilt für alle Charaktere. Steht in keinem Preset und wird nie kopiert.'),m.rows),
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!f.ok()||m&&!m.ok())return;
@@ -399,7 +409,7 @@ const controlPage=(id,info)=>()=>{
      if(Object.keys(all).length&&!await send('config',all))return;
      dirty=false;say('Gespeichert.');load(true)},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
-   byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena:c.settings[p.keys[0]]),h('h3',{},'Aktueller Stand'),info()]};
+   preview(p.keys[0]),byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena:c.settings[p.keys[0]]),h('h3',{},'Aktueller Stand'),info()]};
 const GLOBAL=[['Spielen',['max_actions','max_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Dauerbetrieb',['daemon_check_minutes']],['Programm',['server','gui_port']],['Pilze',['spend_mushrooms','max_beers_with_mushrooms','allow_dragon']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
@@ -431,12 +441,16 @@ function accounts(){
 const me=()=>S.characters.find(c=>c.id===S.id);
 const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
 const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
+// Tested areas on or off, everything else off.
+const quick=(id,text,on)=>button(id,text,()=>{const c=me();if(ask(on?`Bei ${c.name} nur die getesteten Bereiche einschalten?`:`Bei ${c.name} alle Bereiche ausschalten?`))saved('characters',{ids:[c.id],settings:Object.fromEntries([...S.basic.map(k=>[k,on]),...S.experimental.map(k=>[k,false])])},'Gespeichert.')});
+const risks=()=>S.state?S.experimental.filter(k=>k!=='autoplay'&&me().settings[k]):[];
 function play(){
   const c=me(),cls=CLASS[c.class]||c.class,f=form(['goal','autoplay','order'],c.settings),others=S.characters.filter(x=>x.id!==c.id);
   const from=h('select',{id:'from'},others.map(x=>h('option',{value:x.id},label(x))));
   const to=others.map(x=>h('input',{type:'checkbox',id:'to_'+x.id,value:x.id,oninput:()=>dirty=true}));
   return[h('h2',{},'Ziel und Reihenfolge'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Alles Weitere stellst du auf der Seite des jeweiligen Bereichs ein.'),live_(),
    f.rows,h('div',{className:'tools save'},button('save','Speichern',()=>{const out=diff(f.read(),c.settings);if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}saved('characters',{ids:[c.id],settings:out},'Gespeichert.')},'go'),button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
+   h('h3',{},'Schnellwahl'),h('p',{className:'dim'},'Schaltet nur die Bereiche um, alle anderen Werte bleiben.'),h('div',{className:'tools'},quick('onlyBasic','Nur Basis',true),quick('allOff','Alles aus',false)),
    h('h3',{},'Alle Einstellungen auf einmal'),h('div',{className:'tools'},button('usePreset',`${cls}-Preset laden`,()=>ask(`Alle Einstellungen von ${c.name} durch das ${cls}-Preset ersetzen?`)&&saved('characters',{ids:[c.id],settings:presetOf(c.class)},'Preset geladen.')),
     button('asPreset',`Als ${cls}-Preset speichern`,()=>ask('Die gespeicherten Einstellungen als Preset für neue Charaktere dieser Klasse nehmen?')&&saved('preset',{class:c.class,settings:c.settings},'Preset gespeichert.')),
     others.length>0&&[h('label',{},'Kopieren von',from),button('copyFrom','Übernehmen',()=>ask(`Alle Einstellungen von ${c.name} ersetzen?`)&&saved('characters',{ids:[c.id],settings:S.characters.find(x=>x.id===from.value).settings},'Kopiert.'))]),
@@ -445,7 +459,7 @@ function play(){
     :h('p',{className:'dim'},'Bisher ist nur ein Charakter bekannt. Weitere erscheinen nach „Spielstand holen“.')]}
 function nonstop(){
   const list=S.characters,boxes=list.map(c=>h('input',{type:'checkbox',role:'switch',id:'auto_'+c.id,checked:c.settings.autoplay,oninput:()=>{dirty=true;document.getElementById('unsaved').hidden=false}})),f=form(['daemon_check_minutes'],S.config);
-  return[h('h2',{},'Dauerbetrieb'),h('p',{className:'dim'},'Der Bot spielt alle gewählten Charaktere nacheinander, bis du stoppst. Dazwischen schläft er, bis wieder etwas fertig ist.'),
+  return[h('h2',{},'Dauerbetrieb',untested('autoplay')),h('p',{className:'dim'},'Der Bot spielt alle gewählten Charaktere nacheinander, bis du stoppst. Dazwischen schläft er, bis wieder etwas fertig ist.'),
    h('p',{className:'note'},h('b',{},'Noch nicht im echten Spiel getestet. '),'Die Limits für einen normalen Start gelten hier nicht.'),
    h('div',{className:'tools'},button('daemonGo','Dauerbetrieb starten',async()=>{if(!ask('Der Bot spielt dann ohne Ende mit allen gewählten Charakteren, bis du stoppst. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('daemon')){say('Bot startet …');setTimeout(()=>load(true),2500)}},'go',S.running!=null||dirty||!list.some(c=>c.settings.autoplay&&loginOf(c.account).state!=='out')),
     button('daemonStop','Stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt',S.running==null)),
@@ -521,11 +535,12 @@ const MENU=[['Bot',[['overview','Übersicht'],['nonstop','Dauerbetrieb'],['plan'
 ['Später im Spiel',[['fortress','Festung'],['underworld','Unterwelt'],['pets','Haustiere'],['guild','Gilde'],['witch','Hexe'],['toilet','Arkane Toilette'],['idle','Arena-Manager']]]];
 const FREE=['accounts','log','settings','features','presets'];
 
-for(const[name,items]of MENU)menu.append(h('details',{open:true},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('i',{})))));
+for(const[name,items]of MENU)menu.append(h('details',{open:true},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
 function go(id){if(dirty&&!ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0}
 function draw(){
   if(!PAGES[page])page='overview';
   pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},`${x.name}, ${x.server}: `,status_(x.account)[1])));pick.hidden=!S.characters.length;
+  for(const b of document.querySelectorAll('#menu button')){const id=b.id.slice(4),k=id==='nonstop'?'autoplay':PAGE_OF[id]&&PAGE_OF[id].keys[0];b.querySelector('.exp').hidden=!S.experimental.includes(k)}
   version.textContent='sf-bot '+S.version;
   for(const b of menu.querySelectorAll('button'))b.toggleAttribute('aria-current',b.id==='nav_'+page);
   for(const[id,p]of Object.entries(PAGE_OF)){const m=document.getElementById('nav_'+id).lastChild,on=S.state&&me().settings[p.keys[0]];m.textContent=tr(S.state?on?'an':'aus':'');m.className=on?'on':''}
