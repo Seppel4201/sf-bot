@@ -63,6 +63,7 @@ input:invalid{border-color:var(--bad)}
 .row.tall{align-items:start}
 .sort{list-style:none;margin:0;padding:0}.sort li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:3px 0}
 .btn.small{min-height:30px;padding:2px 10px;font-size:13px}
+.mounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0}.pick{display:grid;gap:2px;text-align:left;font:inherit;font-size:13px;color:inherit;background:var(--soft);border:2px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}.pick b{font-size:17px}.pick:hover{border-color:var(--accent)}.pick.shroom{border-color:var(--bad)}.pick[aria-pressed=true]{background:var(--hover);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.pick .state_{font-weight:600;color:var(--link)}
 .mushbox{border:2px solid var(--bad);border-radius:8px;padding:4px 16px 8px;margin:22px 0}.mushbox h3{margin-top:12px;color:var(--bad)}
 .kind{border-bottom:1px solid var(--line)}.kind summary{cursor:pointer;padding:12px 0}.kind summary small{margin-left:10px;color:var(--dim)}.kind[open]{padding-bottom:14px}.kind>.row{margin-left:18px}.kind>p{margin:0 0 4px 18px}
 .several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
@@ -482,7 +483,7 @@ gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items',
 shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','shop_weapon','shop_magic','#Preis und Nutzen','buy_min_gain','buy_max_share','~buy_max_price',...SILVER]},
 potions:{title:'Tränke',area:'Items',keys:['drink_potions','buy_potions','#Welche Sorten?','potions']},
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
-mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best','~mount_renew_hours']},
+mount:{title:'Reittier',area:'Mount',keys:['mount','~mount_renew_hours'],extra:['mount_best']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','~hellevator_reserve','#Höllenangriff','hell_attack','hell_attack_plain','~hell_attack_fixed','#Leckereien','hellevator_treats','~hellevator_treat_price','~hellevator_treat_types']},
@@ -583,9 +584,9 @@ function mushrooms(){
    h('div',{className:'mushbox'},parts.map(([n,f])=>[h('h3',{},n),f.rows])),
    h('div',{className:'tools save'},button('save','Speichern',()=>allow(parts.map(x=>x[1])),'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
 // A page with switch, settings, buttons and below that what is going on.
-const controlPage=(id,info)=>()=>{
+const controlPage=(id,info,top)=>()=>{
   const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings,false,FIELD,c.class);
-  return[h('h2',{},p.title,untested(p.keys[0])),live_(),byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena&&c.settings.scrapbook:c.settings[p.keys[0]]),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),f.rows,
+  return[h('h2',{},p.title,untested(p.keys[0])),live_(),byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena&&c.settings.scrapbook:c.settings[p.keys[0]]),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),top?[f.rows[0],top(),f.rows.slice(1)]:f.rows,
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!f.ok())return;
      const mine=diff(f.read(),c.settings);
@@ -642,7 +643,7 @@ function play(){
 let presetClass=null;
 function presets(){
   const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],used=new Set();
-  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,x.keys])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
+  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,[...x.keys,...x.extra||[]]])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
   return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
    h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:async e=>{if(dirty&&!await ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
    parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(([,f])=>f.ok())&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
@@ -661,6 +662,23 @@ const doing=()=>{const a=S.state.tavern.current_action,[k,v]=typeof a==='string'
 const milestone=l=>{for(let x=1;;x*=10)for(const m of[25,50,100])if(m*x>l)return m*x};
 // The big numbers of the arena manager come as a sign and 32 bit digits, the lowest first.
 const big=n=>{const x=n[1].reduceRight((a,d)=>a*2**32+d,0)*n[0];return x<1e6?num(x):x<1e15?x.toLocaleString(LANG==='de'?'de-DE':'en-GB',{notation:'compact',maximumFractionDigits:2}):x.toExponential(2).replace('.',LANG==='de'?',':'.').replace('e+',' × 10^')};
+const mounted_=()=>{const c=C();return c.mount?`Gerade gemietet: ${tr(MOUNT[c.mount]||c.mount)} bis ${when(c.mount_end)}`:'Gerade ist kein Reittier gemietet.'};
+// All four in one place: name, gold, mushrooms, shorter travel in percent.
+const MOUNTS=[['Cow',100,0,10],['Horse',500,0,20],['Tiger',1000,1,30],['Dragon',0,25,50]];
+async function takeMount(m,cost){
+  const c=me(),now=c.mushrooms_paid;
+  if(!cost){
+    if(now.mount!=='no'&&!await send('mushrooms',{id:c.id,changes:{mount:'no'}}))return;
+    return saved('characters',{ids:[c.id],settings:{mount_best:m.toLowerCase()}},'Gespeichert.')}
+  const budget=Math.max(now.per_day,cost),others=Object.keys(now).filter(k=>now[k]>0&&!['per_day','keep','finish_max','mount'].includes(k)).map(k=>tr(MUSH[k][0]));
+  if(!await ask([tr(`${tr(MOUNT[m])} mieten kostet ${cost} Pilze, alle 14 Tage neu, solange es ausgewählt ist.`),budget>now.per_day&&tr(`Das Pilz-Budget von ${c.name} steigt dafür von ${num(now.per_day)} auf ${num(budget)} am Tag.`),budget>now.per_day&&others.length>0&&tr('Es gilt dann auch für: ')+others.join(', ')+'.',tr(`Unter ${num(now.keep)} Pilze geht der Bot nie.`),tr('Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?')].filter(Boolean).join(' ')))return;
+  return saved('mushrooms',{id:c.id,changes:{mount:m.toLowerCase(),per_day:budget}},'Gespeichert.')}
+const mountPick=()=>{const c=C(),s=me().settings,p=me().mushrooms_paid,paid=p.mount!=='no',want=paid?p.mount:s.mount_best;
+  return[h('h3',{id:'set_mount_best'},'Welches Reittier soll der Bot mieten?'),
+   h('div',{className:'mounts',id:'set_m_mount',role:'group','aria-label':'Welches Reittier soll der Bot mieten?'},MOUNTS.map(([m,g,n,t])=>h('button',{type:'button',id:'take_'+m,className:'pick'+(n?' shroom':''),'aria-pressed':String(want===m.toLowerCase()),onclick:()=>takeMount(m,n)},
+     h('b',{},MOUNT[m]),h('span',{},[g&&gold(g)+' Gold',n&&(n===1?'1 Pilz':n+' Pilze')].filter(Boolean).map(x=>tr(x)).join(' + ')),h('span',{},`Reisezeit −${t} %`),n>0&&h('span',{className:'bad'},'Kostet Pilze'),h('span',{className:'state_'},[want===m.toLowerCase()&&'Ausgewählt',c.mount===m&&'Gerade gemietet'].filter(Boolean).map(x=>tr(x)).join(', ')||'\u00a0')))),
+   paid&&(p.per_day<(p.mount==='tiger'?1:25)||c.mushrooms-(p.mount==='tiger'?1:25)<p.keep)&&h('p',{className:'note alarm'},`Dafür reichen die Pilze oder die Grenzen gerade nicht. Der Bot nimmt solange: ${tr(MOUNT[s.mount_best==='cow'?'Cow':'Horse'])}.`),
+   h('p',{className:'dim'},'Miete für 14 Tage. Ein anderes Reittier mietet der Bot erst, wenn das jetzige abgelaufen ist, sonst verfällt der Rest. Reicht das Gold fürs Pferd nicht, nimmt er die Kuh. Im Spiel heißen und aussehen die Tiere je nach Volk anders.')]};
 const PAGES={
 overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
  control(),
@@ -678,13 +696,8 @@ gems:controlPage('gems',()=>{const legend=[...loose().map(i=>typ(i)[1]),...Objec
  h('h3',{},'Sockel'),table(['Platz','Item','Stein'],gemRows()),h('h3',{},'Steine im Rucksack'),table(['Stein'],loose().map(i=>[itemName(i)]),'Keine Steine im Rucksack.'),
  h('p',{className:'dim'},'Legendäre Steine zählen wie Hauptattribut plus Ausdauer. Items mit legendärem Stein verkauft der Bot nie.')]}),
 potions:controlPage('potions',()=>potions()),
-mount:controlPage('mount',()=>{const c=C(),p=me().mushrooms_paid,f=form(['mount','per_day','keep'],p,false,MUSH,'','m_');
-  return[h('p',{id:'mounted'},c.mount?`${MOUNT[c.mount]||c.mount} bis ${when(c.mount_end)}`:'Kein Reittier'),
-   h('h3',{},'Alle vier Reittiere'),table(['Reittier','#Gold','#Pilze','#Reisezeit'],[['Cow',100,0,10],['Horse',500,0,20],['Tiger',1000,1,30],['Dragon',0,25,50]].map(([m,g,n,t])=>[[MOUNT[m],c.mount===m&&' ✓'],g?gold(g):'–',n||'–',`−${t} %`])),
-   h('p',{className:'dim'},'Miete für 14 Tage. Im Spiel heißen und aussehen die Tiere je nach Volk anders. Das Reittier für Pilze mietet der Bot erst, wenn das alte abgelaufen ist, sonst verfällt der Rest.'),
-   h('div',{className:'mushbox'},h('h3',{},'Reittier für Pilze'),
-    h('p',{},h('b',{},p.mount==='no'||!p.per_day?'Der Bot mietet kein Reittier für Pilze. ':`Der Bot darf mieten: ${tr(MUSH.mount[3][p.mount])}. `),p.mount!=='no'&&p.per_day<(p.mount==='tiger'?1:25)?'Das Budget am Tag reicht dafür nicht.':'Es zählt zum Pilz-Budget. Gilt nur für diesen Charakter, kein Preset ändert es.'),
-    f.rows,h('div',{className:'tools'},button('mountPaid','Reittier für Pilze speichern',()=>allow([f]),''))),]}),
+mount:controlPage('mount',()=>{const p=me().mushrooms_paid,f=form(['per_day','keep'],p,false,MUSH,'','m_');
+  return[h('p',{},mounted_()),h('div',{className:'mushbox'},h('h3',{},'Pilz-Grenzen'),h('p',{className:'dim'},'Gelten für alles, was der Bot mit Pilzen bezahlt.'),f.rows,h('div',{className:'tools'},button('mountPaid','Pilz-Grenzen speichern',()=>allow([f]),'')))]},mountPick),
 quests:controlPage('quests',()=>{const t=S.state.tavern;return[tavernFacts(),table(['Ort','#XP','#Gold','#Dauer','Item'],t.quests.map(q=>[q.location_id,num(q.base_experience),gold(q.base_silver),q.base_length+' s',q.item?itemName(q.item):'–']))]}),
 expeditions:controlPage('expeditions',()=>[tavernFacts(),table(['Ziel','#Dauer'],S.state.tavern.expeditions.available.map(x=>[name_(x.target),x.thirst_for_adventure_sec+' s']),'Keine Expeditionen.')]),
 guard:controlPage('guard',()=>tavernFacts()),
@@ -732,7 +745,7 @@ function findable(){
   const fields=(id,keys,from,pre='')=>{for(const mark of keys){const k=mark.replace('~','');if(mark[0]==='#'||!from[k]||seen.has(id+pre+k))continue;seen.add(id+pre+k);const[t,d,kind,o]=from[k];
     add(titleOf(k,t,cls),id,d,{go:id,ids:['set_'+pre+k]},/^(set|sel|order)$/.test(kind)&&o?Object.values(o):[])}};
   fields('play',PLAY,FIELD);
-  for(const[id,p]of Object.entries(PAGE_OF))fields(id,p.keys,FIELD);
+  for(const[id,p]of Object.entries(PAGE_OF))fields(id,[...p.keys,...p.extra||[]],FIELD);
   for(const[,keys]of MUSH_PARTS)fields('mushrooms',keys,MUSH);
   fields('mount',['mount'],MUSH,'m_');
   for(const[,keys]of GLOBAL)fields('settings',keys,FIELD);

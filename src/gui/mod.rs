@@ -12,7 +12,7 @@ use crate::{
 use anyhow::{bail, ensure, Context, Result};
 use axum::{
     extract::{Query, Request},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -878,7 +878,13 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
         .route("/api/window", post(window))
-        .layer(middleware::from_fn(guard));
+        .layer(middleware::from_fn(guard))
+        // A new version must never show the page of the old one.
+        .layer(middleware::map_response(|mut r: Response| async {
+            r.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            r
+        }));
     let wanted = Config::load()?.gui_port;
     // Only this computer can connect. The same port each time keeps the choice
     // of language and colors, but a taken one is no problem.
