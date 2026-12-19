@@ -34,14 +34,15 @@ pub fn decide(gs: &GameState, play: &Settings, mem: &Memory, now: DateTime<Local
             Command::CollectAdventsCalendar,
         );
     }
-    // Without a spin today there is no timer. The wheel can be locked as well
-    // then, so a refusal counts. This payment never costs anything.
+    // Without a spin today there is no timer, but a locked wheel looks the same.
+    // Seen live: at level 4 without coins the server refuses the spin, every
+    // older character owns coins. This payment never costs anything.
     let spin = Command::SpinWheelOfFortune {
         payment: FortunePayment::FreeTurn,
     };
     let free = match s.wheel.next_free_spin {
         Some(t) => timer_done(t, now),
-        None => s.wheel.spins_today == 0,
+        None => s.wheel.spins_today == 0 && s.wheel.lucky_coins > 0,
     };
     if play.reward_wheel && free && !mem.refused(&spin) {
         return act("Free spin on the wheel", spin);
@@ -110,6 +111,8 @@ mod tests {
             Decision::Do(a) => Some(a.command),
             _ => None,
         };
+        assert_eq!(step(&gs, &mem), None);
+        gs.specials.wheel.lucky_coins = 5;
         assert_eq!(step(&gs, &mem), Some(spin.clone()));
         mem.refused.push(spin.clone());
         assert_eq!(step(&gs, &mem), None);
