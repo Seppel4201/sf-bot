@@ -5,10 +5,9 @@
 # Empty = all characters of all accounts.
 server = ""
 
-# Safety switches
+# Safety
 spend_mushrooms = false     # never spend mushrooms unless explicitly allowed
 max_beers_with_mushrooms = 0
-dry_run = true              # log what would happen, send no game actions
 
 # Human-like pacing
 min_delay_secs = 3

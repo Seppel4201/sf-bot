@@ -65,6 +65,8 @@ input:invalid{border-color:var(--bad)}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
 .tools label{font-size:13px;color:var(--dim)}.tools input{display:block;width:130px}
 .note{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:12px 14px;margin:14px 0}
+#acc{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--dim)}#acc span{min-width:0;overflow-wrap:anywhere}
+.alarm{border:2px solid var(--bad)}.again{display:flex;gap:8px;min-width:220px}.again .btn,td>.btn{flex:none;white-space:nowrap}#acc{padding:0 10px}#acc .btn{width:auto;flex:none;text-align:center;margin:0}
 #msg{position:fixed;right:20px;bottom:20px;background:var(--ink);color:var(--bg);border-left:5px solid var(--accent);padding:12px 16px;border-radius:8px;max-width:420px}
 #msg:empty{display:none}
 @media(max-width:720px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{max-height:38vh}#view,#bar{padding-inline:16px}.row{grid-template-columns:minmax(0,1fr) 150px}.row.tall{grid-template-columns:minmax(0,1fr)}}
@@ -72,7 +74,7 @@ input:invalid{border-color:var(--bad)}
 <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||''</script>
 </head>
 <body>
-<nav aria-label="Menü"><h1>SF-Bot</h1><p class="who" id="who">Lade …</p><select id="pick" aria-label="Charakter"></select><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><div id="menu"></div></nav>
+<nav aria-label="Menü"><h1>SF-Bot</h1><p class="who" id="who">Lade …</p><select id="pick" aria-label="Charakter"></select><div id="acc"></div><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><div id="menu"></div></nav>
 <main><div id="bar"></div><div id="view" tabindex="-1"></div></main>
 <div id="msg" role="status"></div>
 <script src="/lang.js"></script>
@@ -109,27 +111,49 @@ const planOf=m=>S.plan.find(p=>p.module===m);
 const next=m=>{const p=planOf(m);return h('p',{className:'note'},h('b',{},KIND[p.kind],': '),be(p.text),p.until?` (bis ${when(p.until)})`:'')};
 const meter=(v,max)=>h('div',{className:'meter'},h('i',{style:`width:${Math.min(100,max?100*v/max:0)}%`}));
 
-async function send(path,body){try{const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-SF-Bot':'1'},body:JSON.stringify(body||{})});if(!r.ok)throw Error(await r.text());return true}catch(e){say('Fehler: '+be(e.message));return false}}
+async function send(path,body,quiet){try{const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-SF-Bot':'1'},body:JSON.stringify(body||{})});if(!r.ok)throw Error(await r.text());return await r.json()}catch(e){if(quiet)return{error:e.message};say('Fehler: '+be(e.message));return false}}
 const ask=t=>confirm(tr(t));
 let timer;const say=t=>{msg.textContent=tr(t);clearTimeout(timer);timer=setTimeout(()=>msg.textContent='',6000)};
 
 const who_=()=>S.state?C().name:'deinem Charakter';
 function control(){
-  const live=!S.config.dry_run,c=S.config,lim=[c.max_actions&&num(c.max_actions)+' Aktionen',c.max_minutes&&num(c.max_minutes)+' Minuten'].filter(Boolean).join(' oder ');
+  const c=S.config,lim=[c.max_actions&&num(c.max_actions)+' Aktionen',c.max_minutes&&num(c.max_minutes)+' Minuten'].filter(Boolean).join(' oder ');
   return[h('div',{className:'tools'},
-    h('button',{id:'go',className:'btn go',disabled:S.running!=null||!live||!S.state,onclick:async()=>{if(!ask('Der Bot spielt jetzt wirklich mit '+who_()+'. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('start',{character:S.id})){say('Bot startet …');setTimeout(load,2500)}}},'Bot starten'),
+    h('button',{id:'go',className:'btn go',disabled:S.running!=null||!S.state||isOut(),onclick:async()=>{if(!ask('Der Bot spielt jetzt wirklich mit '+who_()+'. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('start',{character:S.id})){say('Bot startet …');setTimeout(load,2500)}}},'Bot starten'),
     h('button',{id:'halt',className:'btn halt',disabled:S.running==null,onclick:async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(load,1500)}}},'Stoppen'),
     h('button',{id:'fresh',className:'btn',disabled:S.running!=null,onclick:async()=>{if(await send('refresh')){say('Spielstand wird geholt …');setTimeout(load,5000)}}},'Spielstand holen')),
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Ein Start läuft ohne Limit, bis du stoppst. ',button('toLimits','Limits ändern',()=>go('settings'),'small')),
-   !live&&dryNote(),
+   accountNote(),
    h('p',{className:'dim'},'Während der Bot läuft, das Spiel nicht im Browser öffnen, sonst fliegt einer von beiden raus.')]}
-const dryNote=()=>h('p',{className:'note'},h('b',{},'Trockenlauf ist an. '),'Der Bot spielt nicht, auch keine einzelnen Schritte. ',button('toDry','Zu den Einstellungen',()=>go('settings'),'small'));
-// One area by hand. The server still checks dry run and the allow list.
+// The last login of an account. Empty if there was none yet.
+const loginOf=id=>S.logins[id]||{};
+const myAccount=()=>S.state?me().account:S.config.accounts.length?idOf(S.config.accounts[0]):'';
+const isOut=()=>{const id=myAccount();return loginOf(id).state==='out'||!S.config.accounts.some(a=>idOf(a)===id)};
+const loginText=id=>{const l=loginOf(id);return l.state==='out'?'abgemeldet':l.state==='error'?be(l.text):l.state==='ok'?'angemeldet':'noch nicht geprüft'};
+function accountNote(){
+  const id=myAccount(),l=loginOf(id);if(!id)return;
+  if(isOut())return h('p',{className:'note'},h('b',{},'Abgemeldet. '),'Der Bot kann mit diesem Account nicht spielen. ',button('toLogin','Anmelden',()=>go('accounts'),'small'));
+  if(l.state==='error')return h('p',{className:'note alarm'},h('b',{},'Problem mit dem Login: '),be(l.text),` (${when(l.at)}) `,button('toLogin','Zu den Accounts',()=>go('accounts'),'small'))}
+async function logOut(id){
+  if(!ask(`${id} abmelden? Ein laufender Bot wird gestoppt und das gespeicherte Passwort gelöscht. Einstellungen bleiben.`))return;
+  say('Wird abgemeldet …');if(await send('logout',{id})){dirty=false;loginResult=null;say('Abgemeldet.');load(true)}}
+let loginResult=null;
+const resultBox=()=>h('p',{id:'loginResult',role:'status',className:'note'+(loginResult&&!loginResult.ok?' alarm':''),hidden:!loginResult},loginResult&&[h('b',{},loginResult.title),' ',loginResult.text]);
+// On success the page is drawn again, on an error what was typed stays.
+async function logIn(account,pw){
+  const show=r=>{loginResult=r;const old=document.getElementById('loginResult');if(old)old.replaceWith(resultBox())};
+  const all=[...document.querySelectorAll('#view button,#view input,#view select')].filter(e=>!e.disabled);
+  show({ok:true,title:'Anmeldung läuft …',text:''});for(const e of all)e.disabled=true;
+  const a=await send('login',{account,password:pw.value},true);
+  for(const e of all)e.disabled=false;pw.value='';
+  if(a.error){show({title:'Anmeldung fehlgeschlagen:',text:be(a.error)});pw.focus();return}
+  dirty=false;loginResult={ok:true,title:'Angemeldet. Gefundene Charaktere:',text:a.characters.join(', ')};load(true);setTimeout(load,6000);setTimeout(load,15000)}
+// One area by hand. The server still checks the allow list.
 function byHand(module,on){
-  const p=planOf(module),off=S.running!=null||S.config.dry_run||!on,run=once=>async()=>{
+  const p=planOf(module),off=S.running!=null||isOut()||!on,run=once=>async()=>{
     if(!ask(once?`Jetzt wirklich einen Schritt spielen (${MOD[module]})? Geplant: ${be(p.text)}`:`Jetzt wirklich alles Fällige spielen (${MOD[module]})? Das kann mehrere Schritte und Silber kosten.`))return;
     if(await send('start',{character:S.id,only:module,once})){say('Wird ausgeführt …');setTimeout(()=>load(true),4000);setTimeout(()=>load(true),15000)}};
-  return[h('h3',{},'Von Hand'),next(module),S.config.dry_run&&dryNote(),
+  return[h('h3',{},'Von Hand'),next(module),accountNote(),
    h('div',{className:'tools'},button('once','Nächsten Schritt ausführen',run(true),'',off||p.kind!=='do'),button('allDue','Alles Fällige erledigen',run(false),'',off||p.kind!=='do'))]}
 const logBox=n=>h('pre',{id:'log'},S.log.slice(0,n).map(beLog).join('\n')||tr('Noch kein Protokoll.'));
 
@@ -158,6 +182,7 @@ const FEATURES=[
 ['Hellevator','teil','Event. Kämpft mit Schlüsselkarten und holt Truhen. Leckereien und Höllenangriff fehlen. Nicht live getestet.'],
 ['Weltboss','teil','Event. Ziel, Katapult, Verbesserungen, Geschosse, Truhen. Nicht live getestet.'],
 ['Einstellungen pro Charakter','ja','Jeder Bereich hat einen Schalter und eigene Werte. Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
+['Login-Prüfung und Abmelden','ja','Prüft Name und Passwort sofort und zeigt den Grund, wenn es nicht klappt. Abmelden löscht das Passwort, die Einstellungen bleiben.'],
 ['Dauerbetrieb','teil','Spielt mehrere Charaktere nacheinander und schläft dazwischen. Weicht aus, wenn du selbst spielst. Nicht live getestet.'],
 ['Sammelalbum','teil','Bevorzugt Arena-Gegner mit fehlenden Items. Nicht live getestet.']];
 
@@ -251,7 +276,7 @@ world_boss_reserve:['Katalysatoren aufheben','Für das nächste Katapult','int',
 legendary:['Legendary Dungeon spielen','Ab Level 50. Heilt nie mit Pilzen, sondern wartet.','bool'],
 legendary_min_hp:['Kämpfen ab Lebenspunkten','Darunter flieht der Bot vor Monstern und meidet Fallen','pct',{min:1,max:100}],
 // From here on for all characters.
-dry_run:['Trockenlauf','An: der Bot sendet keine Spielaktionen.','bool'],server:['Server','Leer heißt alle Charaktere','text'],
+server:['Server','Leer heißt alle Charaktere','text'],
 max_actions:['Ein Start endet nach (Aktionen)','0 heißt ohne Limit','int',{min:0,max:100000}],max_minutes:['Ein Start endet nach (Minuten)','0 heißt ohne Limit','int',{min:0,max:100000}],
 min_delay_secs:['Kürzeste Pause (Sekunden)','Zwischen zwei Aktionen, mindestens 3','int',{min:3,max:600}],max_delay_secs:['Längste Pause (Sekunden)','','int',{min:3,max:600}],
 sleep_from_hour:['Nachtpause ab (Uhr)','','int',{min:0,max:23}],sleep_to_hour:['Nachtpause bis (Uhr)','Gleiche Zeit heißt keine Pause','int',{min:0,max:23}],
@@ -337,7 +362,7 @@ const controlPage=(id,info)=>()=>{
      dirty=false;say('Gespeichert.');load(true)},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
    byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena:c.settings[p.keys[0]]),h('h3',{},'Aktueller Stand'),info()]};
-const GLOBAL=[['Spielen',['dry_run','max_actions','max_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Dauerbetrieb',['daemon_check_minutes']],['Programm',['server','gui_port']],['Pilze',['spend_mushrooms','max_beers_with_mushrooms','allow_dragon']]];
+const GLOBAL=[['Spielen',['max_actions','max_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Dauerbetrieb',['daemon_check_minutes']],['Programm',['server','gui_port']],['Pilze',['spend_mushrooms','max_beers_with_mushrooms','allow_dragon']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
   return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live_(),
@@ -346,7 +371,6 @@ function settings(){
      const out=diff(Object.assign({},...parts.map(([,f])=>f.read())),S.config);
      if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
      if(risky(out))return;
-     if(out.dry_run===false&&!ask('Trockenlauf ausschalten? Danach kann der Bot echt spielen.'))return;
      saved('config',out,'Gespeichert.')},'go'),unsaved())]}
 const idOf=a=>a.type==='local'?a.name+'@'+a.server:a.name;
 function accounts(){
@@ -355,15 +379,15 @@ function accounts(){
   const where=h('label',{className:'row',hidden:true},h('span',{},'Server',h('small',{},'Steht in der Adresszeile, wenn du im Spiel bist')),server);
   const type=h('select',{id:'accType',disabled:off,onchange:()=>{where.hidden=type.value!=='local';dirty=true}},h('option',{value:'sf'},'S&F-Account'),h('option',{value:'local'},'Lokaler Account'));
   return[h('h2',{},'Accounts'),h('p',{className:'dim'},'Passwörter liegen im Passwortspeicher deines Systems, nie in einer Datei.'),halted(),
-   table(['Name','Art','Server',''],list.map(a=>[a.name,a.type==='local'?'Lokal':'S&F-Account',a.server||'alle',button('rm_'+idOf(a),'Entfernen',()=>ask(`Account ${idOf(a)} und sein gespeichertes Passwort entfernen?`)&&saved('account/remove',{id:idOf(a)},'Entfernt.'),'',off)]),'Noch kein Account. Füge unten deinen ersten hinzu.'),
+   resultBox(),table(['Name','Art','Server','Status','',''],list.map(a=>{const id=idOf(a),out=loginOf(id).state==='out';
+     const again=h('input',{...on,id:'pw_'+id,type:'password',autocomplete:'current-password',placeholder:'Passwort','aria-label':'Passwort',onkeydown:e=>{if(e.key==='Enter')logIn(a,again)}});
+     return[a.name,a.type==='local'?'Lokal':'S&F-Account',a.server||'alle',h('span',{className:loginOf(id).state==='error'?'bad':''},loginText(id)),
+      out?h('div',{className:'again'},again,button('in_'+id,'Anmelden',()=>logIn(a,again),'go small',off)):button('out_'+id,'Abmelden',()=>logOut(id),'small'),button('rm_'+id,'Account entfernen',()=>ask(`Account ${id} und sein gespeichertes Passwort entfernen?`)&&saved('account/remove',{id},'Entfernt.'),'small',off)]}),'Noch kein Account. Füge unten deinen ersten hinzu.'),
    h('h3',{},'Account hinzufügen oder Passwort ändern'),
    h('label',{className:'row'},h('span',{},'Art',h('small',{},'Ein S&F-Account enthält alle Charaktere, ein lokaler gilt nur auf einem Server')),type),
    h('label',{className:'row'},h('span',{},'Name',h('small',{},'Bei lokalen Accounts der Charaktername')),name),where,
    h('label',{className:'row'},h('span',{},'Passwort'),pw),
-   h('div',{className:'tools'},button('addAccount','Speichern',async()=>{
-     const password=pw.value,account={name:name.value,type:type.value,server:type.value==='local'?server.value:''};
-     if(!await send('account',{account,password}))return;
-     pw.value='';dirty=false;say('Gespeichert. Hole jetzt den Spielstand.');load(true)},'go',off),
+   h('div',{className:'tools'},button('addAccount','Anmelden',()=>logIn({name:name.value,type:type.value,server:type.value==='local'?server.value:''},pw),'go',off),
     button('accRefresh','Spielstand holen',async()=>{if(await send('refresh')){say('Spielstand wird geholt …');setTimeout(load,5000)}},'',off||!list.length))]}
 const me=()=>S.characters.find(c=>c.id===S.id);
 const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
@@ -384,9 +408,9 @@ function nonstop(){
   const list=S.characters,boxes=list.map(c=>h('input',{type:'checkbox',role:'switch',id:'auto_'+c.id,checked:c.settings.autoplay,oninput:()=>{dirty=true;document.getElementById('unsaved').hidden=false}})),f=form(['daemon_check_minutes'],S.config);
   return[h('h2',{},'Dauerbetrieb'),h('p',{className:'dim'},'Der Bot spielt alle gewählten Charaktere nacheinander, bis du stoppst. Dazwischen schläft er, bis wieder etwas fertig ist.'),
    h('p',{className:'note'},h('b',{},'Noch nicht im echten Spiel getestet. '),'Die Limits für einen normalen Start gelten hier nicht.'),
-   h('div',{className:'tools'},button('daemonGo','Dauerbetrieb starten',async()=>{if(!ask('Der Bot spielt dann ohne Ende mit allen gewählten Charakteren, bis du stoppst. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('daemon')){say('Bot startet …');setTimeout(()=>load(true),2500)}},'go',S.running!=null||S.config.dry_run||dirty||!list.some(c=>c.settings.autoplay)),
+   h('div',{className:'tools'},button('daemonGo','Dauerbetrieb starten',async()=>{if(!ask('Der Bot spielt dann ohne Ende mit allen gewählten Charakteren, bis du stoppst. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('daemon')){say('Bot startet …');setTimeout(()=>load(true),2500)}},'go',S.running!=null||dirty||!list.some(c=>c.settings.autoplay&&loginOf(c.account).state!=='out')),
     button('daemonStop','Stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt',S.running==null)),
-   S.config.dry_run&&dryNote(),h('h3',{},'Wer spielt mit?'),list.map((c,i)=>h('label',{className:'row'},h('span',{},label(c)),boxes[i])),f.rows,
+   h('h3',{},'Wer spielt mit?'),list.map((c,i)=>h('label',{className:'row'},h('span',{},label(c)),boxes[i])),f.rows,
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!f.ok())return;
      for(const on of[true,false]){const ids=list.filter((c,i)=>boxes[i].checked===on&&c.settings.autoplay!==on).map(c=>c.id);if(ids.length&&!await send('characters',{ids,settings:{autoplay:on}}))return}
@@ -456,11 +480,12 @@ function go(id){if(dirty&&!ask('Änderungen verwerfen?'))return;dirty=false;page
 function draw(){
   if(!PAGES[page])page='overview';
   pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},label(x))));pick.hidden=!S.characters.length;
+  const mine=myAccount();acc.replaceChildren(...(mine?[h('span',{className:loginOf(mine).state==='error'?'bad':''},mine+': ',loginText(mine)),isOut()?button('navIn','Anmelden',()=>go('accounts'),'small'):button('navOut','Abmelden',()=>logOut(mine),'small')]:[]));
   for(const b of menu.querySelectorAll('button'))b.toggleAttribute('aria-current',b.id==='nav_'+page);
   for(const[id,p]of Object.entries(PAGE_OF)){const m=document.getElementById('nav_'+id).lastChild,on=S.state&&me().settings[p.keys[0]];m.textContent=tr(S.state?on?'an':'aus':'');m.className=on?'on':''}
   const c=S.state&&C();
   who.textContent=tr(c?`${c.name}, Level ${c.level}`:'Noch kein Spielstand');
-  bar.replaceChildren(h('span',{className:'dot '+(S.running!=null?'ok':'dim')},S.running!=null?'Bot läuft'+(S.running?' mit '+S.running.split('_').slice(1).join('_'):''):'Bot steht'),h('span',{className:S.config.dry_run?'':'bad'},S.config.dry_run?'Trockenlauf':'Live-Modus'),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},num(c.silver)),' Silber'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[]));
+  bar.replaceChildren(h('span',{className:'dot '+(S.running!=null?'ok':'dim')},S.running!=null?'Bot läuft'+(S.running?' mit '+S.running.split('_').slice(1).join('_'):''):'Bot steht'),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},num(c.silver)),' Silber'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[]));
   const top=view.scrollTop,focus=document.activeElement&&document.activeElement.id;
   view.replaceChildren(...[!c&&!FREE.includes(page)?S.config.accounts.length?[h('h2',{},'Noch kein Spielstand'),h('p',{},'Hole ihn einmal, dann füllen sich die Seiten.'),control(),h('h3',{},'Letzte Meldungen'),logBox(12)]:accounts():PAGES[page]()].flat(9).filter(Boolean));
   view.scrollTop=top;if(focus&&document.getElementById(focus))document.getElementById(focus).focus({preventScroll:true});

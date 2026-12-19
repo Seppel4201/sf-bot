@@ -1,7 +1,7 @@
 # Start with the computer
 
 These are examples. The bot never installs them. Try `sf-bot daemon` by hand first and watch the log.
-The daemon needs `dry_run = false`, otherwise it only waits. It has no action or time limit.
+The daemon has no action or time limit.
 
 All examples run as your own user after you log in, because the password is in your keyring.
 To stop the bot, use **Stop** in the GUI. It starts again the next time you log in.

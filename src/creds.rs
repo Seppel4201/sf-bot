@@ -110,6 +110,10 @@ fn write(service: &str, account: &str, password: &str) -> Result<()> {
 fn remove(service: &str, account: &str) -> Result<()> {
     // Fails if there is none, which is fine.
     security(&["delete-generic-password", "-s", service, "-a", account])?;
+    let left = security(&["find-generic-password", "-s", service, "-a", account])?;
+    if left.status.success() {
+        bail!("could not delete the password");
+    }
     Ok(())
 }
 

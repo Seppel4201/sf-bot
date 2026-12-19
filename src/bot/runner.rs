@@ -1,6 +1,7 @@
 //! The live loop: pick an action, pause, send it, check what it did.
+
 use super::{decide, is_allowed, next_action, training, Action, Decision, Lure, Memory, Module};
-use crate::config::Config;
+use crate::{config::Config, login::Problem};
 use anyhow::bail;
 use chrono::Local;
 use sf_api::{
@@ -67,16 +68,6 @@ pub struct Limits {
     /// someone else is logged in.
     pub visit: bool,
 }
-
-/// Trouble with the server or the login. Trying again later can help.
-#[derive(Debug)]
-pub struct Retry(pub String);
-impl std::fmt::Display for Retry {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-impl std::error::Error for Retry {}
 
 /// The server ends the old session when the same character logs in elsewhere.
 fn is_conflict(error: &str) -> bool {
@@ -384,9 +375,6 @@ pub async fn run_with<G: Game>(
 ) -> anyhow::Result<Option<chrono::DateTime<Local>>> {
     let mut on_disk = cfg.clone();
     let mut broken = false;
-    if cfg.dry_run {
-        bail!("`run` plays for real. Set dry_run = false in config.toml first");
-    }
     let started = Instant::now();
     let time_left = || match limits.max_minutes {
         Some(m) => Duration::from_secs(m * 60).saturating_sub(started.elapsed()),
@@ -422,10 +410,6 @@ pub async fn run_with<G: Game>(
             }
             _ => {}
         }
-        if on_disk.dry_run {
-            log("Dry run was switched on, stopping");
-            return Ok(None);
-        }
         let mut cfg = on_disk.clone();
         // A step by hand does not wait for the morning.
         if limits.only.is_some() {
@@ -439,10 +423,16 @@ pub async fn run_with<G: Game>(
                 error_row += 1;
                 log(&format!("Update failed: {e}"));
                 if limits.visit {
-                    return Err(Retry("someone else may be logged in".into()).into());
+                    return Err(Problem::Conflict.into());
                 }
                 if error_row >= 2 {
-                    return Err(Retry("server errors keep coming, stopping".into()).into());
+                    let conflict = is_conflict(&e);
+                    return Err(if conflict {
+                        Problem::Conflict
+                    } else {
+                        Problem::Errors
+                    }
+                    .into());
                 }
                 sleep(Duration::from_secs(60).min(time_left())).await;
                 continue;
@@ -514,10 +504,10 @@ pub async fn run_with<G: Game>(
                             mem.disabled.insert(module);
                         }
                         if limits.visit && is_conflict(&e) {
-                            return Err(Retry("someone else may be logged in".into()).into());
+                            return Err(Problem::Conflict.into());
                         }
                         if error_row >= 3 {
-                            return Err(Retry("server errors keep coming, stopping".into()).into());
+                            return Err(Problem::Errors.into());
                         }
                         // The same command may be right after a new login.
                         last = None;
@@ -682,10 +672,7 @@ mod tests {
         }
     }
     fn live() -> Config {
-        Config {
-            dry_run: false,
-            ..cfg()
-        }
+        Config { ..cfg() }
     }
     fn limits(actions: u32, minutes: u64) -> Limits {
         Limits {
@@ -726,14 +713,14 @@ mod tests {
         let mut g = Fake::new();
         g.fail = |_| true;
         let e = run_with(&mut g, &cfg, visit, &mut mem).await.unwrap_err();
-        assert!(e.is::<Retry>());
+        assert!(e.is::<Problem>());
         assert_eq!(g.sent.len(), 1);
 
         // Lost mushrooms are no reason to try again.
         let mut g = Fake::new();
         g.eat_mushroom = true;
         let e = run_with(&mut g, &live(), visit, &mut Memory::default()).await;
-        assert!(!e.unwrap_err().is::<Retry>());
+        assert!(!e.unwrap_err().is::<Problem>());
     }
 
     /// The state does not tell every requirement of the late areas, so the bot
@@ -806,7 +793,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn stops_on_a_dead_server_a_lost_mushroom_and_in_dry_run() {
+    async fn stops_on_a_dead_server_and_a_lost_mushroom() {
         let mut g = Fake::new();
         g.fail = |_| true;
         assert!(run(&mut g, &live(), limits(50, 600)).await.is_err());
@@ -816,10 +803,6 @@ mod tests {
         g.eat_mushroom = true;
         assert!(run(&mut g, &live(), limits(50, 600)).await.is_err());
         assert_eq!(g.sent.len(), 1);
-
-        let mut g = Fake::new();
-        assert!(run(&mut g, &cfg(), limits(50, 600)).await.is_err());
-        assert!(g.sent.is_empty());
     }
 
     #[tokio::test(start_paused = true)]
@@ -890,12 +873,6 @@ mod tests {
         g.edit = Some((0, new));
         run(&mut g, &live(), limits(30, 600)).await.unwrap();
         assert_eq!(g.count(is_training), 0);
-
-        // Dry run ends a live run.
-        let mut g = Fake::new();
-        g.edit = Some((2, cfg()));
-        run(&mut g, &live(), limits(30, 600)).await.unwrap();
-        assert_eq!(g.sent.len(), 2);
     }
 
     #[tokio::test(start_paused = true)]
@@ -914,11 +891,10 @@ mod tests {
         g.gs.character.silver = 500;
         run(&mut g, &live(), only(false)).await.unwrap();
         assert!(g.sent.len() > 1 && g.count(is_training) == g.sent.len());
-        // Nothing to do is an end, not a wait, and dry run still refuses.
+        // Nothing to do is an end, not a wait.
         g.sent.clear();
         g.gs.character.silver = 0;
         run(&mut g, &live(), only(false)).await.unwrap();
         assert!(g.sent.is_empty());
-        assert!(run(&mut g, &cfg(), only(true)).await.is_err());
     }
 }

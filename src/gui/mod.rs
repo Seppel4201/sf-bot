@@ -4,7 +4,7 @@ use crate::{
     account::Account,
     bot,
     config::Config,
-    creds, profiles,
+    creds, login, profiles,
     settings::{CharacterFile, Settings, Store},
 };
 use anyhow::{bail, Context, Result};
@@ -151,7 +151,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         );
     }
     let mut out = json!({
-        "running": running(),
+        "running": running(), "logins": login::all(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,
     });
@@ -272,9 +272,8 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 13] = [
+    const EDITABLE: [&str; 12] = [
         "server",
-        "dry_run",
         "spend_mushrooms",
         "max_beers_with_mushrooms",
         "allow_dragon",
@@ -288,6 +287,8 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "daemon_check_minutes",
     ];
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
+    // A switch of older versions.
+    doc.remove("dry_run");
     for (key, value) in new {
         if !EDITABLE.contains(&key.as_str()) {
             bail!("{key} can not be changed here");
@@ -336,35 +337,83 @@ fn save_config(text: &str) -> std::io::Result<()> {
 #[derive(Deserialize)]
 struct NewAccount {
     account: Account,
-    /// Goes straight into the system keyring. Empty keeps the stored one.
+    /// Goes into the system keyring if the login works.
     password: String,
 }
 
-async fn add_account(Json(new): Json<NewAccount>) -> Answer {
+/// Tries the login right away. Only a password that works is stored, and a new
+/// account is added only then. Does not start the bot.
+async fn log_in(Json(new): Json<NewAccount>) -> Answer {
+    static BUSY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_busy) = BUSY.try_lock() else {
+        return Err(fail(StatusCode::CONFLICT, "a login is already under way"));
+    };
     let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
     if running().is_some() {
         return Err(fail(StatusCode::CONFLICT, "stop the bot first"));
     }
     let account = new.account.normalized();
     account.check().map_err(bad)?;
+    if new.password.is_empty() {
+        return Err(fail(StatusCode::BAD_REQUEST, "the password is missing"));
+    }
+    let id = account.id();
+    let names = login::check(&account, &new.password).await.map_err(|e| {
+        bot::runner::log(&format!("Account {id}: {e}"));
+        fail(StatusCode::BAD_REQUEST, e)
+    })?;
     let raw = fs::read_to_string("config.toml").map_err(|e| bad(e.into()))?;
     let mut all = Config::parse(&raw).map_err(bad)?.accounts;
-    let id = account.id();
-    let known = all.iter().any(|a| a.id() == id);
-    if !known {
-        if new.password.is_empty() {
-            return Err(fail(StatusCode::BAD_REQUEST, "the password is missing"));
-        }
+    let is_new = !all.iter().any(|a| a.id() == id);
+    let key = id.clone();
+    tokio::task::spawn_blocking(move || creds::store(&key, &new.password))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "keyring failed"))?
+        .map_err(bad)?;
+    if is_new {
         all.push(account);
+        let text = with_accounts(&raw, &all).map_err(bad)?;
+        save_config(&text).map_err(|e| bad(e.into()))?;
     }
-    let text = with_accounts(&raw, &all).map_err(bad)?;
-    if !new.password.is_empty() {
-        tokio::task::spawn_blocking(move || creds::store(&id, &new.password))
-            .await
-            .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "keyring failed"))?
-            .map_err(bad)?;
+    login::set(&id, Some((login::State::Ok, String::new()))).map_err(|e| bad(e.into()))?;
+    bot::runner::log(&format!("Account {id}: logged in"));
+    // Fills the pages. Reads only.
+    let _ = spawn(&["explore".to_string(), id]);
+    Ok(Json(json!({ "characters": names })))
+}
+
+/// Stops the bot if it plays with this account and deletes the password. The
+/// account and the settings of its characters stay.
+async fn log_out(Json(old): Json<OldAccount>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    if Config::load().map_err(bad)?.account(&old.id).is_none() {
+        return Err(fail(StatusCode::BAD_REQUEST, "unknown account"));
     }
-    save_config(&text).map_err(|e| bad(e.into()))?;
+    // First, so nothing logs in again in the meantime. The daemon goes on
+    // without this account.
+    login::set(&old.id, Some((login::State::Out, String::new()))).map_err(|e| bad(e.into()))?;
+    let plays = |id: &str| {
+        let file = Store::new(".").character(id).ok().flatten();
+        id.is_empty() || file.is_none_or(|f| f.account == old.id)
+    };
+    if running().is_some_and(|id| plays(&id)) {
+        fs::write(STOP, "").map_err(|e| bad(e.into()))?;
+        for _ in 0..100 {
+            if running().is_none() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        if running().is_some() {
+            return Err(fail(StatusCode::CONFLICT, "the bot did not stop in time"));
+        }
+    }
+    let id = old.id.clone();
+    tokio::task::spawn_blocking(move || creds::forget(&id))
+        .await
+        .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "keyring failed"))?
+        .map_err(bad)?;
+    bot::runner::log(&format!("Account {}: logged out", old.id));
     Ok(Json(json!({})))
 }
 
@@ -387,10 +436,12 @@ async fn remove_account(Json(old): Json<OldAccount>) -> Answer {
         return Err(fail(StatusCode::BAD_REQUEST, "unknown account"));
     }
     save_config(&with_accounts(&raw, &all).map_err(bad)?).map_err(|e| bad(e.into()))?;
+    let gone = old.id.clone();
     tokio::task::spawn_blocking(move || creds::forget(&old.id))
         .await
         .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "keyring failed"))?
         .map_err(bad)?;
+    login::set(&gone, None).map_err(|e| bad(e.into()))?;
     Ok(Json(json!({})))
 }
 
@@ -409,11 +460,12 @@ async fn start(Json(new): Json<Start>) -> Answer {
         return Err(fail(StatusCode::CONFLICT, "the bot is already running"));
     }
     let cfg = Config::load().map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    if cfg.dry_run {
-        return Err(fail(StatusCode::CONFLICT, "dry_run is on"));
-    }
     if !known().iter().any(|k| k.id == new.character) {
         return Err(fail(StatusCode::BAD_REQUEST, "unknown character"));
+    }
+    let file = Store::new(".").character(&new.character).ok().flatten();
+    if file.is_some_and(|f| login::is_out(&f.account)) {
+        return Err(fail(StatusCode::CONFLICT, login::Problem::LoggedOut));
     }
     let mut args: Vec<String> = ["run", "--character", &new.character]
         .map(Into::into)
@@ -437,10 +489,6 @@ async fn start(Json(new): Json<Start>) -> Answer {
 async fn daemon() -> Answer {
     if running().is_some() {
         return Err(fail(StatusCode::CONFLICT, "the bot is already running"));
-    }
-    let cfg = Config::load().map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    if cfg.dry_run {
-        return Err(fail(StatusCode::CONFLICT, "dry_run is on"));
     }
     spawn(&["daemon".to_string()])
 }
@@ -516,7 +564,8 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
         )
         .route("/api/status", get(status))
         .route("/api/config", post(set_config))
-        .route("/api/account", post(add_account))
+        .route("/api/login", post(log_in))
+        .route("/api/logout", post(log_out))
         .route("/api/account/remove", post(remove_account))
         .route("/api/characters", post(save_characters))
         .route("/api/preset", post(save_preset))

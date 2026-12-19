@@ -17,7 +17,6 @@ pub struct Config {
     pub spend_mushrooms: bool,
     pub max_beers_with_mushrooms: u8,
     pub allow_dragon: bool,
-    pub dry_run: bool,
     pub min_delay_secs: u64,
     pub max_delay_secs: u64,
     pub sleep_from_hour: u32,
@@ -43,7 +42,6 @@ impl Default for Config {
             spend_mushrooms: false,
             max_beers_with_mushrooms: 0,
             allow_dragon: false,
-            dry_run: true,
             min_delay_secs: 3,
             max_delay_secs: 9,
             sleep_from_hour: 2,
@@ -145,7 +143,10 @@ mod tests {
     #[test]
     fn an_empty_config_is_fine_and_safe() {
         let cfg = Config::parse("").unwrap();
-        assert!(cfg.accounts.is_empty() && cfg.dry_run && !cfg.spend_mushrooms);
+        assert!(cfg.accounts.is_empty() && !cfg.spend_mushrooms);
+        // Old files still have this switch.
+        let old = Config::parse("dry_run = true\nmin_delay_secs = 4").unwrap();
+        assert_eq!(old.min_delay_secs, 4);
     }
 
     #[test]

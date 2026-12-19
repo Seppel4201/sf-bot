@@ -2454,6 +2454,7 @@ dependencies = [
  "keyring",
  "log",
  "open",
+ "reqwest",
  "rpassword",
  "serde",
  "serde_json",

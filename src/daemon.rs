@@ -4,11 +4,12 @@
 use crate::{
     bot::{
         is_night,
-        runner::{self, Limits, Retry},
+        runner::{self, Limits},
         Memory,
     },
     config::Config,
     current_config, gui, host, id, login,
+    login::Problem,
     settings::Store,
 };
 use anyhow::{bail, Result};
@@ -22,8 +23,9 @@ const MAX_ACTIONS: u32 = 300;
 const MIN_BREAK_MINUTES: i64 = 5;
 const FIRST_BACKOFF_MINUTES: i64 = 15;
 const MAX_BACKOFF_MINUTES: i64 = 4 * 60;
-/// Then a human should look at it, the password may be wrong.
+/// Then a human should look at it.
 const MAX_FAILS: u32 = 8;
+const MAX_LOGINS: u32 = 3;
 
 #[derive(Debug, Default)]
 struct Turn {
@@ -68,13 +70,17 @@ fn jitter() -> Duration {
 
 /// Characters with "autoplay" on whose account is set up.
 fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
-    let store = Store::new(".");
+    let (store, out) = (Store::new("."), login::all());
     let mut list: Vec<_> = gui::known()
         .into_iter()
         .filter(|k| only.is_empty() || only.contains(&k.id))
         .filter_map(|k| {
             let file = store.character(&k.id).ok()??;
-            let chosen = file.settings.autoplay && cfg.account(&file.account).is_some();
+            let chosen = file.settings.autoplay
+                && cfg.account(&file.account).is_some()
+                && !out
+                    .get(&file.account)
+                    .is_some_and(|s| s.state == login::State::Out);
             // The GUI hides nothing, but `server` can narrow the list.
             (chosen && k.id.contains(&cfg.server)).then_some((k.id, file.account))
         })
@@ -138,12 +144,9 @@ async fn play(only: &[String]) -> Result<()> {
             Ok(new) => cfg = new,
             Err(e) => say(format!("Keeping the old settings: {e:#}")),
         }
-        if cfg.dry_run {
-            say("Dry run is on, waiting".into());
-            sleep(30).await;
-            continue;
-        }
         let list = players(&cfg, only);
+        // A logout by the user ends the sessions too.
+        sessions.retain(|s, _| list.iter().any(|(id, _)| id.eq_ignore_ascii_case(s)));
         if list.is_empty() {
             say("No character is set to play by itself, waiting".into());
             sleep(30).await;
@@ -167,6 +170,15 @@ async fn play(only: &[String]) -> Result<()> {
         }
         gui::set_player(id);
         let result = visit(&cfg, id, account, &mut sessions, turn).await;
+        let problem = result.as_ref().err().and_then(|e| e.downcast_ref());
+        if result.is_ok() || problem.is_some() {
+            login::note(account, problem);
+        }
+        let max_fails = match problem {
+            // The same password will not get better.
+            Some(Problem::Credentials | Problem::NoCharacters) => MAX_LOGINS,
+            _ => MAX_FAILS,
+        };
         gui::set_player("");
         let now = Local::now();
         match result {
@@ -174,12 +186,12 @@ async fn play(only: &[String]) -> Result<()> {
                 turn.fails = 0;
                 turn.due = Some(next_visit(wait, &cfg, now, jitter()));
             }
-            Err(e) if e.is::<Retry>() => {
+            Err(e) if e.is::<Problem>() => {
                 sessions.remove(id);
                 turn.fails += 1;
                 turn.due = Some(now + backoff(turn.fails) + jitter());
                 runner::log(&format!("{id}: {e:#}"));
-                if turn.fails >= MAX_FAILS {
+                if turn.fails >= max_fails {
                     turn.off = true;
                     runner::log(&format!("{id} is off, too many errors in a row"));
                 } else {
@@ -214,9 +226,7 @@ async fn visit(
             bail!("the account {account} is not set up");
         };
         // One login gives all characters of an account.
-        let all = login(cfg, entry)
-            .await
-            .map_err(|e| Retry(format!("{e:#}")))?;
+        let all = crate::log_in(cfg, entry).await?;
         for s in all {
             // A session that still works is kept.
             sessions.entry(id(&host(&s), s.username())).or_insert(s);

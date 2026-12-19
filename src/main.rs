@@ -5,27 +5,31 @@ mod creds;
 mod daemon;
 mod gui;
 mod home;
+mod login;
 mod profiles;
 mod settings;
 
-use account::{Account, Login};
+use account::Account;
 use anyhow::{bail, Context, Result};
 use bot::{runner::Limits, Decision};
 use chrono::Local;
 use config::Config;
+use login::Problem;
 use settings::Store;
 use sf_api::{command::Command, gamestate::GameState, session::SimpleSession};
 use std::{fs, path::PathBuf};
 
-async fn login(cfg: &Config, account: &Account) -> Result<Vec<SimpleSession>> {
-    let pw = creds::password_for(&account.id(), cfg.accounts.len() == 1)?;
-    let mut sessions = match account.login() {
-        Login::Sso { name } => SimpleSession::login_sf_account(name, &pw).await,
-        Login::Direct { name, server } => SimpleSession::login(name, &pw, server)
-            .await
-            .map(|s| vec![s]),
+async fn log_in(cfg: &Config, account: &Account) -> Result<Vec<SimpleSession>, Problem> {
+    let id = account.id();
+    if login::is_out(&id) {
+        return Err(Problem::LoggedOut);
     }
-    .map_err(|e| anyhow::anyhow!("login failed: {e:?}"))?;
+    let result = match creds::password_for(&id, cfg.accounts.len() == 1) {
+        Ok(pw) => login::sessions(account, &pw).await,
+        Err(_) => Err(Problem::LoggedOut),
+    };
+    login::note(&id, result.as_ref().err());
+    let mut sessions = result?;
     if !cfg.server.is_empty() {
         sessions.retain(|s| s.server_url().as_str().contains(&cfg.server));
     }
@@ -110,13 +114,14 @@ fn check_known(ids: &[String]) -> Result<()> {
 }
 
 /// Logs in to every account in turn. One broken account does not stop the rest.
-async fn login_all(cfg: &Config) -> Result<Vec<(String, SimpleSession)>> {
+async fn login_all(cfg: &Config, only: &[String]) -> Result<Vec<(String, SimpleSession)>> {
     let (mut all, mut last_error) = (Vec::new(), None);
-    for (i, account) in cfg.accounts.iter().enumerate() {
+    let wanted = |a: &&Account| only.is_empty() || only.contains(&a.id());
+    for (i, account) in cfg.accounts.iter().filter(wanted).enumerate() {
         if i > 0 {
             bot::runner::pause(cfg).await;
         }
-        match login(cfg, account).await {
+        match log_in(cfg, account).await {
             Ok(list) => all.extend(list.into_iter().map(|s| (account.id(), s))),
             Err(e) => {
                 bot::runner::log(&format!("Account {}: {e:#}", account.id()));
@@ -125,7 +130,7 @@ async fn login_all(cfg: &Config) -> Result<Vec<(String, SimpleSession)>> {
         }
     }
     match last_error {
-        Some(e) if all.is_empty() => Err(e),
+        Some(e) if all.is_empty() => Err(e.into()),
         _ => Ok(all),
     }
 }
@@ -172,9 +177,29 @@ fn headline(host: &str, gs: &GameState) -> String {
     )
 }
 
+/// Tries the stored password of every account without entering the game.
+async fn check(cfg: &Config) -> Result<()> {
+    for (i, account) in cfg.accounts.iter().enumerate() {
+        if i > 0 {
+            bot::runner::pause(cfg).await;
+        }
+        let id = account.id();
+        let result = match creds::password_for(&id, cfg.accounts.len() == 1) {
+            Ok(pw) if !login::is_out(&id) => login::check(account, &pw).await,
+            _ => Err(Problem::LoggedOut),
+        };
+        login::note(&id, result.as_ref().err());
+        match result {
+            Ok(names) => println!("{id}: the login works, {}", names.join(", ")),
+            Err(e) => println!("{id}: {e}"),
+        }
+    }
+    Ok(())
+}
+
 /// Phase 0: log in and save the full state of every character.
-async fn explore(cfg: &Config) -> Result<()> {
-    for (account, mut s) in login_all(cfg).await? {
+async fn explore(cfg: &Config, only: &[String]) -> Result<()> {
+    for (account, mut s) in login_all(cfg, only).await? {
         let host = host(&s);
         let gs = update(&mut s).await?;
         println!("{}", headline(&host, gs));
@@ -186,7 +211,7 @@ async fn explore(cfg: &Config) -> Result<()> {
 
 /// Shows what every module would do next. Sends only `Update`.
 async fn plan(cfg: &Config) -> Result<()> {
-    for (account, mut s) in login_all(cfg).await? {
+    for (account, mut s) in login_all(cfg, &[]).await? {
         let host = host(&s);
         let gs = update(&mut s).await?;
         println!("{}", headline(&host, gs));
@@ -212,7 +237,7 @@ async fn plan(cfg: &Config) -> Result<()> {
 
 /// Shows the next Legendary Dungeon move. Never sends a dungeon command.
 async fn dungeon(cfg: &Config) -> Result<()> {
-    for (_, mut s) in login_all(cfg).await? {
+    for (_, mut s) in login_all(cfg, &[]).await? {
         let host = host(&s);
         let gs = update(&mut s).await?;
         let ld = &gs.legendary_dungeon;
@@ -221,7 +246,7 @@ async fn dungeon(cfg: &Config) -> Result<()> {
         println!("{}", headline(&host, gs));
         println!("  theme {:?}, new runs until {:?}", ld.theme, ld.end);
         println!("  status: {:?}", ld.status());
-        println!("  [dry run, not sent] next move: {:?}", plan.next);
+        println!("  [only shown, not sent] next move: {:?}", plan.next);
         println!("  reason: {}", plan.reason);
         save_state(&host, gs)?;
     }
@@ -229,9 +254,6 @@ async fn dungeon(cfg: &Config) -> Result<()> {
 }
 
 async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<()> {
-    if cfg.dry_run {
-        bail!("`run` plays for real. Set dry_run = false in config.toml first");
-    }
     // Two runs at once would log each other out.
     let _lock = gui::lock_run(character.as_deref().unwrap_or_default())?;
     let account = match &character {
@@ -245,11 +267,11 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
         bot::runner::log(&format!("STOPPED: the account {account} is not set up"));
         bail!("the account {account} is not set up");
     };
-    let mut sessions = match login(cfg, entry).await {
+    let mut sessions = match log_in(cfg, entry).await {
         Ok(s) => s,
         Err(e) => {
             bot::runner::log(&format!("STOPPED: {e:#}"));
-            return Err(e);
+            return Err(e.into());
         }
     };
     if let Some(want) = &character {
@@ -266,9 +288,12 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
         return Ok(());
     };
     let host = host(s);
+    gui::set_player(&id(&host, s.username()));
     let line = match update(s).await {
         Ok(gs) => headline(&host, gs),
         Err(e) => {
+            // The login worked, so someone else is in the game or the server has trouble.
+            login::note(&account, Some(&Problem::Conflict));
             bot::runner::log(&format!("STOPPED: {e:#}"));
             return Err(e);
         }
@@ -291,6 +316,9 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
         }
     };
     if let Err(e) = &result {
+        if let Some(p) = e.downcast_ref() {
+            login::note(&account, Some(p));
+        }
         bot::runner::log(&format!("STOPPED: {e}"));
     }
     if let Some(gs) = s.game_state() {
@@ -347,11 +375,16 @@ async fn start() -> Result<()> {
     match args.first().map(String::as_str) {
         // A double click starts the program without arguments.
         None => gui::serve(None, true).await,
-        Some("explore") => explore(&cfg).await,
+        Some("check") => check(&cfg).await,
+        Some("explore") => explore(&cfg, &args[1..]).await,
         Some("plan") => plan(&cfg).await,
         Some("dungeon") => dungeon(&cfg).await,
         Some("password") => match &args[1..] {
-            [account] => creds::ask_and_store(account),
+            [account] => {
+                creds::ask_and_store(account)?;
+                login::set(account, None)?;
+                Ok(())
+            }
             _ => bail!("usage: password ACCOUNT"),
         },
         Some("copy") => copy(&cfg, &args[1..]),
@@ -371,7 +404,7 @@ async fn start() -> Result<()> {
         Some("daemon") => daemon::run(&args[1..]).await,
         Some(other) => bail!(
             "unknown command {other}. Available: \
-             explore, plan, dungeon, run, daemon, copy, preset, password, gui"
+             check, explore, plan, dungeon, run, daemon, copy, preset, password, gui"
         ),
     }
 }

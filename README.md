@@ -19,9 +19,14 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
    - **S&F account**: one login with all its characters.
    - **Local account**: a character name that exists on one server only. Enter the server as it is in the
      address bar, for example `s1.sfgame.eu`.
-4. Click **Load characters** to load your characters. They start with the preset of their class.
-5. Look around. **Dry run is on**, so nothing is played yet. Switch it off under **Settings**, then
-   start the bot on the overview.
+   **Log in** checks name and password right away and says what is wrong. Only a login that works is
+   stored. Your characters then load by themselves, with the preset of their class.
+4. Look at **Next steps** to see what the bot would do. Looking sends no game actions.
+5. Start the bot on the overview. **It plays for real from then on.** One run ends after 25 actions or
+   20 minutes, unless you change that under **Settings**.
+
+**Log out** stops the bot for this account and deletes the stored password, the settings stay.
+**Remove account** also takes the account off the list.
 
 Do not open the game in the browser while the bot plays, or they log each other out.
 
@@ -78,12 +83,13 @@ Without a command the GUI starts.
 | --- | --- | --- |
 | `gui [--port N]` | GUI without opening the browser | nothing by itself |
 | `password ACCOUNT` | Asks for a password and stores it. Local accounts are `name@server` | nothing |
-| `explore` | Summary and full state of every character | only `Update` |
+| `check` | Tries the stored password of every account | one login each |
+| `explore [ACCOUNT...]` | Summary and full state of every character | only `Update` |
 | `plan` | Next step of every area | only `Update` |
 | `dungeon` | Next Legendary Dungeon move with the reason | only `Update` |
 | `copy FROM TO...` | Gives TO the settings of FROM | nothing |
 | `preset CHARACTER...` | Back to the preset of the class | nothing |
-| `run` | Plays, refuses while `dry_run = true` | game actions |
+| `run` | Plays for real | game actions |
 | `daemon [CHARACTER...]` | Plays all characters with `autoplay` in turn until stopped | game actions |
 
 `run` takes `--character ID`, `--max-actions N`, `--max-minutes M`, and `--only AREA` with `--once` for a
