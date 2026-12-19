@@ -67,9 +67,12 @@ without a restart.
 
 - **Goal** (`xp`, `gold`, `balanced`) decides about quests, expedition paths and rewards.
 - **Training shares** are relative to the class, so settings can be copied between classes.
-- **Dungeon pause** is a leveling tactic: no dungeons between two levels. It is off. The default range
-  350 to 480 comes from a community analysis of 2023 and may be out of date.
-
+- **Dungeon pause** is a leveling tactic for patient players: no dungeons and no tower between two levels,
+  then all of them at once. Dungeons give a fixed amount of XP, while the XP for a level rises until
+  level 393 and quests give less and less after that, so saved dungeons are worth more later. It is off.
+  Guides suggest to start at 360 to 390 and to end at 450 to 480
+  ([2023](https://www.youtube.com/watch?v=y1wuW-2XgHU), [2024](https://www.youtube.com/watch?v=q2JDyfTUeoY)),
+  and in [2025](https://www.youtube.com/watch?v=peUaO33wjao) some already ended it at about 460. The default is 370 to 470.
 - **Late areas** (Legendary Dungeon, Hellevator, world boss, fortress, underworld, pets, guild, witch,
   toilet, arena manager) are tested only with made-up game states so far. Their pages say so. Watch the
   log during the first runs. If the server refuses a step, the bot tries the next one, and after two

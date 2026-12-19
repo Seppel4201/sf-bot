@@ -208,13 +208,13 @@ mod tests {
         let mut pause = cfg();
         pause.play.dungeon_pause = true;
         assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Do(_)));
-        gs.character.level = 350;
+        gs.character.level = 370;
         assert!(matches!(
             decide(&gs, &pause, &mem, now),
             Decision::Nothing(_)
         ));
         assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Do(_)));
-        gs.character.level = 480;
+        gs.character.level = 470;
         assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Do(_)));
     }
 }
