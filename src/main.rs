@@ -326,7 +326,14 @@ async fn main() -> Result<()> {
         },
         Some("copy") => copy(&cfg, &args[1..]),
         Some("preset") => preset(&cfg, &args[1..]),
-        Some("gui") => gui::serve().await,
+        Some("gui") => {
+            let port = match &args[1..] {
+                [] => None,
+                [flag, port] if flag == "--port" => Some(port.parse()?),
+                _ => bail!("usage: gui [--port N]"),
+            };
+            gui::serve(port).await
+        }
         Some("run") => {
             let (limits, character) = parse_run(&args[1..])?;
             run(&cfg, limits, character).await

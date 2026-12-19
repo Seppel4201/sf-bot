@@ -5,20 +5,21 @@
 <meta name="viewport" content="width=device-width">
 <title>SF-Bot Leitstand</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#12191b);--ink:light-dark(#16211f,#e6ecea);--dim:light-dark(#56645f,#9fb0ab);--line:light-dark(#d7dedb,#2b3836);--soft:light-dark(#eef3f1,#1a2426);--side:#103c3a;--gold:#f0b429;--ok:light-dark(#1b7a43,#63cf92);--bad:light-dark(#b3261e,#ff8f85)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#1a1a1a,#f2f2f2);--dim:light-dark(#5c5c5c,#adadad);--line:light-dark(#dcdcdc,#333);--soft:light-dark(#f6f6f6,#141414);--side:light-dark(#fff,#0b0b0b);--hover:light-dark(#ffe9d6,#2b1a0a);--accent:#ff7a00;--on:#000;--link:light-dark(#b34700,#ff9a3d);--ok:light-dark(#1b7a43,#5fd08f);--bad:light-dark(#b3261e,#ff8f85)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{display:grid;grid-template-columns:250px minmax(0,1fr);background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-nav{background:var(--side);color:#e9f2ef;overflow-y:auto;padding:18px 10px 24px}
+nav{background:var(--side);border-right:1px solid var(--line);overflow-y:auto;padding:18px 10px 24px}
 nav h1{font-size:19px;margin:0 10px 2px}
-nav .who{margin:0 10px 14px;font-size:13px;color:#b9d0ca}
-#pick{margin:0 10px 12px;width:calc(100% - 20px);background:#0b2c2a;color:#fff;border-color:#2f615c}
+nav .who{margin:0 10px 14px;font-size:13px;color:var(--dim)}
+#pick{margin:0 10px 12px;width:calc(100% - 20px)}
+#look{display:block;margin:0 10px 12px;font-size:13px;color:var(--dim)}
 nav details{margin-bottom:4px}
 nav summary{cursor:pointer;padding:8px 10px;font-weight:600;border-radius:6px}
 nav button{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:7px 10px 7px 26px;border-radius:6px;cursor:pointer}
-nav button:hover,nav summary:hover{background:#ffffff1a}
-nav button[aria-current]{background:var(--gold);color:#1d1a0c;font-weight:600}
-nav small{opacity:.7;font-weight:400}
+nav button:hover,nav summary:hover{background:var(--hover)}
+nav button[aria-current]{background:var(--accent);color:var(--on);font-weight:600}
 main{display:flex;flex-direction:column;overflow:hidden}
 #bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 26px;border-bottom:1px solid var(--line);background:var(--soft)}
 #bar b{font-variant-numeric:tabular-nums}
@@ -38,26 +39,27 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .facts div{font-size:13px;color:var(--dim)}
 .facts strong{display:block;font-size:25px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
 .meter{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
-.meter i{display:block;height:100%;background:var(--gold)}
+.meter i{display:block;height:100%;background:var(--accent)}
 .btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
-.btn.go{background:#16694d;border-color:#16694d;color:#fff}.btn.halt{background:#b3261e;border-color:#b3261e;color:#fff}
+.btn.go{background:var(--accent);border-color:var(--accent);color:var(--on)}.btn:not(.go):not(.halt):hover:enabled{border-color:var(--accent)}.btn.halt{background:#b3261e;border-color:#b3261e;color:#fff}
 .btn:disabled{opacity:.45;cursor:not-allowed}
-:focus-visible{outline:3px solid var(--gold);outline-offset:1px}
+:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font:13px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 label.row{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 label.row span small{display:block;color:var(--dim)}
 input,select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
-input[type=checkbox]{width:22px;height:22px;justify-self:end;accent-color:#16694d}
+input[type=checkbox]{width:22px;height:22px;justify-self:end;accent-color:var(--accent)}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
 .tools label{font-size:13px;color:var(--dim)}.tools input{display:block;width:130px}
 .note{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:12px 14px;margin:14px 0}
-#msg{position:fixed;right:20px;bottom:20px;background:#16211f;color:#fff;padding:12px 16px;border-radius:8px;max-width:420px}
+#msg{position:fixed;right:20px;bottom:20px;background:var(--ink);color:var(--bg);border-left:5px solid var(--accent);padding:12px 16px;border-radius:8px;max-width:420px}
 #msg:empty{display:none}
 @media(max-width:720px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{max-height:38vh}#view,#bar{padding-inline:16px}label.row{grid-template-columns:minmax(0,1fr) 110px}}
 </style>
+<script>document.documentElement.dataset.theme=localStorage.getItem('theme')||''</script>
 </head>
 <body>
-<nav aria-label="Menü"><h1>SF-Bot</h1><p class="who" id="who">Lade …</p><select id="pick" aria-label="Charakter"></select><div id="menu"></div></nav>
+<nav aria-label="Menü"><h1>SF-Bot</h1><p class="who" id="who">Lade …</p><select id="pick" aria-label="Charakter"></select><label id="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><div id="menu"></div></nav>
 <main><div id="bar"></div><div id="view" tabindex="-1"></div></main>
 <div id="msg" role="status"></div>
 <script>
@@ -235,6 +237,8 @@ async function load(force){
     const typing=/^(INPUT|SELECT)$/.test(document.activeElement.tagName);
     if(force||t!==last&&!dirty&&!typing||!S){last=t;S=JSON.parse(t);draw()}
   }catch(e){who.textContent='Keine Verbindung';say('GUI-Server antwortet nicht: '+e.message)}}
+theme.value=localStorage.getItem('theme')||'';
+theme.onchange=()=>{localStorage.setItem('theme',theme.value);document.documentElement.dataset.theme=theme.value;theme.blur()};
 load();setInterval(load,4000);
 }
 </script>

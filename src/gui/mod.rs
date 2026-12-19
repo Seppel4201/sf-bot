@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 use sf_api::gamestate::{character::Class, GameState};
 use std::{collections::HashMap, fs, process::Stdio};
 
-const ADDR: &str = "127.0.0.1:8787";
+const PORT: u16 = 8787;
 const PAGE: &str = include_str!("index.html");
 const LOCK: &str = "logs/run.lock";
 const PLAYER: &str = "logs/run.player";
@@ -373,7 +373,7 @@ async fn stop() -> Answer {
     Ok(Json(json!({})))
 }
 
-pub async fn serve() -> Result<()> {
+pub async fn serve(port: Option<u16>) -> Result<()> {
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
         .route("/api/status", get(status))
@@ -384,10 +384,20 @@ pub async fn serve() -> Result<()> {
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
         .layer(middleware::from_fn(guard));
-    let listener = tokio::net::TcpListener::bind(ADDR)
-        .await
-        .with_context(|| format!("{ADDR} is taken, is the GUI already open?"))?;
-    println!("GUI: http://{ADDR}  (Ctrl-C ends it, a running bot goes on)");
+    // Only this computer can connect. A taken default port is no problem.
+    let local = std::net::Ipv4Addr::LOCALHOST;
+    let listener = match port {
+        Some(p) => tokio::net::TcpListener::bind((local, p)).await,
+        None => match tokio::net::TcpListener::bind((local, PORT)).await {
+            Ok(l) => Ok(l),
+            Err(_) => tokio::net::TcpListener::bind((local, 0)).await,
+        },
+    }
+    .context("could not open a local port")?;
+    println!(
+        "GUI: http://{}  (Ctrl-C ends it, a running bot goes on)",
+        listener.local_addr()?
+    );
     axum::serve(listener, app).await?;
     Ok(())
 }
