@@ -158,12 +158,14 @@ const FEATURES=[
 ['Hellevator','teil','Event. Kämpft mit Schlüsselkarten und holt Truhen. Leckereien und Höllenangriff fehlen. Nicht live getestet.'],
 ['Weltboss','teil','Event. Ziel, Katapult, Verbesserungen, Geschosse, Truhen. Nicht live getestet.'],
 ['Einstellungen pro Charakter','ja','Jeder Bereich hat einen Schalter und eigene Werte. Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
+['Dauerbetrieb','teil','Spielt mehrere Charaktere nacheinander und schläft dazwischen. Weicht aus, wenn du selbst spielst. Nicht live getestet.'],
 ['Sammelalbum','teil','Bevorzugt Arena-Gegner mit fehlenden Items. Nicht live getestet.']];
 
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
 const PCT={min:0,max:100};
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
+autoplay:['Im Dauerbetrieb mitspielen','','bool'],
 order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
 use_glasses:['Sanduhren nutzen','Überspringt Wartezeiten von Quests und Expeditionen','bool'],
 glass_min_secs:['Sanduhr erst ab (Sekunden)','Kürzere Wartezeiten wartet der Bot ab','int',{min:0,max:3600}],
@@ -253,6 +255,7 @@ dry_run:['Trockenlauf','An: der Bot sendet keine Spielaktionen.','bool'],server:
 max_actions:['Ein Start endet nach (Aktionen)','0 heißt ohne Limit','int',{min:0,max:100000}],max_minutes:['Ein Start endet nach (Minuten)','0 heißt ohne Limit','int',{min:0,max:100000}],
 min_delay_secs:['Kürzeste Pause (Sekunden)','Zwischen zwei Aktionen, mindestens 3','int',{min:3,max:600}],max_delay_secs:['Längste Pause (Sekunden)','','int',{min:3,max:600}],
 sleep_from_hour:['Nachtpause ab (Uhr)','','int',{min:0,max:23}],sleep_to_hour:['Nachtpause bis (Uhr)','Gleiche Zeit heißt keine Pause','int',{min:0,max:23}],
+daemon_check_minutes:['Nachsehen spätestens alle (Minuten)','Früher, sobald etwas fertig ist, aber nie öfter als alle 5 Minuten','int',{min:10,max:240}],
 gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,max:65535}],
 spend_mushrooms:['Pilze ausgeben','Hauptschalter für Bier und Drache','mush'],
 max_beers_with_mushrooms:['Bier am Tag','Ein Pilz pro Bier. Wirkt nur, wenn Pilze erlaubt sind.','int',{min:0,max:12}],
@@ -334,7 +337,7 @@ const controlPage=(id,info)=>()=>{
      dirty=false;say('Gespeichert.');load(true)},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
    byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena:c.settings[p.keys[0]]),h('h3',{},'Aktueller Stand'),info()]};
-const GLOBAL=[['Spielen',['dry_run','max_actions','max_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Programm',['server','gui_port']],['Pilze',['spend_mushrooms','max_beers_with_mushrooms','allow_dragon']]];
+const GLOBAL=[['Spielen',['dry_run','max_actions','max_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Dauerbetrieb',['daemon_check_minutes']],['Programm',['server','gui_port']],['Pilze',['spend_mushrooms','max_beers_with_mushrooms','allow_dragon']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
   return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live_(),
@@ -366,7 +369,7 @@ const me=()=>S.characters.find(c=>c.id===S.id);
 const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
 const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
 function play(){
-  const c=me(),cls=CLASS[c.class]||c.class,f=form(['goal','order'],c.settings),others=S.characters.filter(x=>x.id!==c.id);
+  const c=me(),cls=CLASS[c.class]||c.class,f=form(['goal','autoplay','order'],c.settings),others=S.characters.filter(x=>x.id!==c.id);
   const from=h('select',{id:'from'},others.map(x=>h('option',{value:x.id},label(x))));
   const to=others.map(x=>h('input',{type:'checkbox',id:'to_'+x.id,value:x.id,oninput:()=>dirty=true}));
   return[h('h2',{},'Ziel und Reihenfolge'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Alles Weitere stellst du auf der Seite des jeweiligen Bereichs ein.'),live_(),
@@ -377,10 +380,23 @@ function play(){
    h('h3',{},'Auf andere Charaktere kopieren'),others.length?[others.map((x,i)=>h('label',{className:'row'},h('span',{},label(x)),to[i])),
     h('div',{className:'tools'},button('copyTo','Gespeicherte Werte kopieren',()=>{const ids=to.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(ask(`Einstellungen von ${c.name} auf ${ids.length} Charakter(e) kopieren? Deren Werte werden ersetzt.`))saved('characters',{ids,settings:c.settings},'Kopiert.')}))]
     :h('p',{className:'dim'},'Bisher ist nur ein Charakter bekannt. Weitere erscheinen nach „Spielstand holen“.')]}
+function nonstop(){
+  const list=S.characters,boxes=list.map(c=>h('input',{type:'checkbox',role:'switch',id:'auto_'+c.id,checked:c.settings.autoplay,oninput:()=>{dirty=true;document.getElementById('unsaved').hidden=false}})),f=form(['daemon_check_minutes'],S.config);
+  return[h('h2',{},'Dauerbetrieb'),h('p',{className:'dim'},'Der Bot spielt alle gewählten Charaktere nacheinander, bis du stoppst. Dazwischen schläft er, bis wieder etwas fertig ist.'),
+   h('p',{className:'note'},h('b',{},'Noch nicht im echten Spiel getestet. '),'Die Limits für einen normalen Start gelten hier nicht.'),
+   h('div',{className:'tools'},button('daemonGo','Dauerbetrieb starten',async()=>{if(!ask('Der Bot spielt dann ohne Ende mit allen gewählten Charakteren, bis du stoppst. Verbrauchtes Silber kommt nicht zurück. Starten?'))return;if(await send('daemon')){say('Bot startet …');setTimeout(()=>load(true),2500)}},'go',S.running!=null||S.config.dry_run||dirty||!list.some(c=>c.settings.autoplay)),
+    button('daemonStop','Stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt',S.running==null)),
+   S.config.dry_run&&dryNote(),h('h3',{},'Wer spielt mit?'),list.map((c,i)=>h('label',{className:'row'},h('span',{},label(c)),boxes[i])),f.rows,
+   h('div',{className:'tools save'},button('save','Speichern',async()=>{
+     if(!f.ok())return;
+     for(const on of[true,false]){const ids=list.filter((c,i)=>boxes[i].checked===on&&c.settings.autoplay!==on).map(c=>c.id);if(ids.length&&!await send('characters',{ids,settings:{autoplay:on}}))return}
+     const all=diff(f.read(),S.config);if(Object.keys(all).length&&!await send('config',all))return;
+     dirty=false;say('Gespeichert.');load(true)},'go'),unsaved()),
+   h('h3',{},'Gut zu wissen'),h('ul',{},['Öffnest du das Spiel selbst, zieht sich der Bot zurück und versucht es erst nach 15 Minuten wieder, danach in immer größeren Abständen.','Fehlen plötzlich Pilze oder wirkt ein Schritt anders als erwartet, hört der Bot mit diesem Charakter ganz auf.','Schläft dein Computer, schläft auch der Bot.','Von allein startet der Bot nicht mit dem Computer. Vorlagen dafür liegen im Ordner „autostart“ des Projekts.'].map(x=>h('li',{},x)))]}
 let presetClass=null;
 function presets(){
   const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],used=new Set();
-  const parts=[['Ziel und Reihenfolge',['goal','order']],...Object.values(PAGE_OF).map(x=>[x.title,x.keys])].map(([t,keys])=>[t,keys.filter(x=>!used.has(x)&&used.add(x))]).map(([t,keys])=>[t,form(keys,presetOf(k))]);
+  const parts=[['Ziel und Reihenfolge',['goal','autoplay','order']],...Object.values(PAGE_OF).map(x=>[x.title,x.keys])].map(([t,keys])=>[t,keys.filter(x=>!used.has(x)&&used.add(x))]).map(([t,keys])=>[t,form(keys,presetOf(k))]);
   return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
    h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:e=>{if(dirty&&!ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
    parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(([,f])=>f.ok())&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
@@ -399,7 +415,7 @@ overview:()=>{const c=C(),t=S.state.tavern;return[h('h2',{},c.name),h('p',{class
  h('h3',{},'Steuerung'),control(),h('h3',{},'Letzte Meldungen'),logBox(12)]},
 log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),logBox(300)],
 plan:()=>[h('h2',{},'Nächste Schritte'),h('p',{className:'dim'},`Berechnet aus dem gespeicherten Stand von ${when(S.saved)}, ohne Login. Oben steht, was zuerst drankommt.`),table(['Bereich','Status','Plan'],S.plan.map(p=>[MOD[p.module]||p.module,KIND[p.kind],be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):'')]))],
-settings,accounts,play,presets,
+settings,accounts,play,presets,nonstop,
 stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[ATTR[a]+(a===p.main?' (Hauptattribut)':''),num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),num(p.costs[a])+' Silber']))]}),
 gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),num(i.price)]),'Der Rucksack ist leer.')]),
 gems:controlPage('gems',()=>{const legend=[...loose().map(i=>typ(i)[1]),...Object.values(C().equipment).filter(i=>i&&i.gem_slot&&i.gem_slot.Filled).map(i=>i.gem_slot.Filled)].filter(g=>g.typ==='Legendary').length;return[facts([['Legendäre Steine',num(legend)],['Im Rucksack',num(loose().length)]]),
@@ -428,7 +444,7 @@ witch:controlPage('witch',()=>{const w=S.state.witch;return w?facts([['Kessel',n
 toilet:controlPage('toilet',()=>{const x=S.state.tavern.toilet;return x&&x.aura?facts([['Aura',num(x.aura)],['Mana',`${num(x.mana_currently)} / ${num(x.mana_total)}`],['Opfer heute übrig',num(x.sacrifices_left)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 100.')}),
 idle:controlPage('idle',()=>{const i=S.state.idle_game;return i?table(['Gebäude','#Stufe'],Object.entries(i.buildings).map(([k,x])=>[name_(k),num(x.level)])):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 105.')}),
 features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
-const MENU=[['Bot',[['overview','Übersicht'],['plan','Nächste Schritte'],['log','Protokoll'],['accounts','Accounts'],['settings','Einstellungen'],['features','Feature-Liste']]],
+const MENU=[['Bot',[['overview','Übersicht'],['nonstop','Dauerbetrieb'],['plan','Nächste Schritte'],['log','Protokoll'],['accounts','Accounts'],['settings','Einstellungen'],['features','Feature-Liste']]],
 ['Charakter',[['play','Ziel und Reihenfolge'],['presets','Klassen-Presets'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier']]],
 ['Spiel',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['shop','Laden'],['rewards','Belohnungen']]],
 ['Events',[['legendary','Legendary Dungeon'],['hellevator','Hellevator'],['worldboss','Weltboss']]],

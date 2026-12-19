@@ -1,0 +1,282 @@
+//! Plays all chosen characters in turn, for days. It logs in once per account,
+//! keeps the sessions and sleeps until something is due. If someone else is
+//! logged in or the server has trouble, it backs off for longer every time.
+use crate::{
+    bot::{
+        is_night,
+        runner::{self, Limits, Retry},
+        Memory,
+    },
+    config::Config,
+    current_config, gui, host, id, login,
+    settings::Store,
+};
+use anyhow::{bail, Result};
+use chrono::{DateTime, Duration, Local, Timelike};
+use sf_api::session::SimpleSession;
+use std::collections::HashMap;
+
+/// A visit ends by itself when nothing is due. This is only the emergency brake.
+const MAX_ACTIONS: u32 = 300;
+/// Never come back sooner than this.
+const MIN_BREAK_MINUTES: i64 = 5;
+const FIRST_BACKOFF_MINUTES: i64 = 15;
+const MAX_BACKOFF_MINUTES: i64 = 4 * 60;
+/// Then a human should look at it, the password may be wrong.
+const MAX_FAILS: u32 = 8;
+
+#[derive(Debug, Default)]
+struct Turn {
+    due: Option<DateTime<Local>>,
+    fails: u32,
+    off: bool,
+    mem: Memory,
+    mem_day: Option<chrono::NaiveDate>,
+}
+
+/// 15, 30, 60, 120 and then 240 minutes.
+fn backoff(fails: u32) -> Duration {
+    let minutes = FIRST_BACKOFF_MINUTES << fails.saturating_sub(1).min(10);
+    Duration::minutes(minutes.min(MAX_BACKOFF_MINUTES))
+}
+
+/// When to look again after a visit that had nothing left to do.
+fn next_visit(
+    wait: Option<DateTime<Local>>,
+    cfg: &Config,
+    now: DateTime<Local>,
+    jitter: Duration,
+) -> DateTime<Local> {
+    let latest = now + Duration::minutes(i64::from(cfg.daemon_check_minutes));
+    let mut t = match wait {
+        Some(t) => t.min(latest),
+        None if is_night(cfg, now) => {
+            // The guard has started its shift, the rest waits for the morning.
+            let hours = (cfg.sleep_to_hour + 24 - now.hour()) % 24;
+            let past = Duration::minutes(i64::from(now.minute()));
+            now + Duration::hours(i64::from(hours)) - past
+        }
+        None => latest,
+    };
+    t = t.max(now + Duration::minutes(MIN_BREAK_MINUTES));
+    t + jitter
+}
+
+fn jitter() -> Duration {
+    Duration::seconds(fastrand::i64(0..=180))
+}
+
+/// Characters with "autoplay" on whose account is set up.
+fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
+    let store = Store::new(".");
+    let mut list: Vec<_> = gui::known()
+        .into_iter()
+        .filter(|k| only.is_empty() || only.contains(&k.id))
+        .filter_map(|k| {
+            let file = store.character(&k.id).ok()??;
+            let chosen = file.settings.autoplay && cfg.account(&file.account).is_some();
+            // The GUI hides nothing, but `server` can narrow the list.
+            (chosen && k.id.contains(&cfg.server)).then_some((k.id, file.account))
+        })
+        .collect();
+    list.sort();
+    list
+}
+
+/// Runs until it is stopped. Ends by itself only when no character is left.
+pub async fn run(only: &[String]) -> Result<()> {
+    let _lock = gui::lock_run("")?;
+    runner::log("Daemon started");
+    let result = tokio::select! {
+        r = play(only) => r,
+        why = stopped() => {
+            runner::log(why);
+            Ok(())
+        }
+    };
+    if let Err(e) = &result {
+        runner::log(&format!("STOPPED: {e:#}"));
+    }
+    runner::log("Daemon ended");
+    result
+}
+
+async fn stopped() -> &'static str {
+    #[cfg(unix)]
+    let term = async {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut s) => {
+                s.recv().await;
+            }
+            Err(_) => std::future::pending().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => "Stopped with Ctrl-C",
+        () = term => "Stopped by the system",
+        () = gui::stop_requested() => "Stopped from the GUI",
+    }
+}
+
+async fn play(only: &[String]) -> Result<()> {
+    let mut cfg = Config::load()?;
+    let mut turns: HashMap<String, Turn> = HashMap::new();
+    let mut sessions: HashMap<String, SimpleSession> = HashMap::new();
+    let mut said = String::new();
+    // Says something once, not every few seconds.
+    let mut say = |text: String| {
+        if said != text {
+            runner::log(&text);
+            said = text;
+        }
+    };
+    loop {
+        match Config::load() {
+            Ok(new) => cfg = new,
+            Err(e) => say(format!("Keeping the old settings: {e:#}")),
+        }
+        if cfg.dry_run {
+            say("Dry run is on, waiting".into());
+            sleep(30).await;
+            continue;
+        }
+        let list = players(&cfg, only);
+        if list.is_empty() {
+            say("No character is set to play by itself, waiting".into());
+            sleep(30).await;
+            continue;
+        }
+        let now = Local::now();
+        let next = list
+            .iter()
+            .filter(|(id, _)| !turns.get(id).is_some_and(|t| t.off))
+            .min_by_key(|(id, _)| turns.get(id).and_then(|t| t.due).unwrap_or(now));
+        let Some((id, account)) = next else {
+            runner::log("No character is left to play");
+            return Ok(());
+        };
+        let turn = turns.entry(id.clone()).or_default();
+        if let Some(due) = turn.due.filter(|t| *t > now) {
+            say(format!("Next visit: {id} at {}", due.format("%H:%M")));
+            let wait = (due - now).num_seconds().clamp(1, 30);
+            sleep(wait as u64).await;
+            continue;
+        }
+        gui::set_player(id);
+        let result = visit(&cfg, id, account, &mut sessions, turn).await;
+        gui::set_player("");
+        let now = Local::now();
+        match result {
+            Ok(wait) => {
+                turn.fails = 0;
+                turn.due = Some(next_visit(wait, &cfg, now, jitter()));
+            }
+            Err(e) if e.is::<Retry>() => {
+                sessions.remove(id);
+                turn.fails += 1;
+                turn.due = Some(now + backoff(turn.fails) + jitter());
+                runner::log(&format!("{id}: {e:#}"));
+                if turn.fails >= MAX_FAILS {
+                    turn.off = true;
+                    runner::log(&format!("{id} is off, too many errors in a row"));
+                } else {
+                    let minutes = backoff(turn.fails).num_minutes();
+                    runner::log(&format!("{id}: trying again in {minutes} minutes"));
+                }
+            }
+            // Lost mushrooms or a step with a wrong effect. Never go on alone.
+            Err(e) => {
+                sessions.remove(id);
+                turn.off = true;
+                runner::log(&format!("STOPPED: {e:#}"));
+                runner::log(&format!("{id} is off until the next start"));
+            }
+        }
+    }
+}
+
+async fn sleep(secs: u64) {
+    tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+}
+
+async fn visit(
+    cfg: &Config,
+    want: &str,
+    account: &str,
+    sessions: &mut HashMap<String, SimpleSession>,
+    turn: &mut Turn,
+) -> Result<Option<DateTime<Local>>> {
+    if !sessions.contains_key(want) {
+        let Some(entry) = cfg.account(account) else {
+            bail!("the account {account} is not set up");
+        };
+        // One login gives all characters of an account.
+        let all = login(cfg, entry)
+            .await
+            .map_err(|e| Retry(format!("{e:#}")))?;
+        for s in all {
+            // A session that still works is kept.
+            sessions.entry(id(&host(&s), s.username())).or_insert(s);
+        }
+    }
+    let key = sessions
+        .keys()
+        .find(|k| k.eq_ignore_ascii_case(want))
+        .cloned();
+    let Some(s) = key.and_then(|k| sessions.get_mut(&k)) else {
+        bail!("{want} is not on the account {account}");
+    };
+    let today = Local::now().date_naive();
+    if turn.mem_day != Some(today) {
+        turn.mem = Memory::default();
+        turn.mem_day = Some(today);
+    }
+    runner::log(&format!("Visit: {want}"));
+    let limits = Limits {
+        max_actions: Some(MAX_ACTIONS),
+        visit: true,
+        ..Limits::default()
+    };
+    runner::run_with(s, &current_config(want)?, limits, &mut turn.mem).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backs_off_longer_every_time() {
+        let minutes: Vec<_> = (1..=7).map(|n| backoff(n).num_minutes()).collect();
+        assert_eq!(minutes, [15, 30, 60, 120, 240, 240, 240]);
+        assert_eq!(backoff(1000).num_minutes(), 240);
+    }
+
+    #[test]
+    fn the_next_visit_is_neither_too_soon_nor_too_late() {
+        let none = Duration::zero();
+        let now = Local::now();
+        let cfg = Config {
+            sleep_from_hour: 0,
+            sleep_to_hour: 0,
+            daemon_check_minutes: 30,
+            ..Config::default()
+        };
+        let after = |wait| (next_visit(wait, &cfg, now, none) - now).num_minutes();
+        assert_eq!(after(Some(now + Duration::minutes(1))), 5);
+        assert_eq!(after(Some(now + Duration::minutes(12))), 12);
+        assert_eq!(after(Some(now + Duration::hours(9))), 30);
+        assert_eq!(after(None), 30);
+
+        let night = now.with_hour(3).and_then(|t| t.with_minute(20)).unwrap();
+        let cfg = Config {
+            sleep_from_hour: 2,
+            sleep_to_hour: 7,
+            ..cfg
+        };
+        let t = next_visit(None, &cfg, night, none);
+        assert_eq!((t.hour(), t.minute()), (7, 0));
+    }
+}

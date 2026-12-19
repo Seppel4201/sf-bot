@@ -1,0 +1,13 @@
+# Example for Linux (systemd, user unit). Nothing installs this by itself, see README.md in this folder.
+[Unit]
+Description=sf-bot
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/sf-bot daemon
+# Again after a crash, but not after a normal stop.
+Restart=on-failure
+RestartSec=900
+
+[Install]
+WantedBy=default.target

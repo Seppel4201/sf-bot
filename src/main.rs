@@ -2,6 +2,7 @@ mod account;
 mod bot;
 mod config;
 mod creds;
+mod daemon;
 mod gui;
 mod home;
 mod profiles;
@@ -367,9 +368,10 @@ async fn start() -> Result<()> {
             let (limits, character) = parse_run(&args[1..])?;
             run(&cfg, limits, character).await
         }
+        Some("daemon") => daemon::run(&args[1..]).await,
         Some(other) => bail!(
             "unknown command {other}. Available: \
-             explore, plan, dungeon, run, copy, preset, password, gui"
+             explore, plan, dungeon, run, daemon, copy, preset, password, gui"
         ),
     }
 }

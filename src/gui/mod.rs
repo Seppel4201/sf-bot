@@ -46,6 +46,11 @@ pub fn lock_run(character: &str) -> Result<fs::File> {
     Ok(f)
 }
 
+/// The daemon changes characters while it holds the lock.
+pub fn set_player(character: &str) {
+    let _ = fs::write(PLAYER, character);
+}
+
 /// The character of the active run. Empty if the run was started without one.
 fn running() -> Option<String> {
     let f = fs::OpenOptions::new().write(true).open(LOCK).ok()?;
@@ -267,7 +272,7 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 12] = [
+    const EDITABLE: [&str; 13] = [
         "server",
         "dry_run",
         "spend_mushrooms",
@@ -280,6 +285,7 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "max_actions",
         "max_minutes",
         "gui_port",
+        "daemon_check_minutes",
     ];
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
     for (key, value) in new {
@@ -427,6 +433,18 @@ async fn start(Json(new): Json<Start>) -> Answer {
     spawn(&args)
 }
 
+/// Plays all characters with "autoplay" until it is stopped.
+async fn daemon() -> Answer {
+    if running().is_some() {
+        return Err(fail(StatusCode::CONFLICT, "the bot is already running"));
+    }
+    let cfg = Config::load().map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
+    if cfg.dry_run {
+        return Err(fail(StatusCode::CONFLICT, "dry_run is on"));
+    }
+    spawn(&["daemon".to_string()])
+}
+
 /// Logs in and saves a fresh state without playing.
 async fn refresh() -> Answer {
     if running().is_some() {
@@ -503,6 +521,7 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
         .route("/api/characters", post(save_characters))
         .route("/api/preset", post(save_preset))
         .route("/api/start", post(start))
+        .route("/api/daemon", post(daemon))
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
         .layer(middleware::from_fn(guard));

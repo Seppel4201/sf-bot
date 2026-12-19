@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Example for macOS. Nothing installs this by itself, see README.md in this folder. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>sf-bot</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/local/bin/sf-bot</string>
+		<string>daemon</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- Again after a crash, but not after a normal stop. -->
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>900</integer>
+</dict>
+</plist>

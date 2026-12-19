@@ -84,9 +84,21 @@ Without a command the GUI starts.
 | `copy FROM TO...` | Gives TO the settings of FROM | nothing |
 | `preset CHARACTER...` | Back to the preset of the class | nothing |
 | `run` | Plays, refuses while `dry_run = true` | game actions |
+| `daemon [CHARACTER...]` | Plays all characters with `autoplay` in turn until stopped | game actions |
 
 `run` takes `--character ID`, `--max-actions N`, `--max-minutes M`, and `--only AREA` with `--once` for a
 single step.
+
+### Daemon
+
+`daemon` (GUI page **Continuous mode**) logs in once per account, visits each character and sleeps until
+something is due, at least 5 minutes and at most `daemon_check_minutes`. `max_actions` and `max_minutes`
+do not count here. It steps back on server errors or if someone else is logged in, and tries again after
+15, 30, 60, 120 and then every 240 minutes. After 8 errors in a row, or if mushrooms go missing, that
+character stays off until the next start. It is not tested in the real game yet.
+
+Nothing starts with the computer by itself. Examples for macOS, Windows and Linux are in
+[autostart](autostart/README.md).
 
 ## Development
 

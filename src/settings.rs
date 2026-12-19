@@ -111,6 +111,8 @@ const UNDERWORLD_ORDER: [UnderworldBuildingType; 10] = {
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub goal: Goal,
+    /// Takes part when the daemon plays.
+    pub autoplay: bool,
     /// Which area gets its turn first.
     #[serde(deserialize_with = "order")]
     pub order: Vec<Module>,
@@ -245,6 +247,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             goal: Goal::Xp,
+            autoplay: true,
             order: Module::ALL.to_vec(),
             rewards: true,
             reward_unlocks: true,

@@ -63,7 +63,30 @@ pub struct Limits {
     pub only: Option<Module>,
     /// With `only`: stop after the first real step. Looking things up is free.
     pub once: bool,
+    /// Come back with the next timer instead of waiting for it, and give way if
+    /// someone else is logged in.
+    pub visit: bool,
 }
+
+/// Trouble with the server or the login. Trying again later can help.
+#[derive(Debug)]
+pub struct Retry(pub String);
+impl std::fmt::Display for Retry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Retry {}
+
+/// The server ends the old session when the same character logs in elsewhere.
+fn is_conflict(error: &str) -> bool {
+    error.to_lowercase().contains("session")
+}
+
+/// Shorter waits are part of a visit.
+const VISIT_WAIT: Duration = Duration::from_secs(3 * 60);
+/// About 50,000 lines, one old file is kept.
+const MAX_LOG_BYTES: u64 = 5_000_000;
 
 pub fn log(line: &str) {
     let line = format!("{} {line}", Local::now().format("%F %T"));
@@ -72,6 +95,9 @@ pub fn log(line: &str) {
         return;
     }
     let written = fs::create_dir_all("logs").and_then(|()| {
+        if fs::metadata("logs/bot.log").is_ok_and(|m| m.len() > MAX_LOG_BYTES) {
+            fs::rename("logs/bot.log", "logs/bot.old.log")?;
+        }
         let mut f = fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -344,6 +370,18 @@ fn is_lookup(cmd: &Command) -> bool {
 }
 
 pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Result<()> {
+    run_with(s, cfg, limits, &mut Memory::default())
+        .await
+        .map(|_| ())
+}
+
+/// Gives back the next timer, if the run ended because nothing is due.
+pub async fn run_with<G: Game>(
+    s: &mut G,
+    cfg: &Config,
+    limits: Limits,
+    mem: &mut Memory,
+) -> anyhow::Result<Option<chrono::DateTime<Local>>> {
     let mut on_disk = cfg.clone();
     let mut broken = false;
     if cfg.dry_run {
@@ -354,21 +392,21 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
         Some(m) => Duration::from_secs(m * 60).saturating_sub(started.elapsed()),
         None => Duration::MAX,
     };
-    let mut mem = Memory::default();
     let mut errors: HashMap<Module, u32> = HashMap::new();
     let mut error_row = 0;
     let mut actions = 0;
     let mut last: Option<(Command, Snapshot)> = None;
-    let mut refresh = false;
+    // The state of the last visit is old.
+    let mut refresh = limits.visit;
 
     loop {
         if limits.max_actions.is_some_and(|m| actions >= m) {
             log("Action limit reached");
-            return Ok(());
+            return Ok(None);
         }
         if time_left().is_zero() {
             log("Time limit reached");
-            return Ok(());
+            return Ok(None);
         }
         match s.config() {
             Some(Ok(new)) => {
@@ -386,7 +424,7 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
         }
         if on_disk.dry_run {
             log("Dry run was switched on, stopping");
-            return Ok(());
+            return Ok(None);
         }
         let mut cfg = on_disk.clone();
         // A step by hand does not wait for the morning.
@@ -400,8 +438,11 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
             if let Err(e) = s.send(&Command::Update).await {
                 error_row += 1;
                 log(&format!("Update failed: {e}"));
+                if limits.visit {
+                    return Err(Retry("someone else may be logged in".into()).into());
+                }
                 if error_row >= 2 {
-                    bail!("server errors keep coming, stopping");
+                    return Err(Retry("server errors keep coming, stopping".into()).into());
                 }
                 sleep(Duration::from_secs(60).min(time_left())).await;
                 continue;
@@ -413,13 +454,13 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
         let old = Snapshot::new(gs);
         let now = Local::now();
         let (module, decision) = match limits.only {
-            Some(m) => (Some(m), decide(m, gs, cfg, &mem, now)),
-            None => next_action(gs, cfg, &mem, now),
+            Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
+            None => next_action(gs, cfg, mem, now),
         };
         if limits.only.is_some() {
             if let Decision::WaitUntil(_, why) | Decision::Nothing(why) = &decision {
                 log(&format!("Nothing due: {why}"));
-                return Ok(());
+                return Ok(None);
             }
         }
         match (module, decision) {
@@ -449,7 +490,7 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
                 match sent.and_then(|()| s.state().ok_or("no state".into())) {
                     Ok(gs) => {
                         error_row = 0;
-                        remember(&mut mem, &command);
+                        remember(mem, &command);
                         s_saved = true;
                         let new = Snapshot::new(gs);
                         compare_training_cost(&command, &old, &new);
@@ -472,8 +513,11 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
                             log(&format!("{module:?} is off for this run"));
                             mem.disabled.insert(module);
                         }
+                        if limits.visit && is_conflict(&e) {
+                            return Err(Retry("someone else may be logged in".into()).into());
+                        }
                         if error_row >= 3 {
-                            bail!("server errors keep coming, stopping");
+                            return Err(Retry("server errors keep coming, stopping".into()).into());
                         }
                         // The same command may be right after a new login.
                         last = None;
@@ -483,7 +527,7 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
                     s.save();
                     if limits.once && !is_lookup(&command) {
                         log("Step done");
-                        return Ok(());
+                        return Ok(None);
                     }
                 }
             }
@@ -493,12 +537,20 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
             }
             (_, Decision::WaitUntil(t, why)) => {
                 let wait = (t - Local::now()).to_std().unwrap_or_default();
+                if limits.visit && wait > VISIT_WAIT {
+                    log(&format!("Nothing due: {why}"));
+                    return Ok(Some(t));
+                }
                 let wait = wait.min(MAX_SLEEP).min(time_left());
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
                 nap(s, &on_disk, wait).await;
                 refresh = true;
             }
             (_, Decision::Nothing(why) | Decision::Halt(why)) => {
+                if limits.visit {
+                    log(&format!("Nothing due: {why}"));
+                    return Ok(None);
+                }
                 let wait = MAX_SLEEP.min(time_left());
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
                 nap(s, &on_disk, wait).await;
@@ -647,6 +699,41 @@ mod tests {
     }
     fn is_quest(c: &Command) -> bool {
         matches!(c, Command::FinishQuest { .. })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_visit_ends_with_the_next_timer_and_gives_way() {
+        let visit = Limits {
+            visit: true,
+            ..limits(100, 600)
+        };
+        let mut g = Fake::new();
+        // Nothing but a quest that takes longer than a visit.
+        let end = Local::now() + chrono::Duration::hours(1);
+        g.gs.tavern.current_action = CurrentAction::Quest {
+            quest_idx: 0,
+            busy_until: end,
+        };
+        let mut cfg = live();
+        cfg.play.order.rotate_right(2);
+        cfg.play.use_glasses = false;
+        let mut mem = Memory::default();
+        let next = run_with(&mut g, &cfg, visit, &mut mem).await.unwrap();
+        assert!(next.is_some_and(|t| t >= end), "{next:?}");
+        assert_eq!(g.sent[0], Command::Update, "the old state is refreshed");
+
+        // Someone else plays: one try, then leave.
+        let mut g = Fake::new();
+        g.fail = |_| true;
+        let e = run_with(&mut g, &cfg, visit, &mut mem).await.unwrap_err();
+        assert!(e.is::<Retry>());
+        assert_eq!(g.sent.len(), 1);
+
+        // Lost mushrooms are no reason to try again.
+        let mut g = Fake::new();
+        g.eat_mushroom = true;
+        let e = run_with(&mut g, &live(), visit, &mut Memory::default()).await;
+        assert!(!e.unwrap_err().is::<Retry>());
     }
 
     /// The state does not tell every requirement of the late areas, so the bot

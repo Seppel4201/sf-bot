@@ -26,6 +26,8 @@ pub struct Config {
     pub max_actions: u32,
     pub max_minutes: u64,
     pub gui_port: u16,
+    /// The daemon looks at a character at least this often.
+    pub daemon_check_minutes: u32,
     /// How the current character plays. Comes from characters/, not from here.
     #[serde(skip)]
     pub play: Settings,
@@ -49,6 +51,7 @@ impl Default for Config {
             max_actions: 25,
             max_minutes: 20,
             gui_port: 8787,
+            daemon_check_minutes: 30,
             play: Settings::default(),
         }
     }
@@ -101,6 +104,10 @@ impl Config {
             "sleep hours must be 0-23"
         );
         anyhow::ensure!(self.gui_port >= 1024, "the port must be 1024-65535");
+        anyhow::ensure!(
+            (10..=240).contains(&self.daemon_check_minutes),
+            "the daemon must check every 10-240 minutes"
+        );
         Ok(())
     }
 }
