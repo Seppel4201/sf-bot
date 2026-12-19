@@ -109,9 +109,11 @@ pub fn decide(gs: &GameState, play: &Settings) -> Decision {
         return nothing("no useful gem in the backpack");
     };
     // Otherwise the gem would go into an item that is about to be replaced.
-    if c.inventory
-        .iter()
-        .any(|(_, i)| i.is_some_and(|i| items::is_upgrade(c, i, play)))
+    if play.items
+        && play.equip_items
+        && c.inventory
+            .iter()
+            .any(|(_, i)| i.is_some_and(|i| items::is_upgrade(c, i, play)))
     {
         return nothing("better items come first");
     }

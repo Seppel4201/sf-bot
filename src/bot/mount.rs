@@ -1,7 +1,7 @@
 //! Rents the best mount that costs only silver. Comes before shopping and
 //! training, because shorter quests mean more quests a day.
 use super::{act, nothing, Decision};
-use crate::config::Config;
+use crate::{config::Config, settings::SilverMount};
 use chrono::{DateTime, Local};
 use sf_api::{
     command::Command,
@@ -22,6 +22,7 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
     } else {
         [Mount::Horse, Mount::Cow]
             .into_iter()
+            .filter(|m| *m != Mount::Horse || cfg.play.mount_best == SilverMount::Horse)
             .find(|m| c.silver >= m.cost().silver)
     };
     match mount {

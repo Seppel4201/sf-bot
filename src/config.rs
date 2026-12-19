@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
     pub accounts: Vec<Account>,
@@ -22,6 +22,10 @@ pub struct Config {
     pub max_delay_secs: u64,
     pub sleep_from_hour: u32,
     pub sleep_to_hour: u32,
+    /// Limits for runs started in the GUI, 0 = none.
+    pub max_actions: u32,
+    pub max_minutes: u64,
+    pub gui_port: u16,
     /// How the current character plays. Comes from characters/, not from here.
     #[serde(skip)]
     pub play: Settings,
@@ -42,6 +46,9 @@ impl Default for Config {
             max_delay_secs: 9,
             sleep_from_hour: 2,
             sleep_to_hour: 7,
+            max_actions: 25,
+            max_minutes: 20,
+            gui_port: 8787,
             play: Settings::default(),
         }
     }
@@ -93,6 +100,7 @@ impl Config {
             self.sleep_from_hour < 24 && self.sleep_to_hour < 24,
             "sleep hours must be 0-23"
         );
+        anyhow::ensure!(self.gui_port >= 1024, "the port must be 1024-65535");
         Ok(())
     }
 }

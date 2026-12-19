@@ -88,6 +88,9 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
             .as_ref()
             .map(|i| score(i, c.class, play));
         if is_upgrade(c, item, play) {
+            if !play.equip_items {
+                continue;
+            }
             return act(
                 format!("Equip {slot:?}, score {new:.1} over {old:?}"),
                 Command::Equip {
@@ -98,7 +101,7 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
             );
         }
         // This also covers legendaries.
-        if item.is_epic() || gems::holds_precious_gem(item) {
+        if !play.sell_items || item.is_epic() || gems::holds_precious_gem(item) {
             continue;
         }
         return act(

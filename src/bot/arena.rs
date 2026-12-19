@@ -12,7 +12,6 @@ use sf_api::{
     simulate::{simulate_battle, Fighter, PlayerFighterSquad, UpgradeableFighter},
 };
 
-pub const XP_FIGHTS: u8 = 10;
 /// The scrapbook is not available before this level.
 const SCRAPBOOK_LEVEL: u16 = 10;
 
@@ -46,8 +45,8 @@ fn choose(list: &[(f64, usize)], play: &Settings) -> Option<usize> {
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let arena = &gs.arena;
-    if arena.fights_for_xp >= XP_FIGHTS {
-        return nothing("all XP fights are done today");
+    if arena.fights_for_xp >= cfg.play.arena_fights {
+        return nothing("all fights for today are done");
     }
     if blocks_fights(gs) {
         return nothing("busy with a quest or the city guard");

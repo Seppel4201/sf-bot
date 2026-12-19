@@ -15,6 +15,7 @@ pub mod training;
 
 use crate::config::Config;
 use chrono::{DateTime, Duration, Local, Timelike};
+use serde::{Deserialize, Serialize};
 use sf_api::{
     command::{BlacksmithAction, Command, FortunePayment, TimeSkip},
     gamestate::{tavern::CurrentAction, GameState},
@@ -22,8 +23,8 @@ use sf_api::{
 };
 use std::collections::HashSet;
 
-/// In scheduler priority order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// In the default priority order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum Module {
     Rewards,
     /// Before the items, so a gem is out before its old item could go.
@@ -126,8 +127,23 @@ pub fn decide(
     if is_night(cfg, now) && module != Module::Tavern {
         return nothing("night break");
     }
+    let play = &cfg.play;
+    let on = match module {
+        Module::Rewards => play.rewards,
+        Module::Gems => play.gems,
+        Module::Items => play.items,
+        Module::Mount => play.mount,
+        Module::Shop => play.buy_items,
+        Module::Training => play.training,
+        Module::Arena => play.arena,
+        // These have one switch per part.
+        Module::Dungeons | Module::Tavern => true,
+    };
+    if !on {
+        return nothing("switched off in the settings");
+    }
     match module {
-        Module::Rewards => rewards::decide(gs, now),
+        Module::Rewards => rewards::decide(gs, &cfg.play, now),
         Module::Items => items::decide(gs, &cfg.play, now),
         Module::Shop => shop::decide(gs, cfg, now),
         Module::Training => training::decide(gs, cfg),
@@ -147,7 +163,7 @@ pub fn next_action(
     now: DateTime<Local>,
 ) -> (Option<Module>, Decision) {
     let mut wait: Option<(Module, DateTime<Local>, String)> = None;
-    for module in Module::ALL {
+    for module in cfg.play.order.iter().copied() {
         match decide(module, gs, cfg, mem, now) {
             d @ (Decision::Do(_) | Decision::Halt(_)) => return (Some(module), d),
             Decision::WaitUntil(t, why) => {
@@ -309,5 +325,34 @@ pub mod tests {
         assert_eq!(m, Some(Module::Tavern));
         let Decision::Do(a) = d else { panic!("{d:?}") };
         assert_eq!(a.command, Command::StartWork { hours: 3 });
+    }
+
+    #[test]
+    fn every_area_can_be_switched_off_and_sorted() {
+        let (gs, mem, now) = (state(), Memory::default(), Local::now());
+        let mut cfg = cfg();
+        cfg.play.order.rotate_left(4);
+        assert_eq!(cfg.play.order[0], Module::Shop);
+        let first = next_action(&gs, &cfg, &mem, now).0;
+        assert_ne!(first, Some(Module::Mount));
+        for key in [
+            "rewards",
+            "gems",
+            "items",
+            "mount",
+            "buy_items",
+            "training",
+            "arena",
+            "dungeons",
+            "tower",
+            "portal",
+            "quests",
+            "expeditions",
+            "guard",
+        ] {
+            let off = serde_json::Map::from_iter([(key.to_string(), false.into())]);
+            cfg.play = cfg.play.with(&off).unwrap();
+        }
+        assert_eq!(next_action(&gs, &cfg, &mem, now).0, None);
     }
 }

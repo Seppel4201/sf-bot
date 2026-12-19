@@ -28,9 +28,10 @@ fn gain(gs: &GameState, item: &Item, play: &Settings) -> f64 {
 
 pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
     let c = &gs.character;
-    if !cfg.play.buy_items {
-        return nothing("shopping is off");
-    }
+    let play = &cfg.play;
+    // New gear is useless if nobody puts it on.
+    let gear = play.buy_gear && play.items && play.equip_items;
+    let potions = play.buy_potions && play.items;
     let Some(slot) = c.inventory.free_slot() else {
         return nothing("backpack is full");
     };
@@ -47,12 +48,14 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
         .filter(|(_, i)| i.mushroom_price == 0 && i.price > 0 && u64::from(i.price) <= budget)
         .filter_map(|(pos, i)| {
             let value = match &i.typ {
-                ItemType::Potion(p) if items::should_drink(c, p, &cfg.play, now) => {
+                ItemType::Potion(p) if potions && items::should_drink(c, p, &cfg.play, now) => {
                     // A potion boosts the attribute for days, rate it as if
                     // half of the bonus were permanent.
                     f64::from(c.attribute_basis[main]) * p.size.effect() * 0.5
                 }
-                _ => gain(gs, i, &cfg.play),
+                ItemType::Potion(_) => 0.0,
+                _ if gear => gain(gs, i, &cfg.play),
+                _ => 0.0,
             };
             let per_silver = value / f64::from(i.price);
             (per_silver * point_price > 1.0).then_some((per_silver, pos, i))

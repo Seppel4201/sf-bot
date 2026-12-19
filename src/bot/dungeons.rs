@@ -11,13 +11,19 @@ use sf_api::{
     simulate::{simulate_battle, Fighter, PlayerFighterSquad},
 };
 
-fn open_dungeons(gs: &GameState) -> Vec<Dungeon> {
+fn open_dungeons(gs: &GameState, play: &Settings) -> Vec<Dungeon> {
     let is_open = |p: &DungeonProgress| matches!(p, DungeonProgress::Open { .. });
+    let wanted = |d: &Dungeon| match d {
+        Dungeon::Light(LightDungeon::Tower) => play.tower,
+        Dungeon::Light(_) => play.dungeons && play.dungeons_light,
+        Dungeon::Shadow(_) => play.dungeons && play.dungeons_shadow,
+    };
     let light = gs.dungeons.light.iter().filter(|(_, p)| is_open(p));
     let shadow = gs.dungeons.shadow.iter().filter(|(_, p)| is_open(p));
     light
         .map(|(d, _)| Dungeon::Light(d))
         .chain(shadow.map(|(d, _)| Dungeon::Shadow(d)))
+        .filter(wanted)
         .collect()
 }
 
@@ -47,8 +53,11 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     if blocks_fights(gs) {
         return nothing("busy with a quest or the city guard");
     }
-    if gs.dungeons.portal.as_ref().is_some_and(|p| p.can_fight) {
+    if cfg.play.portal && gs.dungeons.portal.as_ref().is_some_and(|p| p.can_fight) {
         return act("Fight the portal", Command::FightPortal);
+    }
+    if !cfg.play.dungeons && !cfg.play.tower {
+        return nothing("switched off in the settings");
     }
     if is_paused(gs.character.level, &cfg.play) {
         return nothing(format!(
@@ -56,9 +65,9 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             cfg.play.dungeon_pause_to
         ));
     }
-    let open = open_dungeons(gs);
+    let open = open_dungeons(gs, &cfg.play);
     if open.is_empty() {
-        return nothing("no dungeon is unlocked");
+        return nothing("no wanted dungeon is open");
     }
     if gs.character.inventory.free_slot().is_none() {
         return nothing("backpack is full, dungeon loot would be lost");
@@ -101,18 +110,20 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                 &alone
             };
             let chance = simulate_battle(us, &[Fighter::from(enemy)], 1000, false);
-            Some((chance.win_ratio, d, enemy.name, fight(gs, d)?))
+            let wanted = match d {
+                Dungeon::Light(LightDungeon::Tower) => cfg.play.tower_min_chance,
+                _ => cfg.play.dungeon_min_chance,
+            };
+            let good = chance.win_ratio * 100.0 >= f64::from(wanted);
+            Some((chance.win_ratio, d, enemy.name, fight(gs, d)?, good))
         })
-        .max_by(|a, b| a.0.total_cmp(&b.0));
+        // Each kind has its own limit, so the ones above it come first.
+        .max_by(|a, b| a.4.cmp(&b.4).then(a.0.total_cmp(&b.0)));
     match best {
-        Some((chance, dungeon, name, command))
-            if chance * 100.0 >= f64::from(cfg.play.dungeon_min_chance) =>
-        {
-            act(
-                format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
-                command,
-            )
-        }
+        Some((chance, dungeon, name, command, true)) => act(
+            format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
+            command,
+        ),
         Some((chance, ..)) => nothing(format!(
             "best dungeon chance is only {:.0}%",
             chance * 100.0
@@ -191,6 +202,9 @@ mod tests {
             }
         );
         assert!(super::super::is_allowed(&a.command, &cfg()));
+        let mut off = cfg();
+        off.play.tower = false;
+        assert!(matches!(decide(&gs, &off, &mem, now), Decision::Nothing(_)));
         let mut pause = cfg();
         pause.play.dungeon_pause = true;
         assert!(matches!(decide(&gs, &pause, &mem, now), Decision::Do(_)));

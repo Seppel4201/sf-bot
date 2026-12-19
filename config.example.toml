@@ -15,6 +15,12 @@ min_delay_secs = 3
 max_delay_secs = 9
 sleep_from_hour = 2         # bot pauses between these local hours
 sleep_to_hour = 7
+
+# Limits for runs started in the GUI, 0 = none
+max_actions = 25
+max_minutes = 20
+
+gui_port = 8787             # used from the next start of the GUI
 allow_dragon = false        # 25 mushrooms, also needs spend_mushrooms = true
 
 # Accounts. "sf" is an S&F account with all its characters, "local" is a classic

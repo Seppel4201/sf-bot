@@ -1,5 +1,5 @@
 //! The live loop: pick an action, pause, send it, check what it did.
-use super::{is_allowed, next_action, training, Action, Decision, Memory, Module};
+use super::{decide, is_allowed, next_action, training, Action, Decision, Memory, Module};
 use crate::config::Config;
 use anyhow::bail;
 use chrono::Local;
@@ -24,6 +24,10 @@ pub trait Game {
     async fn send(&mut self, cmd: &Command) -> Result<(), String>;
     /// Called after every successful command, so the GUI stays current.
     fn save(&self) {}
+    /// The settings as they are on disk now. None keeps the old ones.
+    fn config(&self) -> Option<anyhow::Result<Config>> {
+        None
+    }
 }
 impl Game for SimpleSession {
     fn state(&self) -> Option<&GameState> {
@@ -43,12 +47,21 @@ impl Game for SimpleSession {
             }
         }
     }
+    fn config(&self) -> Option<anyhow::Result<Config>> {
+        let host = self.server_url().host_str().unwrap_or("server").to_string();
+        let id = crate::id(&host, &self.game_state()?.character.name);
+        Some(crate::current_config(&id))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Limits {
     pub max_actions: Option<u32>,
     pub max_minutes: Option<u64>,
+    /// Started by hand: only this area, and the end when nothing is due.
+    pub only: Option<Module>,
+    /// With `only`: stop after the first real step. Looking things up is free.
+    pub once: bool,
 }
 
 pub fn log(line: &str) {
@@ -227,7 +240,33 @@ pub async fn pause(cfg: &Config) {
     sleep(Duration::from_millis(ms)).await;
 }
 
+/// Sleeps, but wakes up early if the settings change.
+async fn nap<G: Game>(s: &G, cfg: &Config, time: Duration) {
+    let end = Instant::now() + time;
+    while Instant::now() < end {
+        sleep(Duration::from_secs(5).min(end - Instant::now())).await;
+        if let Some(Ok(new)) = s.config() {
+            if new != *cfg {
+                return;
+            }
+        }
+    }
+}
+
+fn is_lookup(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::Update
+            | Command::UpdateDungeons
+            | Command::CheckArena
+            | Command::ViewPlayer { .. }
+            | Command::ViewScrapbook
+    )
+}
+
 pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Result<()> {
+    let mut on_disk = cfg.clone();
+    let mut broken = false;
     if cfg.dry_run {
         bail!("`run` plays for real. Set dry_run = false in config.toml first");
     }
@@ -252,6 +291,30 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
             log("Time limit reached");
             return Ok(());
         }
+        match s.config() {
+            Some(Ok(new)) => {
+                if new != on_disk {
+                    log("Settings changed");
+                }
+                on_disk = new;
+                broken = false;
+            }
+            Some(Err(e)) if !broken => {
+                log(&format!("Keeping the old settings: {e:#}"));
+                broken = true;
+            }
+            _ => {}
+        }
+        if on_disk.dry_run {
+            log("Dry run was switched on, stopping");
+            return Ok(());
+        }
+        let mut cfg = on_disk.clone();
+        // A step by hand does not wait for the morning.
+        if limits.only.is_some() {
+            (cfg.sleep_from_hour, cfg.sleep_to_hour) = (0, 0);
+        }
+        let cfg = &cfg;
         // After an error the library drops the state and logs in again.
         if refresh || s.state().is_none() {
             pause(cfg).await;
@@ -269,7 +332,17 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
         }
         let Some(gs) = s.state() else { continue };
         let old = Snapshot::new(gs);
-        let (module, decision) = next_action(gs, cfg, &mem, Local::now());
+        let now = Local::now();
+        let (module, decision) = match limits.only {
+            Some(m) => (Some(m), decide(m, gs, cfg, &mem, now)),
+            None => next_action(gs, cfg, &mem, now),
+        };
+        if limits.only.is_some() {
+            if let Decision::WaitUntil(_, why) | Decision::Nothing(why) = &decision {
+                log(&format!("Nothing due: {why}"));
+                return Ok(());
+            }
+        }
         match (module, decision) {
             (Some(module), Decision::Do(Action { text, command })) => {
                 if !is_allowed(&command, cfg) {
@@ -328,6 +401,10 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
                 }
                 if s_saved {
                     s.save();
+                    if limits.once && !is_lookup(&command) {
+                        log("Step done");
+                        return Ok(());
+                    }
                 }
             }
             (Some(module), Decision::Halt(why)) => {
@@ -338,13 +415,13 @@ pub async fn run<G: Game>(s: &mut G, cfg: &Config, limits: Limits) -> anyhow::Re
                 let wait = (t - Local::now()).to_std().unwrap_or_default();
                 let wait = wait.min(MAX_SLEEP).min(time_left());
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
-                sleep(wait).await;
+                nap(s, &on_disk, wait).await;
                 refresh = true;
             }
             (_, Decision::Nothing(why) | Decision::Halt(why)) => {
                 let wait = MAX_SLEEP.min(time_left());
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
-                sleep(wait).await;
+                nap(s, &on_disk, wait).await;
                 refresh = true;
             }
             (None, Decision::Do(_)) => bail!("action without a module"),
@@ -367,6 +444,8 @@ mod tests {
         fail: fn(&Command) -> bool,
         eat_mushroom: bool,
         broken_equip: bool,
+        /// New settings that show up after this many commands.
+        edit: Option<(usize, Config)>,
     }
     impl Fake {
         fn new() -> Self {
@@ -379,6 +458,7 @@ mod tests {
                 fail: |_| false,
                 eat_mushroom: false,
                 broken_equip: false,
+                edit: None,
             }
         }
         fn count(&self, f: fn(&Command) -> bool) -> usize {
@@ -388,6 +468,10 @@ mod tests {
     impl Game for Fake {
         fn state(&self) -> Option<&GameState> {
             self.logged_in.then_some(&self.gs)
+        }
+        fn config(&self) -> Option<anyhow::Result<Config>> {
+            let (after, cfg) = self.edit.as_ref()?;
+            (self.sent.len() >= *after).then(|| Ok(cfg.clone()))
         }
         async fn send(&mut self, cmd: &Command) -> Result<(), String> {
             self.sent.push(cmd.clone());
@@ -475,6 +559,7 @@ mod tests {
         Limits {
             max_actions: Some(actions),
             max_minutes: Some(minutes),
+            ..Limits::default()
         }
     }
     fn is_training(c: &Command) -> bool {
@@ -589,5 +674,46 @@ mod tests {
         assert!(check_effect(&train, &old, &new).is_ok());
         new.mushrooms -= 1;
         assert!(check_effect(&train, &old, &new).is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn new_settings_count_without_a_restart() {
+        let mut new = live();
+        new.play.training = false;
+        let mut g = Fake::new();
+        g.gs.character.silver = 100_000;
+        g.edit = Some((0, new));
+        run(&mut g, &live(), limits(30, 600)).await.unwrap();
+        assert_eq!(g.count(is_training), 0);
+
+        // Dry run ends a live run.
+        let mut g = Fake::new();
+        g.edit = Some((2, cfg()));
+        run(&mut g, &live(), limits(30, 600)).await.unwrap();
+        assert_eq!(g.sent.len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_step_by_hand_stays_in_its_area() {
+        let only = |once| Limits {
+            only: Some(Module::Training),
+            once,
+            ..limits(25, 20)
+        };
+        let mut g = Fake::new();
+        g.gs.character.silver = 500;
+        run(&mut g, &live(), only(true)).await.unwrap();
+        assert_eq!((g.sent.len(), g.count(is_training)), (1, 1));
+
+        let mut g = Fake::new();
+        g.gs.character.silver = 500;
+        run(&mut g, &live(), only(false)).await.unwrap();
+        assert!(g.sent.len() > 1 && g.count(is_training) == g.sent.len());
+        // Nothing to do is an end, not a wait, and dry run still refuses.
+        g.sent.clear();
+        g.gs.character.silver = 0;
+        run(&mut g, &live(), only(false)).await.unwrap();
+        assert!(g.sent.is_empty());
+        assert!(run(&mut g, &cfg(), only(true)).await.is_err());
     }
 }

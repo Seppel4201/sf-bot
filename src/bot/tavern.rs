@@ -1,6 +1,9 @@
 //! Quests, expeditions and the city guard.
 use super::{act, arena, is_night, nothing, Decision, Memory, Module};
-use crate::{config::Config, settings::Goal};
+use crate::{
+    config::Config,
+    settings::{Goal, Loot, Settings},
+};
 use chrono::{DateTime, Duration, Local, Timelike};
 use sf_api::{
     command::{Command, TimeSkip},
@@ -14,15 +17,13 @@ use sf_api::{
     },
 };
 
-/// Shorter waits are not worth an hourglass.
-const MIN_SKIP_SECS: i64 = 60;
 /// Taken from another bot (Dejwwik/SFgame_bot), no official source found.
 const GUARD_LEVEL: u16 = 12;
 
 fn glass_pays(gs: &GameState, cfg: &Config, until: DateTime<Local>, now: DateTime<Local>) -> bool {
     cfg.play.use_glasses
-        && gs.tavern.quicksand_glasses > 0
-        && (until - now).num_seconds() > MIN_SKIP_SECS
+        && gs.tavern.quicksand_glasses > cfg.play.glass_reserve
+        && (until - now).num_seconds() > i64::from(cfg.play.glass_min_secs)
 }
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -65,7 +66,7 @@ fn expedition_step(gs: &GameState, cfg: &Config, e: &Expedition, now: DateTime<L
             format!("Fight expedition boss {}", b.id),
             Command::ExpeditionContinue,
         ),
-        ExpeditionStage::Rewards(r) => match best_reward(&r, cfg.play.goal) {
+        ExpeditionStage::Rewards(r) => match best_reward(&r, &cfg.play) {
             Some(pos) => act(
                 {
                     let options: Vec<_> = r
@@ -121,17 +122,21 @@ fn expedition_step(gs: &GameState, cfg: &Config, e: &Expedition, now: DateTime<L
     }
 }
 
-pub fn best_reward(rewards: &[Reward], goal: Goal) -> Option<usize> {
+pub fn best_reward(rewards: &[Reward], play: &Settings) -> Option<usize> {
     // The halftime shares of XP and gold are about the same size, so balanced
     // takes the XP.
-    let (xp, silver) = if goal == Goal::Gold { (1, 2) } else { (2, 1) };
-    let rank = |r: &Reward| match r.typ {
-        RewardType::LegendaryGem => 5,
-        RewardType::Mushrooms => 4,
-        RewardType::Egg => 3,
-        RewardType::XP => xp,
-        RewardType::Silver => silver,
-        _ => 0,
+    let xp_first = play.goal != Goal::Gold;
+    let rank = |r: &Reward| {
+        let (kind, first) = match r.typ {
+            RewardType::LegendaryGem => (Loot::LegendaryGem, true),
+            RewardType::Mushrooms => (Loot::Mushrooms, true),
+            RewardType::Egg => (Loot::Egg, true),
+            RewardType::XP => (Loot::Goal, xp_first),
+            RewardType::Silver => (Loot::Goal, !xp_first),
+            _ => return (0, false),
+        };
+        let place = play.expedition_loot.iter().position(|l| *l == kind);
+        (place.map_or(0, |p| play.expedition_loot.len() - p), first)
     };
     (0..rewards.len())
         .rev()
@@ -248,6 +253,9 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
         if !can_guard {
             return nothing("night break, city guard is still locked");
         }
+        if !(cfg.play.guard && cfg.play.guard_night) {
+            return nothing("night break");
+        }
         let left = (cfg.sleep_to_hour + 24 - now.hour()) % 24;
         let hours = left.clamp(1, 10) as u8;
         return act(
@@ -259,6 +267,8 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
     let thirst = t.thirst_for_adventure_sec;
     let free_slot = gs.character.inventory.free_slot().is_some();
     match t.available_tasks() {
+        AvailableTasks::Expeditions(_) if !cfg.play.expeditions => {}
+        AvailableTasks::Quests(_) if !cfg.play.quests => {}
         AvailableTasks::Expeditions(list) => {
             if let Some(pos) = best_expedition(list, thirst) {
                 return act(
@@ -299,8 +309,11 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
     if cfg.spend_mushrooms && gs.character.mushrooms > 0 && t.beer_drunk < beers {
         return act("Buy a beer", Command::BuyBeer);
     }
+    if !cfg.play.guard {
+        return nothing("nothing to start, the city guard is switched off");
+    }
     // Working blocks the arena, so finish the XP fights first.
-    if !mem.disabled.contains(&Module::Arena) {
+    if cfg.play.arena && !mem.disabled.contains(&Module::Arena) {
         match arena::decide(gs, cfg, mem, now) {
             Decision::WaitUntil(t, _) => {
                 return Decision::WaitUntil(t, "arena before city guard".into());
@@ -312,7 +325,11 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
     if !can_guard {
         return nothing("no thirst left and the city guard is still locked");
     }
-    act("City guard for 1 h", Command::StartWork { hours: 1 })
+    let hours = cfg.play.guard_hours;
+    act(
+        format!("City guard for {hours} h"),
+        Command::StartWork { hours },
+    )
 }
 
 #[cfg(test)]
@@ -427,10 +444,18 @@ mod tests {
             r(RewardType::XP, 5),
             r(RewardType::Mushrooms, 1),
         ];
-        assert_eq!(best_reward(&list, Goal::Gold), Some(2));
-        assert_eq!(best_reward(&list[..2], Goal::Xp), Some(1));
-        assert_eq!(best_reward(&list[..2], Goal::Gold), Some(0));
-        assert_eq!(best_reward(&[], Goal::Xp), None);
+        let play = |goal| Settings {
+            goal,
+            ..Settings::default()
+        };
+        assert_eq!(best_reward(&list, &play(Goal::Gold)), Some(2));
+        assert_eq!(best_reward(&list[..2], &play(Goal::Xp)), Some(1));
+        assert_eq!(best_reward(&list[..2], &play(Goal::Gold)), Some(0));
+        assert_eq!(best_reward(&[], &play(Goal::Xp)), None);
+        // The list in the settings beats the built-in taste.
+        let mut silver_first = play(Goal::Gold);
+        silver_first.expedition_loot.rotate_right(1);
+        assert_eq!(best_reward(&list, &silver_first), Some(0));
     }
 
     #[test]
@@ -479,5 +504,42 @@ mod tests {
         );
         let Decision::Do(a) = at(-5) else { panic!() };
         assert_eq!(a.command, Command::FinishQuest { skip: None });
+    }
+
+    #[test]
+    fn switches_stop_new_trips_but_not_running_ones() {
+        let now = Local::now();
+        let mut cfg = cfg();
+        cfg.play.expeditions = false;
+        cfg.play.quests = false;
+        cfg.play.arena = false;
+        let mut gs = state();
+        gs.character.level = 20;
+        cfg.play.guard_hours = 4;
+        let start = |gs: &GameState, cfg: &Config| decide(gs, cfg, &Memory::default(), now);
+        assert_eq!(
+            start(&gs, &cfg),
+            act("City guard for 4 h", Command::StartWork { hours: 4 })
+        );
+        cfg.play.guard = false;
+        assert!(matches!(start(&gs, &cfg), Decision::Nothing(_)));
+        gs.tavern.current_action = CurrentAction::Quest {
+            quest_idx: 0,
+            busy_until: now - Duration::seconds(5),
+        };
+        assert!(matches!(start(&gs, &cfg), Decision::Do(_)));
+    }
+
+    #[test]
+    fn the_last_hourglasses_stay() {
+        let (mut gs, mut cfg, now) = (state(), cfg(), Local::now());
+        gs.tavern.quicksand_glasses = 5;
+        let until = now + Duration::seconds(300);
+        assert!(glass_pays(&gs, &cfg, until, now));
+        cfg.play.glass_reserve = 5;
+        assert!(!glass_pays(&gs, &cfg, until, now));
+        cfg.play.glass_reserve = 4;
+        cfg.play.glass_min_secs = 300;
+        assert!(!glass_pays(&gs, &cfg, until, now));
     }
 }

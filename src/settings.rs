@@ -3,7 +3,7 @@
 //! to the class (main attribute, not "Strength"), so settings can be copied to
 //! any other class. Mushroom switches are not in here on purpose, they are
 //! never copied.
-use crate::profiles::profile;
+use crate::{bot::Module, profiles::profile};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sf_api::{command::AttributeType, gamestate::character::Class};
@@ -21,10 +21,73 @@ pub enum Goal {
     Balanced,
 }
 
+/// What an expedition can offer halfway. `Goal` is XP or silver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Loot {
+    LegendaryGem,
+    Mushrooms,
+    Egg,
+    Goal,
+}
+impl Loot {
+    const ALL: [Loot; 4] = [Loot::LegendaryGem, Loot::Mushrooms, Loot::Egg, Loot::Goal];
+}
+
+/// The best mount to rent for silver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SilverMount {
+    Cow,
+    Horse,
+}
+
+/// Every feature has a switch. Switched off means nothing new is started, a
+/// running quest or shift is still finished.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
     pub goal: Goal,
+    /// Which area gets its turn first.
+    pub order: Vec<Module>,
+    pub rewards: bool,
+    pub reward_unlocks: bool,
+    pub reward_calendar: bool,
+    pub reward_wheel: bool,
+    pub reward_daily: bool,
+    pub reward_event: bool,
+    pub quests: bool,
+    pub expeditions: bool,
+    /// Best first.
+    pub expedition_loot: Vec<Loot>,
+    /// Shorter waits are not worth an hourglass.
+    pub glass_min_secs: u32,
+    /// Never use the last ones.
+    pub glass_reserve: u32,
+    /// City guard, once the thirst for adventure is used up.
+    pub guard: bool,
+    pub guard_hours: u8,
+    pub guard_night: bool,
+    pub training: bool,
+    /// Take care of the backpack.
+    pub items: bool,
+    pub equip_items: bool,
+    pub sell_items: bool,
+    pub buy_gear: bool,
+    pub buy_potions: bool,
+    pub drink_potions: bool,
+    pub gems: bool,
+    pub mount: bool,
+    pub mount_best: SilverMount,
+    pub arena: bool,
+    /// Fights per day, only the first ten give XP.
+    pub arena_fights: u8,
+    pub dungeons: bool,
+    pub dungeons_light: bool,
+    pub dungeons_shadow: bool,
+    pub tower: bool,
+    pub tower_min_chance: u8,
+    pub portal: bool,
     pub use_glasses: bool,
     pub buy_items: bool,
     /// Training and the shop never go below this.
@@ -62,6 +125,39 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             goal: Goal::Xp,
+            order: Module::ALL.to_vec(),
+            rewards: true,
+            reward_unlocks: true,
+            reward_calendar: true,
+            reward_wheel: true,
+            reward_daily: true,
+            reward_event: true,
+            quests: true,
+            expeditions: true,
+            expedition_loot: Loot::ALL.to_vec(),
+            glass_min_secs: 60,
+            glass_reserve: 0,
+            guard: true,
+            guard_hours: 1,
+            guard_night: true,
+            training: true,
+            items: true,
+            equip_items: true,
+            sell_items: true,
+            buy_gear: true,
+            buy_potions: true,
+            drink_potions: true,
+            gems: true,
+            mount: true,
+            mount_best: SilverMount::Horse,
+            arena: true,
+            arena_fights: 10,
+            dungeons: true,
+            dungeons_light: true,
+            dungeons_shadow: true,
+            tower: true,
+            tower_min_chance: 30,
+            portal: true,
             use_glasses: true,
             buy_items: true,
             silver_reserve: 0,
@@ -108,7 +204,8 @@ impl Settings {
             [
                 self.arena_min_chance,
                 self.dungeon_min_chance,
-                self.scrapbook_min_chance
+                self.scrapbook_min_chance,
+                self.tower_min_chance,
             ]
             .iter()
             .all(|c| *c <= 100),
@@ -118,11 +215,38 @@ impl Settings {
             self.dungeon_pause_from < self.dungeon_pause_to,
             "the dungeon pause must end after it starts"
         );
+        ensure!(self.arena_fights <= 10, "arena fights must be 0-10");
+        ensure!(
+            (1..=10).contains(&self.guard_hours),
+            "city guard hours must be 1-10"
+        );
+        ensure!(
+            complete(&self.order, &Module::ALL),
+            "the order must name every area once"
+        );
+        ensure!(
+            complete(&self.expedition_loot, &Loot::ALL),
+            "the expedition rewards must name every kind once"
+        );
         Ok(())
+    }
+
+    /// These settings with some values replaced. Unknown names are an error.
+    pub fn with(&self, changes: &serde_json::Map<String, serde_json::Value>) -> Result<Self> {
+        let mut all = serde_json::to_value(self)?;
+        for (key, value) in changes {
+            all[key] = value.clone();
+        }
+        let new: Self = serde_json::from_value(all)?;
+        new.check()?;
+        Ok(new)
     }
 
     /// Wanted potions in priority order.
     pub fn potions(&self, class: Class) -> Vec<AttributeType> {
+        if !self.drink_potions {
+            return Vec::new();
+        }
         [
             (self.potion_main, profile(class).main),
             (self.potion_constitution, AttributeType::Constitution),
@@ -132,6 +256,10 @@ impl Settings {
         .filter_map(|(on, a)| on.then_some(a))
         .collect()
     }
+}
+
+fn complete<T: PartialEq>(list: &[T], all: &[T]) -> bool {
+    list.len() == all.len() && all.iter().all(|x| list.contains(x))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -336,5 +464,32 @@ pub mod tests {
         };
         assert!(store.save_preset(Class::Mage, &bad).is_err());
         assert!(!store.root.exists());
+    }
+
+    #[test]
+    fn changes_are_merged_and_checked() {
+        let base = Settings::default();
+        let change = |text: &str| base.with(&serde_json::from_str(text).unwrap());
+        let new = change(r#"{"arena": false, "arena_min_chance": 70}"#).unwrap();
+        assert!(!new.arena && new.arena_min_chance == 70 && new.training);
+        for bad in [
+            r#"{"no_such_setting": true}"#,
+            r#"{"spend_mushrooms": true}"#,
+            r#"{"train_main": 61}"#,
+            r#"{"arena_min_chance": 101}"#,
+            r#"{"tower_min_chance": 101}"#,
+            r#"{"arena_min_chance": -1}"#,
+            r#"{"arena_fights": 11}"#,
+            r#"{"guard_hours": 0}"#,
+            r#"{"guard_hours": 11}"#,
+            r#"{"silver_reserve": "much"}"#,
+            r#"{"dungeon_pause_from": 480}"#,
+            r#"{"goal": "fun"}"#,
+            r#"{"mount_best": "dragon"}"#,
+            r#"{"order": ["Arena"]}"#,
+            r#"{"expedition_loot": ["egg", "egg", "goal", "mushrooms"]}"#,
+        ] {
+            assert!(change(bad).is_err(), "{bad}");
+        }
     }
 }

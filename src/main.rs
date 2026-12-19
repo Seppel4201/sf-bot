@@ -50,6 +50,15 @@ fn config_for(cfg: &Config, account: &str, host: &str, gs: &GameState) -> Result
     })
 }
 
+/// The settings as they are now, read again while the bot runs.
+fn current_config(id: &str) -> Result<Config> {
+    let file = Store::new(".").character(id)?;
+    Ok(Config {
+        play: file.context("the character has no settings")?.settings,
+        ..Config::load()?
+    })
+}
+
 /// `copy FROM TO...`: gives TO the settings of FROM. No login needed.
 fn copy(cfg: &Config, args: &[String]) -> Result<()> {
     let [from, to @ ..] = args else {
@@ -311,13 +320,26 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
     let (mut limits, mut character) = (Limits::default(), None);
     let mut it = args.iter();
     while let Some(arg) = it.next() {
+        if arg == "--once" {
+            limits.once = true;
+            continue;
+        }
         let value = it.next().with_context(|| format!("{arg} needs a number"))?;
         match arg.as_str() {
             "--max-actions" => limits.max_actions = Some(value.parse()?),
             "--max-minutes" => limits.max_minutes = Some(value.parse()?),
+            "--only" => {
+                limits.only = Some(
+                    serde_json::from_value(serde_json::json!(value))
+                        .with_context(|| format!("unknown area {value}"))?,
+                );
+            }
             "--character" => character = Some(value.clone()),
             other => bail!("unknown option {other}"),
         }
+    }
+    if limits.once && limits.only.is_none() {
+        bail!("--once needs --only AREA");
     }
     Ok((limits, character))
 }

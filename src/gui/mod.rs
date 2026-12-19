@@ -5,7 +5,7 @@ use crate::{
     bot,
     config::Config,
     creds, profiles,
-    settings::{Settings, Store},
+    settings::{CharacterFile, Settings, Store},
 };
 use anyhow::{bail, Context, Result};
 use axum::{
@@ -22,7 +22,6 @@ use serde_json::{json, Value};
 use sf_api::gamestate::{character::Class, GameState};
 use std::{collections::HashMap, fs, process::Stdio};
 
-const PORT: u16 = 8787;
 const PAGE: &str = include_str!("index.html");
 const LOCK: &str = "logs/run.lock";
 const PLAYER: &str = "logs/run.player";
@@ -171,26 +170,40 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
 #[derive(Deserialize)]
 struct SaveCharacters {
     ids: Vec<String>,
-    settings: Settings,
+    /// Only the values to change.
+    settings: serde_json::Map<String, Value>,
 }
 
-/// Saves the same settings for one or more characters. Copying is this call
-/// with the settings of another character.
+/// Changes settings of one or more characters. Copying is this call with all
+/// settings of another character. A running bot notices by itself.
 async fn save_characters(Json(new): Json<SaveCharacters>) -> Answer {
     let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
-    if running().is_some() {
-        return Err(fail(StatusCode::CONFLICT, "stop the bot first"));
-    }
-    new.settings.check().map_err(bad)?;
     let all = known();
     // Only known characters. This also keeps odd paths out.
     if let Some(id) = new.ids.iter().find(|id| !all.iter().any(|k| k.id == **id)) {
         return Err(fail(StatusCode::BAD_REQUEST, format!("{id} is unknown")));
     }
     let cfg = Config::load().map_err(bad)?;
-    Store::new(".")
-        .apply(&new.ids, &cfg.first_account(), &new.settings)
-        .map_err(bad)?;
+    let store = Store::new(".");
+    // Check everything first, so a bad value changes nobody.
+    let mut files = Vec::new();
+    for k in all.iter().filter(|k| new.ids.contains(&k.id)) {
+        let mut file = store
+            .character(&k.id)
+            .and_then(|f| match f {
+                Some(f) => Ok(f),
+                None => Ok(CharacterFile {
+                    account: cfg.first_account(),
+                    settings: store.preset(k.gs.character.class)?,
+                }),
+            })
+            .map_err(bad)?;
+        file.settings = file.settings.with(&new.settings).map_err(bad)?;
+        files.push((&k.id, file));
+    }
+    for (id, file) in files {
+        store.save_character(id, &file).map_err(bad)?;
+    }
     Ok(Json(json!({})))
 }
 
@@ -213,8 +226,11 @@ async fn save_preset(Json(new): Json<SavePreset>) -> Answer {
 
 fn plan(gs: &GameState, cfg: &Config) -> Value {
     let (mem, now) = (bot::Memory::default(), Local::now());
-    let mut list: Vec<Value> = bot::Module::ALL
-        .into_iter()
+    let mut list: Vec<Value> = cfg
+        .play
+        .order
+        .iter()
+        .copied()
         .map(|m| {
             let (kind, text, until) = match bot::decide(m, gs, cfg, &mem, now) {
                 bot::Decision::Do(a) => ("do", a.text, None),
@@ -257,9 +273,6 @@ fn profile(gs: &GameState) -> Value {
 
 /// Changes single values in config.toml and keeps the comments.
 async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
-    if running().is_some() {
-        return Err(fail(StatusCode::CONFLICT, "stop the bot first"));
-    }
     let raw = fs::read_to_string("config.toml")
         .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     let text =
@@ -269,7 +282,7 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 9] = [
+    const EDITABLE: [&str; 12] = [
         "server",
         "dry_run",
         "spend_mushrooms",
@@ -279,6 +292,9 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "max_delay_secs",
         "sleep_from_hour",
         "sleep_to_hour",
+        "max_actions",
+        "max_minutes",
+        "gui_port",
     ];
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
     for (key, value) in new {
@@ -390,11 +406,14 @@ async fn remove_account(Json(old): Json<OldAccount>) -> Answer {
 #[derive(Deserialize)]
 struct Start {
     character: String,
-    max_actions: Option<u32>,
-    max_minutes: Option<u64>,
+    /// Only this area, until nothing is due there.
+    only: Option<bot::Module>,
+    /// With `only`: a single step.
+    #[serde(default)]
+    once: bool,
 }
 
-async fn start(Json(limits): Json<Start>) -> Answer {
+async fn start(Json(new): Json<Start>) -> Answer {
     if running().is_some() {
         return Err(fail(StatusCode::CONFLICT, "the bot is already running"));
     }
@@ -402,15 +421,23 @@ async fn start(Json(limits): Json<Start>) -> Answer {
     if cfg.dry_run {
         return Err(fail(StatusCode::CONFLICT, "dry_run is on"));
     }
-    if !known().iter().any(|k| k.id == limits.character) {
+    if !known().iter().any(|k| k.id == new.character) {
         return Err(fail(StatusCode::BAD_REQUEST, "unknown character"));
     }
-    let mut args = vec!["run".into(), "--character".into(), limits.character];
-    if let Some(n) = limits.max_actions {
-        args.extend(["--max-actions".into(), n.to_string()]);
+    let mut args: Vec<String> = ["run", "--character", &new.character]
+        .map(Into::into)
+        .into();
+    if cfg.max_actions > 0 {
+        args.extend(["--max-actions".into(), cfg.max_actions.to_string()]);
     }
-    if let Some(n) = limits.max_minutes {
-        args.extend(["--max-minutes".into(), n.to_string()]);
+    if cfg.max_minutes > 0 {
+        args.extend(["--max-minutes".into(), cfg.max_minutes.to_string()]);
+    }
+    if let Some(module) = new.only {
+        args.extend(["--only".into(), format!("{module:?}")]);
+        if new.once {
+            args.push("--once".into());
+        }
     }
     spawn(&args)
 }
@@ -485,11 +512,12 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
         .layer(middleware::from_fn(guard));
+    let wanted = Config::load()?.gui_port;
     // Only this computer can connect. A taken default port is no problem.
     let local = std::net::Ipv4Addr::LOCALHOST;
     let listener = match port {
         Some(p) => tokio::net::TcpListener::bind((local, p)).await,
-        None => match tokio::net::TcpListener::bind((local, PORT)).await {
+        None => match tokio::net::TcpListener::bind((local, wanted)).await {
             Ok(l) => Ok(l),
             Err(_) => tokio::net::TcpListener::bind((local, 0)).await,
         },
@@ -553,6 +581,19 @@ mod tests {
         );
         let none = with_accounts(&text, &[]).unwrap();
         assert!(Config::parse(&none).unwrap().accounts.is_empty());
+    }
+
+    /// No setting may exist only in a file.
+    #[test]
+    fn the_page_has_a_control_for_every_setting() {
+        let mut keys = Vec::new();
+        for v in [json!(Settings::default()), json!(Config::default())] {
+            keys.extend(v.as_object().unwrap().keys().cloned());
+        }
+        for key in keys.iter().filter(|k| *k != "accounts") {
+            assert!(PAGE.contains(&format!("{key}:['")), "{key} has no field");
+            assert!(PAGE.contains(&format!("'{key}'")), "{key} is on no page");
+        }
     }
 
     #[test]
