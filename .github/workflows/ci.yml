@@ -27,11 +27,14 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo clippy --locked --no-default-features -- -D warnings
       - run: cargo test --locked
+      - run: node src/gui/search.test.js
       - run: cargo build --locked
       - name: Start it once
         shell: bash
         env:
           SF_BOT_HOME: ${{ runner.temp }}/home
         run: |
+          # The main thread of Windows has 1 MB by default, so that has to be enough.
+          [ "$RUNNER_OS" = Windows ] || ulimit -s 1024
           target/debug/sf-bot --version
           target/debug/sf-bot --self-test

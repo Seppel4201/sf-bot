@@ -1,5 +1,5 @@
 //! Buys the attribute that is furthest below its target share.
-use super::{act, nothing, Decision};
+use super::{act, gold, nothing, Decision};
 use crate::{config::Config, settings::Settings};
 use sf_api::{
     command::{AttributeType, Command},
@@ -28,6 +28,10 @@ pub fn cost(n: u32) -> u64 {
     silver.min(1_000_000_000)
 }
 
+/// Luck per level of the enemy for the highest critical chance of 50%. The
+/// simulation of sf-api counts 5 luck / (2 levels) percent.
+const FULL_CRIT: u32 = 20;
+
 pub fn decide(gs: &GameState, cfg: &Config) -> Decision {
     let c = &gs.character;
     let p = &cfg.play;
@@ -46,10 +50,17 @@ pub fn decide(gs: &GameState, cfg: &Config) -> Decision {
     };
     let allowed = |a: AttributeType| {
         let dear = p.train_max_price > 0 && cost(c.attribute_times_bought[a]) > p.train_max_price;
+        let most = match a {
+            AttributeType::Luck => p.train_luck_max,
+            AttributeType::Constitution => p.train_constitution_max,
+            _ if a == names[0] => p.train_main_max,
+            _ => 0,
+        };
+        let full = most > 0 && c.attribute_basis[a] >= most;
         let lucky = a == AttributeType::Luck
-            && p.train_luck_max > 0
-            && c.attribute_basis[a] >= p.train_luck_max;
-        !dear && !lucky
+            && p.train_luck_crit
+            && c.attribute_basis[a] + c.attribute_additions[a] >= FULL_CRIT * u32::from(c.level);
+        !dear && !full && !lucky
     };
     let con = AttributeType::Constitution;
     let weak = u64::from(c.attribute_basis[con]) * 100
@@ -68,13 +79,17 @@ pub fn decide(gs: &GameState, cfg: &Config) -> Decision {
     let price = cost(c.attribute_times_bought[attribute]);
     if c.silver < price + p.silver_reserve {
         return nothing(format!(
-            "{attribute:?} costs about {price}, have {} silver",
-            c.silver
+            "{attribute:?} costs about {}, have {}",
+            gold(price),
+            gold(c.silver)
         ));
     }
     let increase_to = c.attribute_basis[attribute] + 1;
     act(
-        format!("Train {attribute:?} to {increase_to} for about {price} silver"),
+        format!(
+            "Train {attribute:?} to {increase_to} for about {}",
+            gold(price)
+        ),
         Command::IncreaseAttribute {
             attribute,
             increase_to,
@@ -177,5 +192,50 @@ mod tests {
             ) = (0, 0, 0, 100)),
             Some(Strength)
         );
+    }
+
+    #[test]
+    fn luck_stops_at_the_highest_critical_chance() {
+        let (mut gs, mut cfg) = (state(), cfg());
+        let p = &mut cfg.play;
+        (p.train_main, p.train_constitution, p.train_luck) = (0, 0, 100);
+        (p.silver_reserve, p.silver_reserve_pct) = (0, 0);
+        let c = &mut gs.character;
+        c.silver = 1_000_000_000;
+        c.level = 100;
+        c.attribute_basis[AttributeType::Luck] = 1500;
+        c.attribute_additions[AttributeType::Luck] = 499;
+        let trains = |gs: &GameState, cfg: &Config| matches!(decide(gs, cfg), Decision::Do(_));
+        assert!(trains(&gs, &cfg));
+        gs.character.attribute_additions[AttributeType::Luck] = 500;
+        assert!(!trains(&gs, &cfg));
+        cfg.play.train_luck_crit = false;
+        assert!(trains(&gs, &cfg));
+    }
+
+    #[test]
+    fn every_attribute_can_have_an_end() {
+        let (mut gs, mut cfg) = (state(), cfg());
+        gs.character.silver = 1_000_000_000;
+        let main = profile_main(&gs);
+        let p = &mut cfg.play;
+        (p.train_main, p.train_constitution, p.train_luck) = (50, 50, 0);
+        p.train_main_max = gs.character.attribute_basis[main];
+        let next = |gs: &GameState, cfg: &Config| match decide(gs, cfg) {
+            Decision::Do(a) => Some(a.command),
+            _ => None,
+        };
+        assert!(matches!(
+            next(&gs, &cfg),
+            Some(Command::IncreaseAttribute {
+                attribute: AttributeType::Constitution,
+                ..
+            })
+        ));
+        cfg.play.train_constitution_max = 1;
+        assert_eq!(next(&gs, &cfg), None);
+    }
+    fn profile_main(gs: &GameState) -> AttributeType {
+        Settings::attributes(gs.character.class)[0]
     }
 }

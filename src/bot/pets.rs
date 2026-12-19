@@ -23,6 +23,7 @@ fn feed(pets: &Pets, play: &Settings, mem: &Memory) -> Option<Decision> {
         let hungry = h.pets.iter().filter(|p| {
             p.level > 0
                 && p.level < pets.max_pet_level
+                && (play.pets_feed_to == 0 || p.level < play.pets_feed_to)
                 && p.fruits_today < u16::from(play.pets_fruits)
         });
         let pet = match play.pets_focus {
@@ -232,5 +233,20 @@ mod tests {
             next_fight_lvl: 100,
         };
         assert_eq!(command(&gs, &cfg), None);
+    }
+
+    #[test]
+    fn feeding_ends_at_the_chosen_level() {
+        let (gs, mut cfg) = (with_pets(), cfg());
+        (cfg.play.pets_explore, cfg.play.pets_arena) = (false, false);
+        let fed = |cfg: &Config| match command(&gs, cfg) {
+            Some(Command::PetFeed { pet_id, .. }) => Some(pet_id),
+            _ => None,
+        };
+        assert_eq!(fed(&cfg), Some(62));
+        cfg.play.pets_feed_to = 30;
+        assert_eq!(fed(&cfg), Some(61));
+        cfg.play.pets_feed_to = 10;
+        assert_eq!(fed(&cfg), None);
     }
 }

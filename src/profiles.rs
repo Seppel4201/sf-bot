@@ -23,6 +23,8 @@ pub struct ClassProfile {
     pub main: AttributeType,
     /// Target shares in percent: (main, constitution, luck)
     pub ratio: (u8, u8, u8),
+    /// Worth of armor on items, see `Settings::item_armor`.
+    pub armor: u8,
 }
 
 pub fn profile(class: Class) -> ClassProfile {
@@ -39,5 +41,12 @@ pub fn profile(class: Class) -> ClassProfile {
         Paladin => (65, 25, 10),
         _ => (60, 30, 10),
     };
-    ClassProfile { main, ratio }
+    // Armor protects only up to a limit of the class. With a low one the items
+    // reach it anyway, seen at a mage (590) and a berserker (350).
+    let armor = if class.max_armor_reduction() >= 45 {
+        15
+    } else {
+        5
+    };
+    ClassProfile { main, ratio, armor }
 }

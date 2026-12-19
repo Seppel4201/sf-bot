@@ -3,22 +3,32 @@
 //! to the class (main attribute, not "Strength"), so settings can be copied to
 //! any other class. Mushroom switches are not in here on purpose, they are
 //! never copied.
-use crate::{bot::Module, mushrooms::Mushrooms, profiles::profile};
+use crate::{
+    bot::{
+        scrapbook::{Part, PARTS},
+        Module,
+    },
+    mushrooms::Mushrooms,
+    profiles::profile,
+};
 use anyhow::{ensure, Context, Result};
+use chrono::Weekday;
+use enum_map::{Enum, EnumMap};
 use serde::{Deserialize, Serialize};
 use sf_api::{
     command::AttributeType,
     gamestate::{
         character::Class,
-        dungeons::CompanionClass,
+        dungeons::{CompanionClass, Dungeon, LightDungeon, ShadowDungeon},
         event::HellevatorTreatType,
-        fortress::FortressBuildingType,
-        items::{EquipmentSlot, PotionSize, PotionType},
+        fortress::{FortressBuildingType, FortressUnitType},
+        items::{Enchantment, EquipmentSlot, PotionSize, PotionType},
         underworld::{UnderworldBuildingType, UnderworldUnitType},
         unlockables::HabitatType,
     },
 };
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
 };
@@ -45,12 +55,106 @@ impl Loot {
     const ALL: [Loot; 4] = [Loot::LegendaryGem, Loot::Mushrooms, Loot::Egg, Loot::Goal];
 }
 
-/// The best mount to rent for silver.
+/// Quests and expeditions share the thirst for adventure. The game has its own
+/// setting for it, which can only change before any thirst is used that day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum SilverMount {
+pub enum Prefer {
+    /// Whatever is set in the game.
+    Game,
+    Quests,
+    Expeditions,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Turn {
+    #[default]
+    Normal,
+    /// Before all others, as long as the chance is good enough.
+    First,
+    Never,
+}
+/// What is special about one dungeon.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DungeonRule {
+    pub turn: Turn,
+    /// Instead of the general one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_chance: Option<u8>,
+}
+pub fn dungeon_key(d: Dungeon) -> String {
+    match d {
+        Dungeon::Light(d) => format!("Light_{d:?}"),
+        Dungeon::Shadow(d) => format!("Shadow_{d:?}"),
+    }
+}
+
+/// All that can have a rule. The tower has settings of its own.
+pub fn dungeon_keys() -> Vec<String> {
+    let light = EnumMap::<LightDungeon, ()>::default();
+    let shadow = EnumMap::<ShadowDungeon, ()>::default();
+    (light.iter().filter(|(d, ())| *d != LightDungeon::Tower))
+        .map(|(d, ())| Dungeon::Light(d))
+        .chain(shadow.iter().map(|(d, ())| Dungeon::Shadow(d)))
+        .map(dungeon_key)
+        .collect()
+}
+
+/// The mount to rent. If it is too expensive right now, the next one below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ride {
     Cow,
     Horse,
+    Tiger,
+    Dragon,
+}
+
+/// What to buy next in the arena manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IdleStrategy {
+    /// What pays for itself first.
+    Payback,
+    /// The building with the cheapest next milestone.
+    Milestones,
+}
+
+/// How fast the players of the server are looked up, always one after the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Speed {
+    Gentle,
+    Normal,
+    Fast,
+}
+impl Speed {
+    /// Look at no more than this many pages and players per hour.
+    pub fn per_hour(self) -> u16 {
+        match self {
+            Speed::Gentle => 60,
+            Speed::Normal => 300,
+            Speed::Fast => 900,
+        }
+    }
+    /// The shortest and longest pause in seconds. Never below the general one.
+    pub fn pause(self, min: u64, max: u64) -> (u64, u64) {
+        match self {
+            Speed::Fast => (min, max.min(min + 1)),
+            _ => (min, max),
+        }
+    }
+}
+
+/// When to start over in the arena manager.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IdleRule {
+    Percent,
+    Runes,
+    Hours,
 }
 
 /// For which plain of the Hellevator the bot signs up.
@@ -312,6 +416,32 @@ const UNITS: [UnderworldUnitType; 3] = [
     UnderworldUnitType::Troll,
     UnderworldUnitType::Goblin,
 ];
+/// The defenders first.
+const ARMY: [FortressUnitType; 3] = [
+    FortressUnitType::Archer,
+    FortressUnitType::Magician,
+    FortressUnitType::Soldier,
+];
+pub const WEEK: [Weekday; 7] = {
+    use Weekday::*;
+    [Mon, Tue, Wed, Thu, Fri, Sat, Sun]
+};
+/// Best first. The thirsty wanderer (extra beer) and mario's beard only help
+/// with mushrooms, so they come last.
+pub const ENCHANTMENTS: [Enchantment; 9] = {
+    use Enchantment::*;
+    [
+        SwordOfVengeance,
+        ShadowOfTheCowboy,
+        AdventurersArchaeologicalAura,
+        TheGraveRobbersPrayer,
+        UnholyAcquisitiveness,
+        ManyFeetBoots,
+        RobberBaronRitual,
+        MariosBeard,
+        ThirstyWanderer,
+    ]
+};
 const HABITATS: [HabitatType; 5] = [
     HabitatType::Shadow,
     HabitatType::Light,
@@ -359,6 +489,13 @@ pub struct Settings {
     /// Follow `expedition_path` instead of the expected reward.
     pub expedition_by_list: bool,
     pub expedition_path: Vec<PathPart>,
+    pub tavern_prefer: Prefer,
+    /// Minutes of thirst for adventure the user wants to play without the bot.
+    pub thirst_keep: u8,
+    /// Balanced quests: weight of the experience in percent, gold gets the rest.
+    pub quest_xp_share: u8,
+    /// Quests with an item come first.
+    pub quest_items: bool,
     /// City guard, once the thirst for adventure is used up.
     pub guard: bool,
     pub guard_hours: u8,
@@ -369,6 +506,8 @@ pub struct Settings {
     /// Hours in which this character plays. The same = always.
     pub play_from: u8,
     pub play_to: u8,
+    /// On other days nothing new is started.
+    pub play_days: Vec<Weekday>,
     /// 0 = no limit.
     pub max_steps: u32,
     pub training: bool,
@@ -381,7 +520,7 @@ pub struct Settings {
     pub drink_potions: bool,
     pub gems: bool,
     pub mount: bool,
-    pub mount_best: SilverMount,
+    pub mount_best: Ride,
     /// Rent the same one again this many hours before the end.
     pub mount_renew_hours: u16,
     pub arena: bool,
@@ -389,6 +528,11 @@ pub struct Settings {
     pub arena_fights: u8,
     pub arena_target: ArenaTarget,
     pub arena_spare_guild: bool,
+    /// Players or guilds the bot never attacks on its own.
+    pub arena_spare: Vec<String>,
+    /// Fights only between these hours. The same = always.
+    pub arena_from: u8,
+    pub arena_to: u8,
     pub dungeons: bool,
     pub dungeons_light: bool,
     pub dungeons_shadow: bool,
@@ -398,6 +542,8 @@ pub struct Settings {
     /// Follow `dungeon_order` instead of the best chance.
     pub dungeon_by_list: bool,
     pub dungeon_order: Vec<DungeonKind>,
+    /// By `dungeon_key`, only those that differ from the rest.
+    pub dungeon_rules: BTreeMap<String, DungeonRule>,
     pub portal: bool,
     pub use_glasses: bool,
     pub buy_items: bool,
@@ -419,6 +565,11 @@ pub struct Settings {
     pub train_constitution_min: u16,
     /// No more luck from this value on.
     pub train_luck_max: u32,
+    /// No more luck once the critical chance against an enemy of the same level
+    /// is at its maximum.
+    pub train_luck_crit: bool,
+    pub train_main_max: u32,
+    pub train_constitution_max: u32,
     pub potions: Potions,
     /// Fight only above this simulated chance, in percent.
     pub arena_min_chance: u8,
@@ -427,6 +578,17 @@ pub struct Settings {
     /// the chance stays above `scrapbook_min_chance`.
     pub scrapbook: bool,
     pub scrapbook_min_chance: u8,
+    /// Read the Hall of Fame to find players with missing items.
+    pub scrapbook_crawl: bool,
+    pub scrapbook_speed: Speed,
+    /// Fight these players instead of the three enemies of the arena.
+    pub scrapbook_hunt: bool,
+    /// Fights per day with them, also after `arena_fights` are done.
+    pub scrapbook_fights: u8,
+    /// The first ten fights, which give XP, may be used for it.
+    pub scrapbook_xp_fights: bool,
+    /// Stop when these parts are complete.
+    pub scrapbook_parts: Vec<Part>,
     /// Let the blacksmith take legendary and all-attribute gems out of items that
     /// were replaced. This destroys the item, so epics are left alone.
     pub extract_gems: bool,
@@ -448,17 +610,23 @@ pub struct Settings {
     pub item_side1: u8,
     pub item_side2: u8,
     pub item_damage: u8,
+    /// Worth of a percent block chance, only for shields.
+    pub item_block: u8,
     /// The bot changes nothing in these places.
     pub equip_skip: Vec<EquipmentSlot>,
     /// Change only if the new one is this many percent better.
     pub equip_min_gain: u8,
     /// Take off an item although it holds a precious gem.
     pub equip_over_gem: bool,
+    /// The enchantment of the old item is lost.
+    pub equip_over_enchant: bool,
     pub protect_legendary: bool,
     pub protect_enchanted: bool,
     pub never_sell: Vec<EquipmentSlot>,
     /// Keep what would be better for these companions.
     pub keep_for: Vec<CompanionClass>,
+    /// Only what is this many percent better.
+    pub keep_for_gain: u8,
     pub gem_weapon: GemWish,
     pub gem_rest: GemWish,
     pub shop_weapon: bool,
@@ -476,6 +644,9 @@ pub struct Settings {
     pub fortress_build: bool,
     /// The first one that can be built and paid wins.
     pub fortress_order: Vec<FortressBuildingType>,
+    /// No higher than this level, 0 = no limit.
+    #[serde(deserialize_with = "levels")]
+    pub fortress_max: EnumMap<FortressBuildingType, u16>,
     pub fortress_gems: bool,
     /// Archers and mages, they defend.
     pub fortress_units: bool,
@@ -491,15 +662,21 @@ pub struct Settings {
     pub fortress_archers: u16,
     pub fortress_magicians: u16,
     pub fortress_soldiers_max: u16,
+    /// Who is trained first.
+    pub fortress_unit_order: Vec<FortressUnitType>,
     pub underworld: bool,
     pub underworld_collect_pct: u8,
     pub underworld_thirst: bool,
     pub underworld_build: bool,
     pub underworld_order: Vec<UnderworldBuildingType>,
+    #[serde(deserialize_with = "levels")]
+    pub underworld_max: EnumMap<UnderworldBuildingType, u16>,
     pub underworld_units: bool,
     pub underworld_save: bool,
     pub underworld_lure: bool,
     pub underworld_lures: u8,
+    /// The hero must be this many levels below the best unit.
+    pub underworld_lure_below: u16,
     pub underworld_keep_souls: u64,
     pub underworld_unit_order: Vec<UnderworldUnitType>,
     pub pets: bool,
@@ -507,6 +684,8 @@ pub struct Settings {
     pub pets_focus: PetFocus,
     /// Fruits per pet and day.
     pub pets_fruits: u8,
+    /// No more fruits from this level on, 0 = no limit.
+    pub pets_feed_to: u16,
     /// Who is fed first.
     pub pets_order: Vec<HabitatType>,
     pub pets_explore: bool,
@@ -524,16 +703,22 @@ pub struct Settings {
     pub witch_epic_only: bool,
     /// 0 = no limit.
     pub witch_max_price: u64,
+    pub witch_enchants: Vec<Enchantment>,
     pub toilet: bool,
     pub toilet_drop: bool,
     pub toilet_flush: bool,
     /// Arena manager.
     pub idle: bool,
+    pub idle_strategy: IdleStrategy,
     /// Purchases per hour.
     pub idle_upgrades: u8,
     pub idle_sacrifice: bool,
+    pub idle_sacrifice_rule: IdleRule,
     /// Sacrifice when the new runes are this many percent of the old ones.
     pub idle_sacrifice_pct: u16,
+    pub idle_sacrifice_runes: u64,
+    /// Hours since the last one.
+    pub idle_sacrifice_hours: u16,
     pub hellevator: bool,
     pub hellevator_rewards: bool,
     /// Key cards to keep.
@@ -642,6 +827,12 @@ fn migrate(settings: &mut toml::Table) {
             settings.entry(key).or_insert(on.clone());
         }
     }
+    // A number became a choice. Less than the default was meant to be careful.
+    if let Some(n) = settings.remove("scrapbook_lookups") {
+        if n.as_integer().is_some_and(|n| n < 60) {
+            settings.entry("scrapbook_speed").or_insert("gentle".into());
+        }
+    }
     for (new, old) in [
         ("protect_legendary", "protect_epics"),
         ("shadow_min_chance", "dungeon_min_chance"),
@@ -698,6 +889,10 @@ impl Default for Settings {
             quest_rule: QuestRule::Goal,
             expedition_by_list: false,
             expedition_path: PATH.to_vec(),
+            tavern_prefer: Prefer::Game,
+            thirst_keep: 0,
+            quest_xp_share: 50,
+            quest_items: false,
             guard: true,
             guard_hours: 1,
             guard_night: true,
@@ -705,6 +900,7 @@ impl Default for Settings {
             guard_to: 0,
             play_from: 0,
             play_to: 0,
+            play_days: WEEK.to_vec(),
             max_steps: 0,
             training: true,
             items: true,
@@ -715,12 +911,15 @@ impl Default for Settings {
             drink_potions: true,
             gems: true,
             mount: true,
-            mount_best: SilverMount::Horse,
+            mount_best: Ride::Horse,
             mount_renew_hours: 0,
             arena: true,
             arena_fights: 10,
             arena_target: ArenaTarget::Safe,
             arena_spare_guild: true,
+            arena_spare: Vec::new(),
+            arena_from: 0,
+            arena_to: 0,
             dungeons: true,
             dungeons_light: true,
             dungeons_shadow: true,
@@ -729,6 +928,7 @@ impl Default for Settings {
             shadow_min_chance: 30,
             dungeon_by_list: false,
             dungeon_order: DUNGEONS.to_vec(),
+            dungeon_rules: BTreeMap::new(),
             portal: true,
             use_glasses: true,
             buy_items: true,
@@ -742,11 +942,20 @@ impl Default for Settings {
             train_max_price: 0,
             train_constitution_min: 0,
             train_luck_max: 0,
+            train_luck_crit: true,
+            train_main_max: 0,
+            train_constitution_max: 0,
             potions: Potions::default(),
             arena_min_chance: 50,
             dungeon_min_chance: 30,
             scrapbook: true,
             scrapbook_min_chance: 75,
+            scrapbook_crawl: true,
+            scrapbook_speed: Speed::Normal,
+            scrapbook_hunt: true,
+            scrapbook_fights: 30,
+            scrapbook_xp_fights: true,
+            scrapbook_parts: PARTS.to_vec(),
             extract_gems: false,
             add_sockets: false,
             dismantle_items: false,
@@ -761,13 +970,16 @@ impl Default for Settings {
             item_side1: 0,
             item_side2: 0,
             item_damage: 100,
+            item_block: 30,
             equip_skip: Vec::new(),
             equip_min_gain: 0,
             equip_over_gem: false,
+            equip_over_enchant: true,
             protect_legendary: true,
             protect_enchanted: false,
             never_sell: Vec::new(),
             keep_for: COMPANIONS.to_vec(),
+            keep_for_gain: 0,
             gem_weapon: GemWish::Best,
             gem_rest: GemWish::Best,
             shop_weapon: true,
@@ -780,6 +992,7 @@ impl Default for Settings {
             fortress_collect_pct: 50,
             fortress_build: true,
             fortress_order: FORTRESS_ORDER.to_vec(),
+            fortress_max: EnumMap::default(),
             fortress_gems: true,
             fortress_units: true,
             fortress_soldiers: false,
@@ -791,21 +1004,25 @@ impl Default for Settings {
             fortress_archers: 0,
             fortress_magicians: 0,
             fortress_soldiers_max: 0,
+            fortress_unit_order: ARMY.to_vec(),
             underworld: true,
             underworld_collect_pct: 50,
             underworld_thirst: true,
             underworld_build: true,
             underworld_order: UNDERWORLD_ORDER.to_vec(),
+            underworld_max: EnumMap::default(),
             underworld_units: true,
             underworld_save: true,
             underworld_lure: true,
             underworld_lures: 5,
+            underworld_lure_below: 0,
             underworld_keep_souls: 0,
             underworld_unit_order: UNITS.to_vec(),
             pets: true,
             pets_feed: true,
             pets_focus: PetFocus::Strongest,
             pets_fruits: 3,
+            pets_feed_to: 0,
             pets_order: HABITATS.to_vec(),
             pets_explore: true,
             pets_min_chance: 40,
@@ -820,13 +1037,18 @@ impl Default for Settings {
             witch_enchant: true,
             witch_epic_only: true,
             witch_max_price: 0,
+            witch_enchants: ENCHANTMENTS.to_vec(),
             toilet: true,
             toilet_drop: true,
             toilet_flush: true,
             idle: true,
+            idle_strategy: IdleStrategy::Payback,
             idle_upgrades: 10,
             idle_sacrifice: false,
+            idle_sacrifice_rule: IdleRule::Percent,
             idle_sacrifice_pct: 100,
+            idle_sacrifice_runes: 100,
+            idle_sacrifice_hours: 24,
             hellevator: true,
             hellevator_rewards: true,
             hellevator_reserve: 0,
@@ -855,6 +1077,7 @@ impl Settings {
             train_main,
             train_constitution,
             train_luck,
+            item_armor: profile(class).armor,
             ..Self::default()
         }
     }
@@ -894,20 +1117,43 @@ impl Settings {
                 self.item_side1,
                 self.item_side2,
                 self.item_damage,
+                self.item_block,
+                self.keep_for_gain,
+                self.quest_xp_share,
+                self.thirst_keep,
             ]
             .iter()
             .all(|c| *c <= 100),
             "chances and shares must be 0-100"
         );
+        let known = dungeon_keys();
+        for (name, rule) in &self.dungeon_rules {
+            ensure!(known.contains(name), "there is no dungeon {name}");
+            ensure!(
+                rule.min_chance.is_none_or(|c| c <= 100),
+                "the chance for {name} must be 0-100"
+            );
+        }
         ensure!(
             self.dungeon_pause_from < self.dungeon_pause_to,
             "the dungeon pause must end after it starts"
         );
         ensure!(self.arena_fights <= 100, "arena fights must be 0-100");
         ensure!(
-            [self.guard_from, self.guard_to, self.play_from, self.play_to]
-                .iter()
-                .all(|h| *h < 24),
+            self.scrapbook_fights <= 100,
+            "fights for the scrapbook must be 0-100"
+        );
+        ensure!(
+            [
+                self.guard_from,
+                self.guard_to,
+                self.play_from,
+                self.play_to,
+                self.arena_from,
+                self.arena_to,
+            ]
+            .iter()
+            .all(|h| *h < 24),
             "hours must be 0-23"
         );
         ensure!(
@@ -957,6 +1203,11 @@ impl Settings {
             "the sacrifice must bring 1-1000 percent"
         );
         ensure!(
+            (20..=1_000_000_000_000).contains(&self.idle_sacrifice_runes)
+                && (1..=720).contains(&self.idle_sacrifice_hours),
+            "the sacrifice needs at least 20 runes and 1-720 hours"
+        );
+        ensure!(
             complete(&self.fortress_order, &FORTRESS_ORDER)
                 && complete(&self.underworld_order, &UNDERWORLD_ORDER),
             "the building order must name every building once"
@@ -965,6 +1216,7 @@ impl Settings {
             complete(&self.expedition_path, &PATH)
                 && complete(&self.dungeon_order, &DUNGEONS)
                 && complete(&self.underworld_unit_order, &UNITS)
+                && complete(&self.fortress_unit_order, &ARMY)
                 && complete(&self.pets_order, &HABITATS),
             "a sorted list must name everything once"
         );
@@ -1009,6 +1261,20 @@ impl Settings {
     pub fn may_guard(&self, hour: u32) -> bool {
         within(self.guard_from, self.guard_to, hour)
     }
+    pub fn may_fight(&self, hour: u32) -> bool {
+        within(self.arena_from, self.arena_to, hour)
+    }
+    /// Whether the user wants this player or guild left alone.
+    pub fn spares(&self, player: &str, guild: Option<&str>) -> bool {
+        let is = |x: &str, name: &str| x.trim().to_lowercase() == name.to_lowercase();
+        self.arena_spare
+            .iter()
+            .any(|x| is(x, player) || guild.is_some_and(|g| is(x, g)))
+    }
+    pub fn dungeon_rule(&self, d: Dungeon) -> DungeonRule {
+        let rule = self.dungeon_rules.get(&dungeon_key(d));
+        rule.copied().unwrap_or_default()
+    }
 }
 
 /// `from` to `to`, also over midnight. The same hour means always.
@@ -1018,6 +1284,35 @@ fn within(from: u8, to: u8, hour: u32) -> bool {
         std::cmp::Ordering::Equal => true,
         std::cmp::Ordering::Less => (from..to).contains(&hour),
         std::cmp::Ordering::Greater => hour >= from || hour < to,
+    }
+}
+
+/// A file may name only some of the buildings.
+fn levels<'de, D, K>(d: D) -> Result<EnumMap<K, u16>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    K: Enum + Copy + Deserialize<'de>,
+    K::Array<u16>: Clone,
+{
+    let list = d.deserialize_map(Pairs(std::marker::PhantomData))?;
+    let mut all = EnumMap::default();
+    for (key, level) in list {
+        all[key] = level;
+    }
+    Ok(all)
+}
+struct Pairs<K>(std::marker::PhantomData<K>);
+impl<'de, K: Deserialize<'de>> serde::de::Visitor<'de> for Pairs<K> {
+    type Value = Vec<(K, u16)>;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a level for each building")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Self::Value, A::Error> {
+        let mut list = Vec::new();
+        while let Some(pair) = m.next_entry()? {
+            list.push(pair);
+        }
+        Ok(list)
     }
 }
 
@@ -1089,8 +1384,16 @@ impl Store {
 
     pub fn character(&self, id: &str) -> Result<Option<CharacterFile>> {
         let f: Option<CharacterFile> = read(&self.character_path(id), |file| {
+            // Mounts for mushrooms were a choice of their own.
+            let paid = file
+                .get_mut("mushrooms")
+                .and_then(toml::Value::as_table_mut)
+                .and_then(|m| m.remove("mount"));
             if let Some(toml::Value::Table(settings)) = file.get_mut("settings") {
                 migrate(settings);
+                if let Some(mount) = paid.filter(|m| m.as_str() != Some("no")) {
+                    settings.insert("mount_best".into(), mount);
+                }
             }
         })?;
         if let Some(f) = &f {
@@ -1267,13 +1570,15 @@ pub mod tests {
     #[test]
     fn renamed_settings_of_old_files_keep_their_meaning() {
         let mut file: toml::Table = "guild_battles = false\nprotect_epics = false\n\
-            dungeon_min_chance = 80\npotion_main = false\npotion_luck = true"
+            dungeon_min_chance = 80\npotion_main = false\npotion_luck = true\n\
+            scrapbook_lookups = 20"
             .parse()
             .unwrap();
         migrate(&mut file);
         let s: Settings = file.try_into().unwrap();
         s.check().unwrap();
         assert!(!s.guild_defence && !s.guild_attack && !s.protect_legendary);
+        assert_eq!(s.scrapbook_speed, Speed::Gentle);
         let p = &s.potions;
         assert!(s.shadow_min_chance == 80 && !p.main.drink && !p.main.buy);
         assert!(p.luck.drink && p.constitution.buy && p.life.drink && !p.side1.drink);
@@ -1281,6 +1586,22 @@ pub mod tests {
         let mut now = toml::Table::try_from(&s).unwrap();
         migrate(&mut now);
         assert_eq!(now.try_into::<Settings>().unwrap(), s);
+    }
+
+    #[test]
+    fn the_old_choice_of_a_mushroom_mount_is_kept() {
+        let store = temp_store("ride");
+        let path = store.character_path("x");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for (old, want) in [("no", Ride::Cow), ("tiger", Ride::Tiger)] {
+            let file = format!(
+                "account = \"a\"\n[settings]\nmount_best = \"cow\"\n[mushrooms]\nmount = \"{old}\"\n"
+            );
+            fs::write(&path, file).unwrap();
+            let f = store.character("x").unwrap().unwrap();
+            assert_eq!(f.settings.mount_best, want);
+        }
+        fs::remove_dir_all(&store.root).unwrap();
     }
 
     /// Files from before an area existed must still load.
@@ -1338,7 +1659,7 @@ pub mod tests {
             r#"{"silver_reserve": "much"}"#,
             r#"{"dungeon_pause_from": 480}"#,
             r#"{"goal": "fun"}"#,
-            r#"{"mount_best": "dragon"}"#,
+            r#"{"mount_best": "griffin"}"#,
             r#"{"order": ["Arena", "Arena"]}"#,
             r#"{"fortress_order": ["Quarry"]}"#,
             r#"{"idle_upgrades": 61}"#,
@@ -1374,5 +1695,34 @@ pub mod tests {
         let old = store.ensure("old", "acc", Class::Mage).unwrap().settings;
         assert_eq!((old.silver_reserve, old.silver_reserve_pct), (9, 0));
         fs::remove_dir_all(&store.root).unwrap();
+    }
+
+    #[test]
+    fn details_survive_the_file_and_mistakes_are_found() {
+        let d = Dungeon::Shadow(ShadowDungeon::Hell);
+        let mut s = Settings::builtin(Class::Warrior);
+        let rule = DungeonRule {
+            turn: Turn::First,
+            min_chance: Some(70),
+        };
+        s.dungeon_rules.insert(dungeon_key(d), rule);
+        s.fortress_max[FortressBuildingType::Wall] = 5;
+        s.play_days = vec![Weekday::Sat, Weekday::Sun];
+        s.arena_spare = vec![" Friend ".into(), "My Guild".into()];
+        s.check().unwrap();
+        let text = toml::to_string(&s).unwrap();
+        assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
+        assert_eq!(s.dungeon_rule(d), rule);
+        assert!(s.spares("friend", None) && s.spares("x", Some("my guild")));
+        assert!(!s.spares("other", Some("another")));
+        // A file may name only one building.
+        let part: Settings = toml::from_str("[fortress_max]\nWall = 3").unwrap();
+        assert_eq!(part.fortress_max[FortressBuildingType::Wall], 3);
+        assert_eq!(part.fortress_max[FortressBuildingType::Quarry], 0);
+        s.dungeon_rules.insert("Light_Nowhere".into(), rule);
+        assert!(s.check().is_err());
+        // Low limits of a class make armor worth less.
+        let armor = |c| Settings::builtin(c).item_armor;
+        assert!(armor(Class::Warrior) > armor(Class::Mage));
     }
 }

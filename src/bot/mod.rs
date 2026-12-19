@@ -13,6 +13,7 @@ pub mod mount;
 pub mod pets;
 pub mod rewards;
 pub mod runner;
+pub mod scrapbook;
 pub mod shop;
 pub mod tavern;
 pub mod training;
@@ -32,7 +33,7 @@ use sf_api::{
     },
     PlayerId,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// In the default priority order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -57,11 +58,13 @@ pub enum Module {
     Arena,
     Dungeons,
     Tavern,
-    /// Always has something to buy, so it comes last.
+    /// Nearly always has something to buy.
     Idle,
+    /// Looks at other players when nothing else is due.
+    Scrapbook,
 }
 impl Module {
-    pub const ALL: [Module; 19] = [
+    pub const ALL: [Module; 20] = [
         Module::Rewards,
         Module::Gems,
         Module::Witch,
@@ -81,6 +84,7 @@ impl Module {
         Module::Dungeons,
         Module::Tavern,
         Module::Idle,
+        Module::Scrapbook,
     ];
 }
 
@@ -105,6 +109,13 @@ pub fn act(text: impl Into<String>, command: Command) -> Decision {
         command,
     })
 }
+/// The game shows 100 silver as one gold. Inside everything counts in silver.
+pub fn gold(silver: u64) -> String {
+    match silver % 100 {
+        0 => format!("{} gold", silver / 100),
+        rest => format!("{}.{rest:02} gold", silver / 100),
+    }
+}
 pub fn nothing(reason: impl Into<String>) -> Decision {
     Decision::Nothing(reason.into())
 }
@@ -127,6 +138,23 @@ pub struct Memory {
     pub viewed: HashSet<PlayerId>,
     /// The scrapbook is loaded at most once per run, even if that fails.
     pub scrapbook_asked: bool,
+    /// After a fight the loaded scrapbook is old.
+    pub scrapbook_old: bool,
+    /// Who wears what on this server.
+    pub players: Option<scrapbook::Cache>,
+    /// When the scrapbook looked something up.
+    pub lookups: VecDeque<DateTime<Local>>,
+    pub no_lookups_until: Option<DateTime<Local>>,
+    /// Good opponents that are known, and the lookups since they were counted.
+    pub good: Option<(usize, usize)>,
+    /// When the list of players was last written, None if there is nothing new.
+    pub players_unsaved: Option<DateTime<Local>>,
+    /// Players looked at for a fight since the last one.
+    pub hunted: HashSet<String>,
+    /// Not again today: already fought, gone or too strong.
+    pub not_again: HashSet<String>,
+    /// Chosen by hand in the GUI.
+    pub target: Option<String>,
     pub lure: Lure,
     /// Arena manager purchases.
     pub idle_buys: Vec<DateTime<Local>>,
@@ -167,6 +195,7 @@ pub fn blocks_fights(gs: &GameState) -> bool {
     )
 }
 
+/// The night break or an hour without play. Days off are another matter.
 fn is_break(cfg: &Config, hour: u32) -> bool {
     let (from, to) = (cfg.sleep_from_hour, cfg.sleep_to_hour);
     let night = if from <= to {
@@ -178,12 +207,17 @@ fn is_break(cfg: &Config, hour: u32) -> bool {
 }
 /// The night break of all characters, or outside the hours of this one.
 pub fn is_night(cfg: &Config, now: DateTime<Local>) -> bool {
-    is_break(cfg, now.hour())
+    is_break(cfg, now.hour()) || is_day_off(cfg, now)
+}
+pub fn is_day_off(cfg: &Config, now: DateTime<Local>) -> bool {
+    !cfg.play
+        .play_days
+        .contains(&chrono::Datelike::weekday(&now))
 }
 /// Full hours until the break ends.
 pub fn night_left(cfg: &Config, now: DateTime<Local>) -> u32 {
     (1..24)
-        .find(|h| !is_break(cfg, (now.hour() + h) % 24))
+        .find(|h| !is_night(cfg, now + chrono::Duration::hours(i64::from(*h))))
         .unwrap_or(24)
 }
 
@@ -219,6 +253,7 @@ pub fn decide(
         Module::Fortress => play.fortress,
         Module::Underworld => play.underworld,
         Module::Idle => play.idle,
+        Module::Scrapbook => play.scrapbook && play.scrapbook_crawl,
         // These have one switch per part.
         Module::Dungeons | Module::Tavern => true,
     };
@@ -245,6 +280,7 @@ pub fn decide(
         Module::Fortress => fortress::decide(gs, cfg, mem, now),
         Module::Underworld => underworld::decide(gs, cfg, mem, now),
         Module::Idle => idle::decide(gs, cfg, mem, now),
+        Module::Scrapbook => scrapbook::decide(gs, cfg, mem, now),
     }
 }
 
@@ -288,6 +324,12 @@ pub fn next_action_with(
 /// cost mushrooms need a switch and must fit into the budget, all others are refused.
 pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
     use Command as C;
+    // The chosen mount or a cheaper one, as long as the floor stays.
+    if let C::BuyMount { mount } = cmd {
+        let wanted = mount::chain(cfg.play.mount_best).contains(mount);
+        let cost = mount.cost().mushrooms;
+        return cost == 0 || wanted && cfg.purse.covers(cost.into());
+    }
     if mushrooms::price(cmd).is_some() {
         return cfg.purse.allows(cmd);
     }
@@ -296,12 +338,14 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::UpdateDungeons
         | C::CheckArena
         | C::ViewScrapbook
+        | C::HallOfFamePage { .. }
         | C::ViewPlayer { .. }
         | C::StartQuest {
             overwrite_inv: false,
             ..
         }
         | C::StartWork { .. }
+        | C::SetQuestsInsteadOfExpeditions { .. }
         | C::FinishWork
         | C::IncreaseAttribute { .. }
         | C::CollectCalendar
@@ -379,7 +423,6 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
         C::Custom { .. } => wheel::is_free(cmd),
-        C::BuyMount { mount } => mount.cost().mushrooms == 0,
         // The other two actions cost mushrooms.
         C::Blacksmith { action, .. } => matches!(
             action,
@@ -674,6 +717,21 @@ pub mod tests {
     }
 
     #[test]
+    fn money_is_shown_in_gold() {
+        let shown = [0, 5, 100, 5390, 1_083_964_224].map(gold);
+        assert_eq!(
+            shown,
+            [
+                "0 gold",
+                "0.05 gold",
+                "1 gold",
+                "53.90 gold",
+                "10839642.24 gold"
+            ]
+        );
+    }
+
+    #[test]
     fn every_area_can_be_switched_off_and_sorted() {
         let (gs, mem, now) = (state(), Memory::default(), Local::now());
         let mut cfg = cfg();
@@ -710,5 +768,16 @@ pub mod tests {
             cfg.play = cfg.play.with(&off).unwrap();
         }
         assert_eq!(next_action(&gs, &cfg, &mem, now).0, None);
+    }
+
+    #[test]
+    fn days_off_and_rules_for_one_dungeon() {
+        let mut cfg = cfg();
+        let now = Local::now();
+        assert!(!is_day_off(&cfg, now));
+        cfg.play
+            .play_days
+            .retain(|d| *d != chrono::Datelike::weekday(&now));
+        assert!(is_day_off(&cfg, now) && is_night(&cfg, now));
     }
 }

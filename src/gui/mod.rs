@@ -12,7 +12,7 @@ use crate::{
 use anyhow::{bail, ensure, Context, Result};
 use axum::{
     extract::{Query, Request},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -26,6 +26,7 @@ use std::{collections::HashMap, fs, process::Stdio, sync::OnceLock};
 
 const PAGE: &str = include_str!("index.html");
 const TEXTS: &str = include_str!("lang.js");
+const SEARCH: &str = include_str!("search.js");
 const LOCK: &str = "logs/run.lock";
 const PLAYER: &str = "logs/run.player";
 const STOP: &str = "logs/stop";
@@ -107,7 +108,7 @@ fn is_trusted(headers: &HeaderMap, path: &str, query: Option<&str>) -> bool {
     let name = host.rsplit_once(':').map_or(host, |(n, _)| n);
     let allowed = match path {
         // Only texts.
-        "/lang.js" => true,
+        "/lang.js" | "/search.js" => true,
         // The page passes the key on. The answer does not contain it.
         "/" => query.is_some_and(|q| q.split('&').any(|p| p.strip_prefix("key=") == Some(key()))),
         _ => headers.get("x-sf-bot").is_some_and(|h| h == key()),
@@ -251,6 +252,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
     let mut out = json!({
         "version": startup::version(),
         "experimental": settings::EXPERIMENTAL, "areas": settings::AREAS,
+        "dungeons": settings::dungeon_keys(),
         "running": running(), "waiting": running().and_then(|_| waiting()), "logins": login::all(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,
@@ -371,7 +373,12 @@ async fn save_preset(Json(new): Json<SavePreset>) -> Answer {
 }
 
 fn plan(gs: &GameState, cfg: &Config) -> Value {
-    let (mem, now) = (bot::Memory::default(), Local::now());
+    let now = Local::now();
+    // The real list is too big to read every few seconds.
+    let mem = bot::Memory {
+        players: Some(Default::default()),
+        ..Default::default()
+    };
     let list: Vec<Value> = cfg
         .play
         .order
@@ -387,6 +394,7 @@ fn plan(gs: &GameState, cfg: &Config) -> Value {
 }
 
 /// Which area a main switch belongs to.
+#[cfg(test)]
 fn area(key: &str) -> Option<bot::Module> {
     use bot::Module::*;
     Some(match key {
@@ -413,7 +421,8 @@ fn area(key: &str) -> Option<bot::Module> {
     })
 }
 
-/// What the bot would do with only this switch on. Nothing is sent.
+/// What the bot would do with only this switch on.
+#[cfg(test)]
 fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
     let module = area(key).context("unknown area")?;
     let mut change: serde_json::Map<_, _> = settings::AREAS
@@ -454,26 +463,54 @@ fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
     Ok(d)
 }
 
-async fn preview(Query(q): Query<HashMap<String, String>>) -> Answer {
+/// How full the scrapbook is and who has missing items.
+async fn scrapbook(Query(q): Query<HashMap<String, String>>) -> Answer {
     let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
-    let all = known();
-    let k = all
-        .iter()
+    let k = known()
+        .into_iter()
         .find(|k| Some(&k.id) == q.get("character"))
         .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "unknown character"))?;
-    let file = match Store::new(".").character(&k.id).map_err(bad)? {
-        Some(f) => f,
-        None => CharacterFile::new("", Settings::builtin(k.gs.character.class)),
-    };
-    let cfg = Config {
-        play: file.settings,
-        mushrooms: file.mushrooms,
-        ..Config::load().map_err(bad)?
-    }
-    .for_now(&today(k), &k.gs);
-    let key = q.get("area").map_or("", String::as_str);
-    let d = would_do(&k.gs, &cfg, key).map_err(bad)?;
-    Ok(Json(describe(d)))
+    let file = Store::new(".").character(&k.id).map_err(bad)?;
+    let play = file.map_or_else(|| Settings::builtin(k.gs.character.class), |f| f.settings);
+    let host = k.id.split('_').next().unwrap_or_default();
+    let cache = bot::scrapbook::Cache::load(host);
+    let book = k.gs.character.scrapbook.as_ref();
+    let targets = cache.targets(&k.gs, &play, &Default::default(), true);
+    let limit = f64::from(play.scrapbook_min_chance) / 100.0;
+    let worth =
+        |t: &&bot::scrapbook::Target| t.missing >= bot::scrapbook::GOOD && t.chance >= limit;
+    let (good, need) = (
+        targets.iter().filter(worth).count(),
+        bot::scrapbook::enough(&play),
+    );
+    let (reach, waiting) = cache.in_reach(k.gs.character.level);
+    // What was found so far tells how long the rest takes.
+    let (min, max) = Config::load()
+        .map(|c| (c.min_delay_secs, c.max_delay_secs))
+        .map_err(bad)?;
+    let (min, max) = play.scrapbook_speed.pause(min, max);
+    let secs =
+        (3600.0 / f64::from(play.scrapbook_speed.per_hour())).max((min + max) as f64 / 2.0 + 0.5);
+    let minutes = (good > 0 && good < need && reach >= 20)
+        .then(|| ((need - good) as f64 * reach as f64 / good as f64 * secs / 60.0).ceil());
+    let parts: Vec<_> = book
+        .map(bot::scrapbook::progress)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(part, class, slot, have, all)| {
+            json!({"part": part, "class": class, "slot": slot, "have": have, "all": all})
+        })
+        .collect();
+    Ok(Json(json!({
+        "parts": parts,
+        "monsters": book.map(|b| b.monster.len()),
+        "targets": targets, "good": good, "need": need, "minutes": minutes,
+        "players": cache.players.len(),
+        "waiting": waiting,
+        "pages_done": cache.pages_done,
+        "pages": cache.pages(),
+        "changed": cache.changed,
+    })))
 }
 
 fn describe(d: bot::Decision) -> Value {
@@ -704,6 +741,8 @@ struct Start {
     /// With `only`: a single step.
     #[serde(default)]
     once: bool,
+    /// With `only` for the arena: fight this player.
+    target: Option<String>,
 }
 
 async fn start(Json(new): Json<Start>) -> Answer {
@@ -742,6 +781,9 @@ async fn start(Json(new): Json<Start>) -> Answer {
     if new.once {
         args.push("--once".into());
     }
+    if let Some(name) = new.target {
+        args.extend(["--target".into(), name]);
+    }
     if cfg.limit_actions > 0 {
         args.extend(["--max-actions".into(), cfg.limit_actions.to_string()]);
     }
@@ -762,13 +804,21 @@ async fn refresh() -> Answer {
     spawn(&["explore".to_string()])
 }
 
+fn script(text: &'static str) -> impl axum::response::IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
+        text,
+    )
+}
+
 /// The process outlives the GUI on purpose.
 fn spawn(args: &[String]) -> Answer {
     let err = |e: std::io::Error| fail(StatusCode::INTERNAL_SERVER_ERROR, e);
     let exe = std::env::current_exe().map_err(err)?;
     let mut command = tokio::process::Command::new(exe);
-    // No console window of its own, so closing the GUI window does not end it.
-    #[cfg(windows)]
+    // Without a window of its own this is a console program, and closing the
+    // console must not end the bot. The other one has no console anyway.
+    #[cfg(all(windows, not(feature = "window")))]
     command.creation_flags(0x0800_0000);
     let mut child = command
         .args(args)
@@ -832,17 +882,10 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
     }
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
-        .route(
-            "/lang.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript; charset=utf-8")],
-                    TEXTS,
-                )
-            }),
-        )
+        .route("/lang.js", get(|| async { script(TEXTS) }))
+        .route("/search.js", get(|| async { script(SEARCH) }))
         .route("/api/status", get(status))
-        .route("/api/preview", get(preview))
+        .route("/api/scrapbook", get(scrapbook))
         .route("/api/config", post(set_config))
         .route("/api/login", post(log_in))
         .route("/api/logout", post(log_out))
@@ -854,7 +897,13 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
         .route("/api/window", post(window))
-        .layer(middleware::from_fn(guard));
+        .layer(middleware::from_fn(guard))
+        // A new version must never show the page of the old one.
+        .layer(middleware::map_response(|mut r: Response| async {
+            r.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            r
+        }));
     let wanted = Config::load()?.gui_port;
     // Only this computer can connect. The same port each time keeps the choice
     // of language and colors, but a taken one is no problem.
@@ -1057,6 +1106,7 @@ mod tests {
         let page = format!("a=b&key={key}");
         let local = h(&[("host", "127.0.0.1:8787")]);
         assert!(is_trusted(&local, "/lang.js", None));
+        assert!(is_trusted(&local, "/search.js", None));
         assert!(is_trusted(&local, "/", Some(&page)));
         assert!(!is_trusted(&local, "/", None));
         assert!(!is_trusted(&local, "/", Some("key=")));

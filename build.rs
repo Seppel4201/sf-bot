@@ -35,15 +35,29 @@ fn windows() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/icon.ico")
         .set("ProductName", "SF-Bot")
-        .set("FileDescription", "SF-Bot")
+        .set("FileDescription", "SF-Bot, a bot for Shakes & Fidget")
+        .set("CompanyName", "sf-bot contributors (open source)")
+        .set("LegalCopyright", "MIT License, sf-bot contributors")
+        .set("InternalName", "sf-bot")
+        .set("OriginalFilename", "sf-bot.exe")
+        .set("Comments", "https://github.com/Seppel4201/sf-bot")
         .set_manifest(MANIFEST);
     res.compile().expect("could not add the icon");
-    // Microsoft's loader for the web view can only be linked in with the MSVC
-    // toolchain. Otherwise the program carries the DLL, see src/webview2.rs.
+    // Windows gives the main thread 1 MB, the other systems 8 MB. Same here.
     let gnu = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu");
+    let stack = if gnu {
+        "-Wl,--stack,8388608"
+    } else {
+        "/STACK:8388608"
+    };
+    println!("cargo:rustc-link-arg-bins={stack}");
+    // Microsoft's loader for the web view is made for the MSVC toolchain. The
+    // GNU one needs a library with another name and src/webview2.rs.
     if gnu && std::env::var_os("CARGO_FEATURE_WINDOW").is_some() {
-        let dll = loader().expect("WebView2Loader.dll not found in the cargo registry");
-        println!("cargo:rustc-env=WEBVIEW2_LOADER={}", dll.display());
+        let lib = loader().expect("WebView2LoaderStatic.lib not found in the cargo registry");
+        let out = std::env::var("OUT_DIR").expect("cargo sets it");
+        std::fs::copy(lib, Path::new(&out).join("libwebview2static.a")).expect("could not copy");
+        println!("cargo:rustc-link-search=native={out}");
     }
 }
 
@@ -61,8 +75,9 @@ fn loader() -> Option<std::path::PathBuf> {
         .ok()?
         .flatten()
         .map(|d| {
-            d.path()
-                .join(format!("webview2-com-sys-{version}/x64/WebView2Loader.dll"))
+            d.path().join(format!(
+                "webview2-com-sys-{version}/x64/WebView2LoaderStatic.lib"
+            ))
         })
         .find(|p| p.is_file())
 }

@@ -13,7 +13,8 @@ use std::time::Duration;
 
 pub struct Player {
     session: Session,
-    state: Option<GameState>,
+    /// Boxed, because it is large and every future that holds a player copies it.
+    state: Option<Box<GameState>>,
     wheels: Vec<Wheel>,
 }
 
@@ -22,7 +23,7 @@ async fn short_sleep() {
 }
 
 impl Player {
-    fn new(session: Session, state: Option<GameState>) -> Self {
+    fn new(session: Session, state: Option<Box<GameState>>) -> Self {
         Self {
             session,
             state,
@@ -33,7 +34,7 @@ impl Player {
     pub async fn login(name: &str, password: &str, server: &str) -> Result<Self, SFError> {
         let server = ServerConnection::new(server).ok_or(SFError::ConnectionError)?;
         let mut session = Session::new(name, password, server);
-        let state = GameState::new(session.login().await?)?;
+        let state = Box::new(GameState::new(session.login().await?)?);
         short_sleep().await;
         Ok(Self::new(session, Some(state)))
     }
@@ -63,10 +64,17 @@ impl Player {
         self.session.username()
     }
     pub fn game_state(&self) -> Option<&GameState> {
-        self.state.as_ref()
+        self.state.as_deref()
     }
     pub fn wheels(&self) -> &[Wheel] {
         &self.wheels
+    }
+
+    pub fn forget_players(&mut self) {
+        if let Some(gs) = &mut self.state {
+            gs.lookup.reset_lookups();
+            gs.hall_of_fames.players.clear();
+        }
     }
 
     /// After an error the state is gone and the next command logs in again.
@@ -74,12 +82,22 @@ impl Player {
         let mut state = match self.state.take() {
             Some(state) => state,
             None => {
-                let state = GameState::new(self.session.login().await?)?;
+                let state = Box::new(GameState::new(self.session.login().await?)?);
                 short_sleep().await;
                 state
             }
         };
-        let answer = self.session.send_command(cmd).await?;
+        let answer = match self.session.send_command(cmd).await {
+            Ok(answer) => answer,
+            Err(e) => {
+                // The server only refused to show a player, the session is fine.
+                let text = e.to_string().to_lowercase();
+                if crate::bot::runner::is_busy(&text) || text.contains("player not found") {
+                    self.state = Some(state);
+                }
+                return Err(e);
+            }
+        };
         let raw = |key| answer.values().get(key).map(|v| v.as_str().to_string());
         let (wheels, won) = (raw("wheelsactive"), raw("wheelresult"));
         if let Err(e) = state.update(answer) {

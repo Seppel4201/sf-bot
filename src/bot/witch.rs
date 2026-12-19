@@ -1,27 +1,11 @@
 //! The witch and the arcane toilet. Both take items the bot would sell
 //! otherwise, so they come before the backpack. Not live-tested.
-use super::{act, items, nothing, Decision, Memory};
-use crate::config::Config;
-use sf_api::{
-    command::Command,
-    gamestate::{items::Enchantment, GameState},
-};
+use super::{act, gold, items, nothing, Decision, Memory};
+use crate::{config::Config, settings::ENCHANTMENTS};
+use sf_api::{command::Command, gamestate::GameState};
 
 /// Official FAQ, article 466.
 const TOILET_LEVEL: u16 = 100;
-/// Best first. The thirsty wanderer (extra beer) and mario's beard only help
-/// with mushrooms, so they come last.
-const ENCHANTMENTS: [Enchantment; 9] = [
-    Enchantment::SwordOfVengeance,
-    Enchantment::ShadowOfTheCowboy,
-    Enchantment::AdventurersArchaeologicalAura,
-    Enchantment::TheGraveRobbersPrayer,
-    Enchantment::UnholyAcquisitiveness,
-    Enchantment::ManyFeetBoots,
-    Enchantment::RobberBaronRitual,
-    Enchantment::MariosBeard,
-    Enchantment::ThirstyWanderer,
-];
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
     let Some(w) = &gs.witch else {
@@ -42,7 +26,10 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
     let silver = c.silver.saturating_sub(play.silver_reserve);
     let dear = play.witch_max_price > 0 && w.enchantment_price > play.witch_max_price;
     if play.witch_enchant && !dear && w.enchantment_price <= silver {
-        for e in ENCHANTMENTS {
+        let chosen = ENCHANTMENTS
+            .iter()
+            .filter(|e| play.witch_enchants.contains(e));
+        for e in chosen.copied() {
             let (Some(enchantment), Some(item)) =
                 (w.enchantments[e], &c.equipment.0[e.equipment_slot()])
             else {
@@ -55,7 +42,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
                 && !mem.refused(&command)
             {
                 return act(
-                    format!("Enchant with {e:?} for {} silver", w.enchantment_price),
+                    format!("Enchant with {e:?} for {}", gold(w.enchantment_price)),
                     command,
                 );
             }
@@ -167,5 +154,31 @@ mod tests {
         gs.character.level = 50;
         set(&mut gs, 0, 0, 0, 1);
         assert_eq!(command(toilet(&gs, &cfg, &mem)), None);
+    }
+
+    #[test]
+    fn only_chosen_enchantments_are_bought() {
+        let (mut gs, mut cfg) = (state(), cfg());
+        (cfg.play.silver_reserve, cfg.play.witch_epic_only) = (0, false);
+        gs.character.silver = 1000;
+        for item in gs.character.equipment.0.values_mut().flatten() {
+            item.enchantment = None;
+        }
+        let mut w = Witch {
+            enchantment_price: 10,
+            ..Witch::default()
+        };
+        let mut all = state().witch.unwrap_or_default().enchantments;
+        let id: sf_api::gamestate::unlockables::EnchantmentIdent =
+            serde_json::from_value(serde_json::json!(2)).unwrap();
+        for e in ENCHANTMENTS {
+            all[e] = Some(id);
+        }
+        w.enchantments = all;
+        gs.witch = Some(w);
+        let buys = |cfg: &Config| command(decide(&gs, cfg, &Memory::default())).is_some();
+        assert!(buys(&cfg));
+        cfg.play.witch_enchants.clear();
+        assert!(!buys(&cfg));
     }
 }

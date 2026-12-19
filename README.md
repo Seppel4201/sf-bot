@@ -19,14 +19,15 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
      If the file vanishes right after the download, look into the protection history of Windows Security.
    - macOS: in the terminal run `chmod +x` and `xattr -d com.apple.quarantine` on the file once.
    - Linux: `chmod +x` the file. Passwords need a Secret Service (GNOME Keyring, KWallet).
-3. Open **Accounts** and add yours:
+3. The first start leads you through it: account, characters, goal, gold reserve. More accounts are added
+   under **Settings > Accounts**, where the setup can also be started again.
    - **S&F account**: one login with all its characters.
    - **Local account**: a character name that exists on one server only. Enter the server as it is in the
      address bar, for example `s1.sfgame.eu`.
    **Log in** checks name and password right away and says what is wrong. Only a login that works is
    stored. Your characters then load by themselves, with the preset of their class.
-4. Look at **Next steps** to see what the bot would do. Looking sends no game actions.
-5. Start the bot on the overview. **It plays for real from then on, until you stop it.** If nothing is
+4. The overview says what would come first. Looking sends no game actions.
+5. Start the bot there. **It plays for real from then on, until you stop it.** If nothing is
    due, it waits for the next timer and shows for what. With several characters you choose who takes turns.
    Limits for actions and minutes are optional, under **Settings**.
 
@@ -39,12 +40,15 @@ Do not open the game in the browser while the bot plays, or they log each other 
 
 Every area is on for a new character. The badge "experimental" only means that it did not run in the real
 game yet, or only in part. One button switches everything on or off. Training and shop leave half of the
-most silver of the day, change that with **silver reserve** on the training page.
+most gold of the day, change that with **gold reserve** on the training page.
 
-The GUI has a page for each feature with its switch, all its settings, the next step and the state.
+The overview has a tile for each feature: its switch, what it does next, and a click opens the page with all
+its settings and the state. The search on the left (Ctrl+K) finds every setting, also with typing errors.
 The list of finished, partly finished and missing features is under **Feature list**.
 
-- It never spends mushrooms unless you allow it. The page **Mushrooms** has a number per day for each of 15
+- It never spends mushrooms unless you choose so. Tiger and dragon are for mushrooms: choose one on the page
+  **Mount** and the bot rents it every 14 days, or the next one below if gold or mushrooms are not enough.
+- For everything else the page **Mushrooms** has a number per day for each of 14
   actions, a budget per day and an amount that always stays. Everything is at zero at first, asks again, belongs
   to one character and is never copied or part of a preset. If more mushrooms go missing than planned, the bot stops.
 - It never gambles, writes messages, joins guilds or changes your description.

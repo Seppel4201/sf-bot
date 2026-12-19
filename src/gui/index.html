@@ -13,7 +13,10 @@ body{display:grid;grid-template-columns:250px minmax(0,1fr);background:var(--bg)
 nav{background:var(--side);border-right:1px solid var(--line);overflow-y:auto;padding:18px 10px 24px}
 nav h1{font-size:19px;margin:0 10px 2px}
 nav .who{margin:0 10px 14px;font-size:13px;color:var(--dim)}
+#find{margin:0 10px 12px;width:calc(100% - 20px)}#found h4{margin:12px 10px 2px;font-size:13px;color:var(--dim)}#found button{display:block;padding-left:10px}#found button small{display:block;color:var(--dim);font-size:12px;line-height:1.35}#found p{margin:8px 10px;color:var(--dim);font-size:13px}
+.hit{animation:hit 2.4s ease-out}@keyframes hit{0%,60%{background:var(--hover);box-shadow:0 0 0 6px var(--hover)}}@media(prefers-reduced-motion:reduce){.hit{animation:none;outline:3px solid var(--accent)}}
 #pick{margin:0 10px 12px;width:calc(100% - 20px)}
+#looks{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
 .look{display:block;margin:0 10px 12px;font-size:13px;color:var(--dim)}
 nav details{margin-bottom:4px}
 nav summary{cursor:pointer;padding:8px 10px;font-weight:600;border-radius:6px}
@@ -26,7 +29,8 @@ main{display:flex;flex-direction:column;overflow:hidden}
 #bar b{font-variant-numeric:tabular-nums}
 #bar .grow{flex:1}
 #view{overflow:auto;padding:22px 26px 48px;flex:1}
-#view>*{max-width:1000px}
+#view>*{max-width:1000px}#view{overflow-anchor:none}#log span{display:block}#log span:empty::before{content:' '}
+h2.part{margin-top:34px;font-size:22px}
 h2{font-size:27px;line-height:1.15;margin:0 0 6px}
 h3{font-size:17px;margin:28px 0 8px}
 .dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
@@ -61,9 +65,10 @@ input:invalid{border-color:var(--bad)}
 .row.tall{align-items:start}
 .sort{list-style:none;margin:0;padding:0}.sort li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:3px 0}
 .btn.small{min-height:30px;padding:2px 10px;font-size:13px}
+.mounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0}.pick{display:grid;gap:2px;text-align:left;font:inherit;font-size:13px;color:inherit;background:var(--soft);border:2px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}.pick b{font-size:17px}.pick:hover{border-color:var(--accent)}.pick.shroom{border-color:var(--bad)}.pick[aria-pressed=true]{background:var(--hover);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.pick .state_{font-weight:600;color:var(--link)}
 .mushbox{border:2px solid var(--bad);border-radius:8px;padding:4px 16px 8px;margin:22px 0}.mushbox h3{margin-top:12px;color:var(--bad)}
 .kind{border-bottom:1px solid var(--line)}.kind summary{cursor:pointer;padding:12px 0}.kind summary small{margin-left:10px;color:var(--dim)}.kind[open]{padding-bottom:14px}.kind>.row{margin-left:18px}.kind>p{margin:0 0 4px 18px}
-.several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
+.several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}.row.wide{display:block}.row.wide>:last-child{margin-top:10px}.wide .several{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 24px}.several .num{justify-content:space-between}.several .num input{width:80px;height:auto}.rule{display:grid;grid-template-columns:minmax(0,1fr) auto 80px;gap:8px;align-items:center;padding:4px 0 4px 18px}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
 .save{position:sticky;bottom:-48px;background:var(--bg);padding:12px 0;align-items:center}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
 .tools label{font-size:13px;color:var(--dim)}.tools input{display:block;width:130px}
@@ -71,6 +76,10 @@ input:invalid{border-color:var(--bad)}
 .alarm{border:2px solid var(--bad)}.again{display:flex;gap:8px;min-width:220px}.again .btn,td>.btn{flex:none;white-space:nowrap}
 .who .card{cursor:default}.who .face{width:38px;height:38px}.who .tools{margin:8px 0 0;gap:8px}.who .btn{width:auto;margin:0;text-align:center}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:14px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:8px 0 18px}
+.tile{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.tile.off{background:none}.tile .open{border:0;background:none;color:inherit;font:inherit;font-weight:600;text-align:left;padding:4px 0;cursor:pointer}.tile .open:hover{color:var(--link)}.tile p{grid-column:1/-1;margin:0;font-size:13px;color:var(--dim)}
+.diary{list-style:none;margin:0;padding:0}.diary li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}.diary time{color:var(--dim);font-variant-numeric:tabular-nums}
+.steps{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:10px 0 20px;padding:0;color:var(--dim);font-size:13px}.steps [aria-current]{color:var(--ink);font-weight:700}.steps .done{color:var(--ok)}
 .card{display:flex;gap:12px;text-align:left;font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer}.card:hover,.card.mine{border-color:var(--accent)}
 .card .face{flex:none;width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--on);display:grid;place-items:center;font-size:20px;font-weight:700}
 .card .what{display:grid;gap:2px;font-size:13px;color:var(--dim);min-width:0;overflow-wrap:anywhere}.card .what b{font-size:16px;color:var(--ink)}.state{display:flex;gap:7px;align-items:baseline}.state i{flex:none;width:10px;height:10px;border-radius:50%;background:#8a8a8a}.state.on i{background:#2e9e4f}.state.err i{background:var(--bad)}.state.err{color:var(--bad)}.state.load i{background:var(--accent);animation:blink 1s infinite alternate}.state.on span,.state.load span{color:var(--ink);font-weight:600}@keyframes blink{to{opacity:.25}}
@@ -84,10 +93,11 @@ dialog{background:var(--bg);color:var(--ink);border:1px solid var(--accent);bord
 <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||''</script>
 </head>
 <body>
-<nav aria-label="Menü"><h1>SF-Bot</h1><div class="who" id="who">Lade …</div><select id="pick" aria-label="Charakter"></select><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><div id="menu"></div><p class="who" id="version"></p></nav>
+<nav aria-label="Menü"><h1>SF-Bot</h1><div class="who" id="who">Lade …</div><input id="find" type="search" autocomplete="off" spellcheck="false" aria-controls="found"><select id="pick" aria-label="Charakter"></select><div id="found" hidden></div><div id="menu"></div><div id="looks"><label class="look">Sprache<select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select></label><label class="look">Farben<select id="theme"><option value="">Wie das System</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label><label class="look">Ansicht<select id="mode"><option value="">Einfach</option><option value="1">Erweitert</option></select></label></div><p class="who" id="version"></p></nav>
 <main><div id="bar"></div><div id="view" tabindex="-1"></div></main>
 <div id="msg" role="status"></div>
 <script src="/lang.js"></script>
+<script src="/search.js"></script>
 <script>
 {
 // Everything from the server goes through text nodes, never through markup.
@@ -96,17 +106,17 @@ const h=(tag,attrs,...kids)=>{const e=document.createElement(tag);for(let[k,v]of
 // Names from the game data: German if known, otherwise split into words.
 const name_=t=>LANG==='de'&&Object.hasOwn(DE_WORD,t)?DE_WORD[t]:t.replace(/([a-z])([A-Z])/g,'$1 $2');
 const num=n=>n==null?'–':Number(n).toLocaleString(LANG==='de'?'de-DE':'en-GB');
+const gold=n=>n==null?'–':money(n/100);
 const when=t=>t?new Date(t).toLocaleString(LANG==='de'?'de-DE':'en-GB',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
 const ATTR={Strength:'Stärke',Dexterity:'Geschicklichkeit',Intelligence:'Intelligenz',Constitution:'Ausdauer',Luck:'Glück',All:'Alle Attribute',Legendary:'Legendär',EternalLife:'Ewiges Leben'};
 const CLASS={Warrior:'Krieger',Mage:'Magier',Scout:'Kundschafter',Assassin:'Assassine',BattleMage:'Kampfmagier',Berserker:'Berserker',DemonHunter:'Dämonenjäger',Druid:'Druide',Bard:'Barde',Necromancer:'Nekromant',Paladin:'Paladin',PlagueDoctor:'Pestdoktor',BloodWeaver:'Blood Weaver'};
 const SLOT={Hat:'Kopf',BreastPlate:'Brust',Gloves:'Hände',FootWear:'Füße',Amulet:'Amulett',Belt:'Gürtel',Ring:'Ring',Talisman:'Talisman',Weapon:'Waffe',Shield:'Schild'};
 const MOUNT={Cow:'Kuh',Horse:'Pferd',Tiger:'Tiger',Dragon:'Drache'};
-const MOD={Rewards:'Belohnungen',Items:'Rucksack',Gems:'Edelsteine',Mount:'Reittier',Shop:'Laden',Training:'Training',Arena:'Arena',Dungeons:'Dungeons',Tavern:'Taverne',Witch:'Hexe',Toilet:'Arkane Toilette',Hellevator:'Hellevator',WorldBoss:'Weltboss',Legendary:'Legendary Dungeon',Pets:'Haustiere',Guild:'Gilde',Fortress:'Festung',Underworld:'Unterwelt',Idle:'Arena-Manager'};
+const MOD={Rewards:'Belohnungen',Items:'Rucksack',Gems:'Edelsteine',Mount:'Reittier',Shop:'Laden',Training:'Training',Arena:'Arena',Dungeons:'Dungeons',Tavern:'Taverne',Witch:'Hexe',Toilet:'Arkane Toilette',Hellevator:'Hellevator',WorldBoss:'Weltboss',Legendary:'Legendary Dungeon',Pets:'Haustiere',Guild:'Gilde',Fortress:'Festung',Underworld:'Unterwelt',Idle:'Arena-Manager',Scrapbook:'Sammelalbum'};
 const FORT={Fortress:'Festung',LaborersQuarters:'Arbeiterquartier',WoodcuttersHut:'Holzfällerhütte',Quarry:'Steinbruch',GemMine:'Edelsteinmine',Academy:'Akademie',ArcheryGuild:'Bogenschützengilde',Barracks:'Kaserne',MagesTower:'Magierturm',Treasury:'Schatzkammer',Smithy:'Schmiede',Wall:'Mauer'};
 const UNDER={HeartOfDarkness:'Herz der Finsternis',Gate:'Tor der Unterwelt',GoldPit:'Goldgrube',SoulExtractor:'Seelenextraktor',GoblinPit:'Goblingrube',TortureChamber:'Folterkammer',GladiatorTrainer:'Gladiatorentrainer',TrollBlock:'Trollblock',Adventuromatic:'Zeitmaschine',Keeper:'Hüter'};
 const ELEM={Shadow:'Schatten',Light:'Licht',Earth:'Erde',Fire:'Feuer',Water:'Wasser'};
 const ARMY={Soldier:'Soldaten',Magician:'Magier',Archer:'Bogenschützen',Goblin:'Goblins',Troll:'Trolle',Keeper:'Hüter'};
-const KIND={do:'würde tun',wait:'wartet',nothing:'nichts zu tun',halt:'Stopp',preview:'nur Vorschau'};
 let S=null,page=location.hash.slice(1)||'overview',dirty=false;
 const C=()=>S.state.character;
 
@@ -116,9 +126,46 @@ const rarity=i=>i.model_id>=90?'Legendär':i.model_id>=50?'Episch':'Normal';
 const stats=i=>Object.entries(i.attributes).filter(e=>e[1]).map(([a,v])=>`${ATTR[a]} +${num(v)}`).join(', ')||'–';
 const socket=i=>!i||!i.gem_slot?'–':i.gem_slot==='Empty'?'leer':`${ATTR[i.gem_slot.Filled.typ]||i.gem_slot.Filled.typ} +${num(i.gem_slot.Filled.value)}`;
 const table=(head,rows,empty)=>rows.length?h('div',{className:'wrap'},h('table',{},h('thead',{},h('tr',{},head.map(c=>h('th',{className:c[0]==='#'?'n':''},c.replace('#',''))))),h('tbody',{},rows.map(r=>h('tr',{},r.map((c,i)=>h('td',{className:head[i][0]==='#'?'n':''},c))))))):h('p',{className:'dim'},empty||'Keine Einträge.');
+// Parts that follow the bot while someone reads. Only what differs is touched,
+// so the place on the page, the focus and what was typed stay.
+const LIVE=new Map();
+const live=(id,f)=>{LIVE.set(id,f);return h('div',{id:'live_'+id},f())};
+const like=(a,b)=>a.nodeName===b.nodeName&&a.id===b.id&&(!a.dataset||a.dataset.key===b.dataset.key);
+function patch(old,now){
+  if(old.nodeType!==1){if(old.data!==now.data)old.data=now.data;return}
+  if(old.tagName==='INPUT'&&old.type==='checkbox')old.checked=now.checked;
+  if(old.isEqualNode(now)&&!old.querySelector('input'))return;
+  if(old.tagName==='BUTTON'&&!old.isEqualNode(now))return old.replaceWith(now);
+  for(const{name,value}of[...now.attributes])if(old.getAttribute(name)!==value)old.setAttribute(name,value);
+  // A list someone opened stays open.
+  for(const{name}of[...old.attributes])if(!now.hasAttribute(name)&&name!=='open')old.removeAttribute(name);
+  const a=[...old.childNodes],b=[...now.childNodes];
+  if(b.length&&b.every(n=>n.dataset&&n.dataset.key)){
+    const have=new Map(a.map(n=>[n.dataset&&n.dataset.key,n]));let at=old.firstChild;
+    for(const n of b){const o=have.get(n.dataset.key);if(!o){old.insertBefore(n,at);continue}have.delete(n.dataset.key);if(o===at)at=at.nextSibling;else old.insertBefore(o,at);patch(o,n)}
+    for(const o of have.values())o.remove();return}
+  let i=0,j=0;const most=Math.min(a.length,b.length);
+  while(i<most&&like(a[i],b[i]))i++;while(j<most-i&&like(a[a.length-1-j],b[b.length-1-j]))j++;
+  for(const n of a.slice(i,a.length-j))n.remove();
+  const after=j?a[a.length-j]:null;for(const n of b.slice(i,b.length-j))old.insertBefore(n,after);
+  for(let k=0;k<i;k++)patch(a[k],b[k]);for(let k=1;k<=j;k++)patch(a[a.length-k],b[b.length-k])}
+const fill=(e,kids)=>{const n=e.cloneNode(false);n.append(...kids.flat(9).filter(Boolean));patch(e,n)};
+// What is being read stays where it is, also if something above it grows.
+function still(f){
+  const top=view.scrollTop;if(!top)return f();
+  const box=view.getBoundingClientRect(),a=document.elementFromPoint(box.left+60,box.top+6),mine=a&&a!==view&&view.contains(a),y=mine&&a.getBoundingClientRect().top;
+  f();view.scrollTop=mine&&a.isConnected?view.scrollTop+a.getBoundingClientRect().top-y:top}
+function refresh(){head();still(()=>{for(const[id,f]of LIVE){const e=document.getElementById('live_'+id);if(e)patch(e,h('div',{id:'live_'+id},f()))}});if(BOOK&&BOOK.el.isConnected)readBook()}
+// If this changes, the page is built again.
+const shape=()=>S&&JSON.stringify([S.id,!S.state,S.running,S.config,S.logins,S.presets,[...loading],S.characters.map(c=>[c.id,c.name,c.account,c.settings,c.mushrooms_paid])]);
 const facts=list=>h('div',{className:'facts'},list.map(([k,v])=>h('div',{},h('strong',{},v),k)));
 const planOf=m=>S.plan.find(p=>p.module===m);
-const next=m=>{const p=planOf(m);return h('p',{className:'note'},h('b',{},KIND[p.kind],': '),be(p.text),p.until?` (bis ${when(p.until)})`:'')};
+// What an area waits for, as a thing that happens.
+const WAITS={'arena timer':'Arena-Kampf','arena before city guard':'Arena-Kampf','dungeon timer':'Dungeon-Kampf',quest:'Quest abschließen',expedition:'Expedition fortsetzen','city guard':'Lohn der Stadtwache abholen','next key card':'Schlüsselkarte im Hellevator','hydra timer':'Kampf gegen die Hydra','pet timer':'Kampf der Haustiere','underworld building':'Gebäude der Unterwelt fertig','fortress building':'Gebäude der Festung fertig','gem mine':'Edelstein aus der Mine holen','the catapult fights by itself':'Nachsehen beim Weltboss'};
+const soon_=t=>{const m=Math.ceil((Date.parse(t)-Date.now())/60000);return m<1?'gleich':m<60?`in ${m} Min.`:m<2880?`in ${Math.floor(m/60)} Std. ${m%60} Min.`:`am ${when(t)}`};
+const what_=p=>p.kind==='wait'?[WAITS[p.text]||be(p.text),' ',soon_(p.until)]:p.module==='Scrapbook'?'Spieler fürs Sammelalbum nachschlagen':be(p.text);
+// One sentence per area.
+const line_=m=>{const p=planOf(m);return p.kind==='halt'?['Angehalten: ',be(p.text)]:p.kind==='nothing'?['Gerade nichts zu tun: ',be(p.text)]:['Als Nächstes: ',what_(p)]};
 const meter=(v,max)=>h('div',{className:'meter'},h('i',{style:`width:${Math.min(100,max?100*v/max:0)}%`}));
 
 async function send(path,body,quiet){try{const r=await fetch('/api/'+path,{method:'POST',headers:HEAD,body:JSON.stringify(body||{})});if(!r.ok)throw Error(await r.text());return await r.json()}catch(e){if(quiet)return{error:e.message};say('Fehler: '+be(e.message));return false}}
@@ -142,19 +189,23 @@ const who_=()=>S.state?C().name:'deinem Charakter';
 const team=()=>{let ids=[];try{ids=JSON.parse(localStorage.getItem('team'))||[]}catch(e){}ids=ids.filter(id=>S.characters.some(c=>c.id===id));return ids.length?ids:[S.id]};
 const canPlay=c=>loginOf(c.account).state!=='out'&&S.config.accounts.some(a=>idOf(a)===c.account);
 const nameOf=id=>(S.characters.find(c=>c.id===id)||{name:id}).name;
-// What the running bot does, in one sentence.
+// What the bot does now and what comes next, in plain words. The trace is in the log.
 function now_(){
-  if(S.running==null)return h('p',{id:'now',className:'note'},h('b',{},'Der Bot steht. '),'Er spielt erst, wenn du ihn startest.');
-  const w=S.waiting,soon=w&&Date.parse(w.until)>Date.now(),last=S.log.find(l=>/\[\d+\]/.test(l));
-  return h('div',{id:'now',className:'note'},
-    h('div',{},h('b',{},soon?'Wartet: ':'Spielt gerade: '),S.running?nameOf(S.running):'',soon?[', ',be(w.why)]:''),
-    soon&&h('div',{},`Nächste Aktion gegen ${clock(w.until)}.`),
-    last&&h('div',{className:'dim'},'Zuletzt: ',beLog(last)))}
+  const on=S.running!=null,w=S.waiting,waits=on&&w&&Date.parse(w.until)>Date.now(),last=on&&!waits&&S.log.find(l=>/\[\d+\]/.test(l)),at=p=>Date.parse(p.until);
+  const todo=(S.plan||[]).filter(p=>p.kind==='do'&&p.module!=='Scrapbook'||p.kind==='wait').sort((a,b)=>(a.kind==='wait')-(b.kind==='wait')||(a.kind==='wait'?at(a)-at(b):0)),first=todo[0];
+  const then=todo.find(p=>p!==first&&p.kind==='wait');
+  const row=(id,t,...x)=>h('div',{id:'now_'+id},h('b',{},t),' ',x);
+  const who=S.running&&S.running!==S.id?[' (',nameOf(S.running),')']:'';
+  return h('div',{id:'now',className:'note plain'},
+    row('is','Jetzt:',!on?'Der Bot steht.':waits?['Der Bot wartet.',who]:last?[beLog(last).replace(/^\S+ \S+ \[\d+\] [^:]+: /,''),who]:['Der Bot legt los.',who]),
+    waits?row('next','Als Nächstes:',what_({kind:'wait',text:w.why,until:w.until}),who)
+     :first?row('next',on?'Als Nächstes:':'Nach dem Start:',what_(first)):row('next','Als Nächstes:','Gerade steht nichts an. Der Bot sieht regelmäßig nach.'),
+    !waits&&then&&row('then','Danach:',what_(then)))}
 const clock=t=>new Date(t).toLocaleTimeString(LANG==='de'?'de-DE':'en-GB',{hour:'2-digit',minute:'2-digit'});
 async function startBot(){
   const ids=team().filter(id=>canPlay(S.characters.find(c=>c.id===id)));
   if(!ids.length)return say('Wähle mindestens einen Charakter, der angemeldet ist.');
-  if(!await ask(`Der Bot spielt jetzt wirklich mit ${ids.map(nameOf).join(', ')}, bis du stoppst. Verbrauchtes Silber kommt nicht zurück. Starten?`))return;
+  if(!await ask(`Der Bot spielt jetzt wirklich mit ${ids.map(nameOf).join(', ')}, bis du stoppst. Verbrauchtes Gold kommt nicht zurück. Starten?`))return;
   if(await send('start',{characters:ids})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
@@ -165,7 +216,17 @@ function control(){
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Er spielt, bis du stoppst. Ist nichts fällig, wartet er auf den nächsten Timer. ',lim&&button('toLimits','Limits ändern',()=>go('settings'),'small')),
    S.characters.length>1&&[h('h3',{},'Wer spielt mit?'),h('p',{className:'dim'},'Alle gewählten kommen nacheinander dran.'),S.characters.map(x=>{const box=h('input',{type:'checkbox',role:'switch',id:'play_'+x.id,checked:team().includes(x.id),disabled:S.running!=null||!canPlay(x),onchange:()=>{const ids=team().filter(i=>i!==x.id);if(box.checked)ids.push(x.id);if(!ids.length){box.checked=true;return say('Mindestens einer muss mitspielen.')}localStorage.setItem('team',JSON.stringify(ids))}});return h('label',{className:'row'},h('span',{},label(x)),box)})],
    accountNote()]}
-const todayFacts=()=>{const t=S.today;return[h('h3',{},'Heute'),facts([['Aktionen',num(t.steps)],['Erfahrung',num(t.xp)],['Silber verdient',num(t.silver_earned)],['Silber ausgegeben',num(t.silver_spent)],['Silber-Reserve',num(S.reserve)],['Pilze gefunden',num(t.mushrooms_found)],['Pilze ausgegeben',me().mushrooms_paid.per_day?`${num(t.mushrooms_spent)} von ${num(me().mushrooms_paid.per_day)}`:num(t.mushrooms_spent)]])]};
+// One tile per area: its switch, what it does next, and the way to its settings.
+const tiles=()=>MENU.map(([group,items])=>[group,items.filter(([id])=>PAGE_OF[id])]).filter(x=>x[1].length).map(([group,items])=>[h('h3',{},group),h('div',{className:'tiles'},items.map(([id,name])=>{
+  const p=PAGE_OF[id],k=p.keys[0],c=me(),on=c.settings[k];
+  const box=h('input',{type:'checkbox',role:'switch',id:'area_'+k,checked:on,'aria-label':name,onchange:async()=>{if(await send('characters',{ids:[c.id],settings:{[k]:box.checked}})){say(box.checked?'Eingeschaltet.':'Ausgeschaltet.');load(true)}else box.checked=!box.checked}});
+  return h('div',{className:'tile'+(on?'':' off')},h('button',{type:'button',id:'open_'+id,className:'open',onclick:()=>go(id)},name,untested(k)),box,h('p',{},on?id==='potions'&&!c.settings.items?'Wartet: Dafür muss auch „Ausrüstung“ an sein.':line_(p.area):'Aus'))}))]);
+// What happened, without the numbers for the log.
+// Looking something up is no news.
+const diary=n=>{const l=S.log.filter(x=>!/ \[\d+\] \w+: (Look|Load|Refresh|Read) /.test(x)&&/ (\[\d+\] \w+:|Start:|End:|ERROR|STOPPED)/.test(x)).slice(0,n);
+  return l.length?h('ul',{id:'diary',className:'diary'},l.map(x=>{const[,time,rest]=x.match(/^\S+ (\d+:\d+)\S* ([\s\S]*)$/)||[,'',x],m=rest.match(/^\[\d+\] (\w+): ([\s\S]*)$/),o=rest.match(/^(Start|End): ([^|@]+)/);
+    return h('li',{},h('time',{},time),h('span',{},m?[h('b',{},MOD[m[1]]||m[1]),': ',be(m[2])]:o?(o[1]==='Start'?'Der Bot spielt mit ':'Der Bot hat aufgehört mit ')+o[2].trim()+'.':be(rest)))})):h('p',{className:'dim'},'Noch nichts passiert.')};
+const todayFacts=()=>{const t=S.today;return[h('h3',{},'Heute'),facts([['Aktionen',num(t.steps)],['Erfahrung',num(t.xp)],['Gold verdient',gold(t.silver_earned)],['Gold ausgegeben',gold(t.silver_spent)],['Gold-Reserve',gold(S.reserve)],['Pilze gefunden',num(t.mushrooms_found)],['Pilze ausgegeben',me().mushrooms_paid.per_day?`${num(t.mushrooms_spent)} von ${num(me().mushrooms_paid.per_day)}`:num(t.mushrooms_spent)]])]};
 // The last login of an account. Empty if there was none yet.
 const loginOf=id=>S.logins[id]||{};
 const myAccount=()=>S.state?me().account:S.config.accounts.length?idOf(S.config.accounts[0]):'';
@@ -200,7 +261,7 @@ async function logOut(id){
 // One card per character that was loaded.
 const card=c=>h('button',{id:'card_'+c.id,className:'card'+(c.id===S.id?' mine':''),onclick:async()=>{if(dirty&&!await ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;chosen=c.id;localStorage.setItem('character',c.id);page='overview';history.replaceState(0,'','#overview');load(true)}},
   face(c),
-  h('span',{className:'what'},h('b',{},c.name),h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),h('span',{},c.server),h('span',{},h('span',{},num(c.silver),' Silber'),', ',h('span',{},num(c.mushrooms),' Pilze')),
+  h('span',{className:'what'},h('b',{},c.name),h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),h('span',{},c.server),h('span',{},h('span',{},gold(c.silver),' Gold'),', ',h('span',{},num(c.mushrooms),' Pilze')),
    h('span',{},'Geladen: ',when(c.saved)),badge(c.account)));
 const face=c=>h('span',{className:'face','aria-hidden':'true'},(c.name||'?')[0].toUpperCase());
 const cards=()=>S.characters.length?h('div',{className:'cards'},S.characters.map(card)):h('p',{className:'dim'},'Noch keine Charaktere geladen. Sie erscheinen hier nach dem Anmelden.');
@@ -219,17 +280,51 @@ async function logIn(account,pw){
   const got=await waitFor([id],a.characters.length,Date.now()-3000);
   if(got.length){
     loginResult={ok:true,title:'Angemeldet als',text:got.map(c=>`${c.name} (Level ${c.level}, ${CLASS[c.class]||c.class}, ${c.server})`).join(', ')};
-    if(dirty||page!=='accounts')return;
+    if(dirty||page!=='accounts'&&!step())return;
     chosen=got[0].id;localStorage.setItem('character',chosen);page='overview';history.replaceState(0,'','#overview');view.scrollTop=0;return load(true)}
   loginResult={ok:false,title:'Angemeldet, aber die Charaktere ließen sich nicht laden.',text:be(loginOf(id).text||'')};if(!dirty)load(true)}
 // One area by hand. The server still checks the allow list.
 function byHand(module,on){
   const p=planOf(module),off=S.running!=null||isOut()||!on,run=once=>async()=>{
-    if(!await ask(once?`Jetzt wirklich einen Schritt spielen (${MOD[module]})? Geplant: ${be(p.text)}`:`Jetzt wirklich alles Fällige spielen (${MOD[module]})? Das kann mehrere Schritte und Silber kosten.`))return;
+    if(!await ask(once?`Jetzt wirklich einen Schritt spielen (${MOD[module]})? Geplant: ${be(planOf(module).text)}`:`Jetzt wirklich alles Fällige spielen (${MOD[module]})? Das kann mehrere Schritte und Gold kosten.`))return;
     if(await send('start',{characters:[S.id],only:module,once})){say('Wird ausgeführt …');setTimeout(()=>load(true),4000);setTimeout(()=>load(true),15000)}};
-  return[h('h3',{},'Von Hand'),next(module),accountNote(),
-   h('div',{className:'tools'},button('once','Nächsten Schritt ausführen',run(true),'',off||p.kind!=='do'),button('allDue','Alles Fällige erledigen',run(false),'',off||p.kind!=='do'))]}
-const logBox=n=>h('pre',{id:'log'},S.log.slice(0,n).map(beLog).join('\n')||tr('Noch kein Protokoll.'));
+  return[h('p',{className:'note',id:'line'},on?line_(module):'Dieser Bereich ist aus.'),accountNote(),
+   on&&h('div',{className:'tools'},button('once','Diesen Schritt jetzt ausführen',run(true),'',off||p.kind!=='do'),button('allDue','Alles Fällige hier erledigen',run(false),'',off||p.kind!=='do'))]}
+// Progress, the list of players and who to fight next. The box lives on while the
+// page is rebuilt, and the order of the list stays until someone sorts it again.
+let BOOK=null;
+const bookBox=()=>{const c=me();
+  if(C().level<10)return h('p',{},'Das Album gibt es ab Level 10.');
+  if(!BOOK||BOOK.id!==c.id)BOOK={id:c.id,el:h('div',{id:'book'},h('p',{className:'note'},'Lade …')),at:0,sort:true,shown:30,list:[]};
+  readBook();return BOOK.el};
+async function readBook(){
+  const b=BOOK;if(b.busy||Date.now()-b.at<7000)return;b.busy=true;
+  try{const r=await fetch('/api/scrapbook?character='+encodeURIComponent(b.id),{headers:HEAD});if(!r.ok)throw Error(await r.text());b.data=await r.json();b.at=Date.now();if(b===BOOK)still(paintBook)}
+  catch(e){b.el.replaceChildren(h('p',{className:'bad'},'Fehler: '+be(e.message)))}finally{b.busy=false}}
+function paintBook(){
+  const k=BOOK,b=k.data,c=me(),have=b.parts.reduce((n,x)=>n+x.have,0);
+  // After a won fight the numbers of everyone are different.
+  if(k.sort||have!==k.have){k.list=b.targets;k.sort=false;k.have=have;k.extra=0}
+  else{const now=new Map(b.targets.map(t=>[t.name,t]));k.list=k.list.map(t=>{const n=now.get(t.name)||t;now.delete(t.name);return n}).concat([...now.values()]).slice(0,300);k.extra+=now.size}
+  const bar=(name,list)=>{const a=list.reduce((n,x)=>n+x.have,0),all=list.reduce((n,x)=>n+x.all,0);return[h('p',{},h('b',{},name),' ',`${num(a)} von ${num(all)}`,' ',`(${num(Math.floor(1000*a/all)/10)} %)`),meter(a,all)]};
+  const fight=name=>async()=>{const t=k.list.find(x=>x.name===name);if(!await ask(`Jetzt ${t.name} angreifen? Siegchance etwa ${Math.round(t.chance*100)} %, ${t.missing} fehlende Items.`))return;
+    if(await send('start',{characters:[c.id],only:'Arena',once:true,target:t.name})){say('Wird ausgeführt …');setTimeout(()=>load(true),8000);setTimeout(()=>load(true),30000)}};
+  const off=S.running!=null||isOut()||!c.settings.arena,of=f=>b.parts.filter(f),P=FIELD.scrapbook_parts[3],list=k.list.slice(0,k.shown);
+  const rows=table(['Spieler','#Level','Klasse','#Fehlende Items','#Siegchance',''],list.map(t=>[t.name,num(t.level),CLASS[t.class]||t.class,num(t.missing),Math.round(t.chance*100)+' %',button('fight_'+t.name,'Kämpfen',fight(t.name),'small',off,`${t.name} angreifen`)]),'Gerade niemand.');
+  rows.querySelectorAll('tbody tr').forEach((r,i)=>r.dataset.key=list[i].name);
+  const left=b.minutes,time=left>=120?`${num(Math.round(left/60))} Std.`:`${num(left)} Min.`;
+  fill(k.el,[b.parts.length?[bar('Alle Items',b.parts),h('p',{className:'dim'},`Dazu ${num(b.monsters)} Monster. Die kommen durch Quests und Dungeons dazu, nicht durch die Arena.`),
+      h('h3',{},'Nach Art'),Object.entries(P).map(([x,t])=>bar(t,of(y=>y.part===x))),
+      h('details',{},h('summary',{},'Jede Klasse und jeder Platz'),table(['Klasse','Platz','#Gefunden','#Gibt es'],b.parts.map(x=>[x.class?CLASS[x.class]:'Alle Klassen',SLOT[x.slot],num(x.have),num(x.all)])))]:h('p',{},'Noch nicht geladen. Der Bot lädt es, sobald er spielt.'),
+     h('h3',{},'Suche nach Gegnern'),h('p',{},h('b',{},'Gute Gegner'),' ',`${num(b.good)} von ${num(b.need)}`),meter(b.good,b.need),
+     h('p',{className:'dim',id:'bookTime'},b.good>=b.need?'Genug gefunden. Der Bot sucht weiter, sobald welche besiegt sind.':left==null?'Wie lange es noch dauert, zeigt sich nach den ersten Spielern.':S.running!=null?`Noch etwa ${time} Suche.`:`Noch etwa ${time} Suche, wenn der Bot läuft.`),
+     h('p',{className:'dim'},b.players?`${num(b.players)} Spieler bekannt, ${num(b.waiting)} warten noch. ${num(b.pages_done)} Seiten der Ehrenhalle gelesen. Zuletzt ${when(b.changed)}.`:'Noch keine Spieler bekannt. Der Bot schlägt sie nach, wenn sonst nichts ansteht.'),
+     h('p',{className:'dim'},'Gut heißt: mindestens 3 fehlende Items und deine eingestellte Siegchance. Gesucht wird vom eigenen Rang aus nach oben und unten.'),
+     h('h3',{},'Lohnende Gegner'),rows,
+     h('div',{className:'tools',id:'bookTools'},k.list.length>k.shown&&button('bookMore','Weitere zeigen',()=>{k.shown+=30;still(paintBook)},'small'),k.extra>0&&button('bookSort','Neu sortieren',()=>{k.sort=true;still(paintBook)},'small')),
+     k.list.length>0&&h('p',{className:'dim'},'Siegchance geschätzt. Vor dem Kampf sieht der Bot noch einmal nach. Gekämpft wird nur, wenn der freie Kampf bereit ist.')])}
+// One element per line, so new lines push nothing around.
+const logBox=n=>{const seen={};return h('pre',{id:'log'},S.log.length?S.log.slice(0,n).map(l=>{seen[l]=(seen[l]||0)+1;return h('span',{'data-key':l+'#'+seen[l]},document.createTextNode(beLog(l)))}):tr('Noch kein Protokoll.'))};
 
 const FEATURES=[
 ['Taverne: Quests und Expeditionen','ja','Wählt nach XP oder Gold, Ziel und Kopfgeld; nutzt Sanduhren. Expeditionen live getestet, Quests nicht.'],
@@ -237,9 +332,9 @@ const FEATURES=[
 ['Arena','ja','Simuliert alle drei Gegner, kämpft ab 50 % Chance, bis zu 10 XP-Kämpfe am Tag. Live getestet.'],
 ['Training','ja','Nach Klassenprofil. Kostenformel live bestätigt.'],
 ['Ausrüstung und Rucksack','ja','Legt Besseres an, verkauft Schlechteres, behält Epische und Legendäre. Live getestet.'],
-['Laden','ja','Nur für Silber, wenn es mehr bringt als Training. Live getestet.'],
+['Laden','ja','Nur für Gold, wenn es mehr bringt als Training. Live getestet.'],
 ['Tränke','ja','Passend zur Klasse, ersetzt nie stärkere. Live getestet.'],
-['Reittier','ja','Kuh oder Pferd. Tiger und Drache nur, wenn du Pilze dafür freigibst.'],
+['Reittier','ja','Kuh, Pferd, Tiger oder Drache. Reicht es nicht, das nächstkleinere. Tiger und Drache noch nicht live getestet.'],
 ['Dungeons und Portal','ja','Ab 30 % simulierter Chance. Beide live getestet.'],
 ['Belohnungen','ja','Kalender, Adventskalender, Gratis-Dreh, Aufgabentruhen, Postfach, Freischaltungen. Truhe, Glücksrad, Postfach und Freischaltung live getestet.'],
 ['Edelsteine, auch legendäre','teil','Erkennt, bewertet und setzt sie in leere Sockel. Items mit legendärem Stein werden nie verkauft. Nicht live getestet.'],
@@ -250,7 +345,7 @@ const FEATURES=[
 ['Unterwelt','teil','Sammeln, Bauen, Einheiten, Helden anlocken. Nicht live getestet.'],
 ['Haustiere','ja','Ab Level 75. Füttern, Erkunden nach simulierter Chance, tägliche Kämpfe. Füttern und Erkunden live getestet.'],
 ['Gilde','ja','Macht bei Kämpfen, Portal und Hydra mit, tritt nie selbst einer Gilde bei. Anmelden zur Verteidigung live getestet.'],
-['Hexe','teil','Ab Level 66. Kessel und Verzauberungen. Brauen mit Früchten fehlt. Nicht live getestet.'],
+['Hexe','teil','Ab Level 66. Kessel und Verzauberungen. Brauen mit Früchten fehlt. Verzaubern live getestet, der Kessel nicht.'],
 ['Arkane Toilette','ja','Ab Level 100. Opfern und Spülen. Live getestet.'],
 ['Arena-Manager','ja','Ab Level 105. Käufe nach Ertrag live getestet. Opfern für Runen ist aus und ungetestet.'],
 ['Hellevator','teil','Event. Kämpft mit Schlüsselkarten, meldet dich zum Höllenangriff an, holt Truhen. Leckereien auf Wunsch. Nicht live getestet, das Event läuft gerade nicht.'],
@@ -258,11 +353,12 @@ const FEATURES=[
 ['Einstellungen pro Charakter','ja','Jeder Bereich hat einen Schalter und eigene Werte. Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
 ['Login-Prüfung und Abmelden','ja','Prüft Name und Passwort sofort und zeigt den Grund, wenn es nicht klappt. Abmelden löscht das Passwort, die Einstellungen bleiben.'],
 ['Dauerbetrieb','teil','Spielt, bis du stoppst, mehrere Charaktere nacheinander, und wartet dazwischen auf Timer. Weicht aus, wenn du selbst spielst.'],
-['Sammelalbum','teil','Bevorzugt Arena-Gegner mit fehlenden Items. Nicht live getestet.']];
+['Sammelalbum','teil','Zeigt den Fortschritt, schlägt Spieler nach und greift die mit den meisten fehlenden Items an.']];
 
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
 const PCT={min:0,max:100};
 const TREAT={ChocolateChilliPepper:'Schoko-Chili',PeppermintChocolate:'Pfefferminzschokolade',Electroshock:'Elektroschocker',ChillIceCream:'Eiscreme',CracklingChewingGum:'Knister-Kaugummi',PeppermintChewingGum:'Pfefferminz-Kaugummi',BeerBiscuit:'Bierkeks',GingerBreadHeart:'Lebkuchenherz',FortuneCookie:'Glückskeks',CannedSpinach:'Dosenspinat',StoneBiscuit:'Steinkeks',OrganicGranolaBar:'Müsliriegel',ChocolateGoldCoin:'Schoko-Goldmünze'};
+const DAYS={Mon:'Montag',Tue:'Dienstag',Wed:'Mittwoch',Thu:'Donnerstag',Fri:'Freitag',Sat:'Samstag',Sun:'Sonntag'};
 const GEM={best:'Der wertvollste',main:'Hauptattribut',constitution:'Ausdauer',luck:'Glück'};
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
@@ -273,10 +369,14 @@ glass_min_secs:['Sanduhr erst ab (Sekunden)','Kürzere Wartezeiten wartet der Bo
 glass_reserve:['Sanduhren aufheben','So viele bleiben immer übrig','int',{min:0,max:100000}],
 glass_per_day:['Sanduhren am Tag','0 heißt ohne Limit','int',{min:0,max:1000}],
 glass_quests:['Sanduhren für Quests','','bool'],glass_expeditions:['Sanduhren für Expeditionen','','bool'],
-quest_rule:['Welche Quest?','','sel',{goal:'Wie das Ziel des Charakters',xp:'Meiste Erfahrung pro Minute',gold:'Meistes Silber pro Minute',short:'Die kürzeste'}],
+quest_rule:['Welche Quest?','','sel',{goal:'Wie das Ziel des Charakters',xp:'Meiste Erfahrung pro Minute',gold:'Meistes Gold pro Minute',short:'Die kürzeste'}],
 quests:['Quests spielen','Ist das aus, rührt der Bot auch eine laufende Quest nicht an','bool'],
 expeditions:['Expeditionen spielen','Ist das aus, rührt der Bot auch eine laufende Expedition nicht an','bool'],
-expedition_loot:['Belohnung zur Halbzeit','Der Bot nimmt das Oberste, das angeboten wird','order',{legendary_gem:'Legendärer Edelstein',mushrooms:'Pilze',egg:'Ei',goal:'Erfahrung oder Silber, je nach Ziel'}],
+tavern_prefer:['Quests oder Expeditionen?','Beides teilt sich die Abenteuerlust. Umstellen geht im Spiel nur, solange an dem Tag noch keine verbraucht ist.','sel',{game:'Wie im Spiel eingestellt',quests:'Quests',expeditions:'Expeditionen'}],
+thirst_keep:['Abenteuerlust aufheben (Minuten)','So viel lässt der Bot übrig, damit du selbst spielen kannst','int',{min:0,max:100}],
+quest_xp_share:['Gewicht der Erfahrung','Nur beim Ziel „Ausgewogen“. Der Rest zählt für Gold.','pct',PCT],
+quest_items:['Quests mit Item vorziehen','Nimmt sie, auch wenn eine andere mehr Erfahrung oder Gold bringt','bool'],
+expedition_loot:['Belohnung zur Halbzeit','Der Bot nimmt das Oberste, das angeboten wird','order',{legendary_gem:'Legendärer Edelstein',mushrooms:'Pilze',egg:'Ei',goal:'Erfahrung oder Gold, je nach Ziel'}],
 expedition_by_list:['Weg selbst festlegen','Sonst rechnet der Bot aus, welcher Weg am meisten bringt','bool'],
 expedition_path:['Was zuerst?','Gilt nur, wenn du den Weg selbst festlegst','order',{target:'Ziel der Expedition',bounty:'Kopfgeld',chest:'Schlüssel und Koffer',heroism:'Meistes Heldentum'}],
 guard:['Stadtwache','Arbeitet, wenn die Abenteuerlust verbraucht ist. Ab Level 12.','bool'],
@@ -284,55 +384,70 @@ guard_hours:['Schicht am Tag (Stunden)','','int',{min:1,max:10}],
 guard_night:['Nachtschicht','In der Nachtpause bis zum Morgen arbeiten, höchstens 10 Stunden','bool'],
 guard_from:['Tagsüber erst ab (Uhr)','','int',{min:0,max:23}],guard_to:['Tagsüber nur bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
 play_from:['Spielt ab (Uhr)','Nur für diesen Charakter, zusätzlich zur Nachtpause','int',{min:0,max:23}],play_to:['Spielt bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
+play_days:['An diesen Tagen','An freien Tagen beginnt der Bot nichts Neues','set',DAYS],
 max_steps:['Aktionen am Tag','Danach macht dieser Charakter bis morgen Pause. 0 heißt ohne Limit.','int',{min:0,max:100000}],
-training:['Training','Kauft Attributpunkte für Silber','bool'],
+training:['Training','Kauft Attributpunkte für Gold','bool'],
 train_main:['','','pct',PCT],train_constitution:['Ausdauer','','pct',PCT],train_luck:['Glück','','pct',PCT],train_side1:['','Hilft deiner Klasse nur bei der Abwehr','pct',PCT],train_side2:['','Hilft deiner Klasse nur bei der Abwehr','pct',PCT],
-train_max_price:['Höchstpreis pro Punkt (Silber)','Was teurer ist, lässt der Bot aus. 0 heißt ohne Limit.','int',{min:0,max:1e12}],
+train_max_price:['Höchstpreis pro Punkt (Gold)','Was teurer ist, lässt der Bot aus. 0 heißt ohne Limit.','gold'],
 train_constitution_min:['Ausdauer mindestens (% vom Hauptattribut)','Liegt sie darunter, kommt sie zuerst dran. 0 heißt aus.','int',{min:0,max:300}],
-train_luck_max:['Glück höchstens bis','0 heißt ohne Limit','int',{min:0,max:1e6}],
-silver_reserve_pct:['Silber-Reserve (Anteil)','So viel vom höchsten Silberstand des Tages bleibt liegen. 50 % heißt: höchstens die Hälfte wird ausgegeben. 0 % gibt alles aus.','pct',PCT],
-silver_reserve:['Silber-Reserve (fester Betrag)','Bleibt auch liegen. Es gilt immer der größere der beiden Werte.','int',{min:0,max:1e12}],
+train_luck_crit:['Kein Glück über dem Nutzen','Glück bringt kritische Treffer, höchstens 50 %. Gegen gleich starke Gegner ist das bei 20 Glück pro Level erreicht. Danach geht das Gold in andere Werte.','bool'],
+train_main_max:['Hauptattribut höchstens bis','Grundwert ohne Items. 0 heißt ohne Limit.','int',{min:0,max:1e6}],
+train_constitution_max:['Ausdauer höchstens bis','Grundwert ohne Items. 0 heißt ohne Limit.','int',{min:0,max:1e6}],
+train_luck_max:['Glück höchstens bis','Grundwert ohne Items. 0 heißt ohne Limit.','int',{min:0,max:1e6}],
+silver_reserve_pct:['Gold-Reserve (Anteil)','So viel vom höchsten Goldstand des Tages bleibt liegen. 50 % heißt: höchstens die Hälfte wird ausgegeben. 0 % gibt alles aus.','pct',PCT],
+silver_reserve:['Gold-Reserve (fester Betrag)','Bleibt auch liegen. Es gilt immer der größere der beiden Werte.','gold'],
 items:['Rucksack verwalten','Schalter für Anlegen, Verkaufen und Trinken','bool'],
 equip_items:['Bessere Items anlegen','','bool'],
 sell_items:['Schlechtere Items verkaufen','Getragene Items und solche mit legendärem Stein verkauft der Bot nie','bool'],
 protect_legendary:['Legendäre Items schützen','','bool'],protect_enchanted:['Verzauberte Items schützen','','bool'],
 protect_epics:['Epische Items schützen','Nie verkaufen, opfern oder in den Kessel werfen','bool'],protect_gems:['Items mit Edelstein schützen','Dasselbe für jedes Item, in dem ein Stein steckt. Kann den Rucksack füllen.','bool'],
-item_constitution:['Wert von Ausdauer','Im Vergleich zu einem Punkt Hauptattribut','pct',PCT],item_luck:['Wert von Glück','','pct',PCT],item_armor:['Wert von Rüstung','','pct',PCT],
-item_damage:['Wert von Waffenschaden','100 % heißt doppelter mittlerer Schaden','pct',PCT],item_side1:['','','pct',PCT],item_side2:['','','pct',PCT],
+item_constitution:['Wert von Ausdauer','Im Vergleich zu einem Punkt Hauptattribut','pct',PCT],item_luck:['Wert von Glück','','pct',PCT],item_armor:['Wert von Rüstung','Schützt nur bis zu einer Grenze deiner Klasse: Magier 10 %, Krieger 50 %, viele andere 20 bis 25 %','pct',PCT],
+item_damage:['Wert von Waffenschaden','100 % heißt doppelter mittlerer Schaden','pct',PCT],item_block:['Wert von Blockchance','Nur für Schilde, also Krieger und Paladin','pct',PCT],item_side1:['','','pct',PCT],item_side2:['','','pct',PCT],
 equip_skip:['Diese Plätze nie anfassen','Hier wechselst nur du','set',SLOT],
 equip_min_gain:['Nur anlegen, wenn besser um mindestens','','pct',PCT],
 equip_over_gem:['Auch Items mit seltenem Stein ersetzen','Das alte Item kommt in den Rucksack und wird nie verkauft','bool'],
+equip_over_enchant:['Auch verzauberte Items ersetzen','Die Verzauberung geht dabei verloren','bool'],
 never_sell:['Nie verkaufen','Alles für diese Plätze bleibt im Rucksack','set',SLOT],
 keep_for:['Für Begleiter aufheben','Items, die für sie besser sind als ihre jetzigen. Anlegen musst du sie selbst.','set',{Warrior:'Bert (Krieger)',Mage:'Mark (Magier)',Scout:'Kunigunde (Kundschafterin)'}],
+keep_for_gain:['Für Begleiter nur, wenn besser um mindestens','Höher heißt: weniger Items bleiben im Rucksack liegen','pct',PCT],
 buy_items:['Im Laden kaufen','Nur Angebote ohne Pilzpreis, die mehr bringen als Training','bool'],
 buy_gear:['Ausrüstung kaufen','Nur wenn der Bot Items auch anlegen darf','bool'],
-buy_potions:['Tränke kaufen','Im Zauberladen, nur für Silber. Welche, steht bei den Sorten auf der Seite „Tränke“.','bool'],
+buy_potions:['Tränke kaufen','Im Zauberladen, nur für Gold. Welche, steht bei den Sorten auf der Seite „Tränke“.','bool'],
 shop_weapon:['Im Waffenladen','','bool'],shop_magic:['Im Zauberladen','','bool'],
-buy_max_share:['Ausrüstung kostet höchstens','Anteil am Silber, das gerade da ist','pct',{min:1,max:100}],
-buy_max_price:['Höchstpreis für Ausrüstung (Silber)','0 heißt ohne Limit','int',{min:0,max:1e12}],
+buy_max_share:['Ausrüstung kostet höchstens','Anteil am Gold, das gerade da ist','pct',{min:1,max:100}],
+buy_max_price:['Höchstpreis für Ausrüstung (Gold)','0 heißt ohne Limit','gold'],
 buy_min_gain:['Ausrüstung nur, wenn besser um mindestens','','pct',PCT],
 drink_potions:['Tränke trinken','Höchstens drei wirken gleichzeitig. Ersetzt nie einen stärkeren.','bool'],
 potions:['Welche Sorten?','','potions'],
 gems:['Edelsteine verwalten','Setzt Steine in leere Sockel, volle fasst er nie an','bool'],
 extract_gems:['Seltene Steine retten','Der Schmied holt sie aus ersetzten Items. Das Item geht dabei kaputt, epische bleiben unberührt. Ab Level 90.','bool'],
-dismantle_items:['Überflüssige Items zerlegen','Beim Schmied, bringt Metall und Splitter statt Silber. Nur Items, die der Bot sonst verkaufen würde. Ab Level 90.','bool'],
+dismantle_items:['Überflüssige Items zerlegen','Beim Schmied, bringt Metall und Splitter statt Gold. Nur Items, die der Bot sonst verkaufen würde. Ab Level 90.','bool'],
 add_sockets:['Sockel hinzufügen','Für neue Items, wenn ein Stein wartet. Kostet Metall und Splitter.','bool'],
 gem_weapon:['Stein für die Waffe','','sel',GEM],gem_rest:['Stein für alle anderen Plätze','Legendäre Steine passen immer','sel',GEM],
 mount:['Reittier mieten','Verlängert, sobald das alte abgelaufen ist','bool'],
-mount_best:['Bestes Reittier für Silber','Reicht das Silber nicht, nimmt der Bot die Kuh','sel',{cow:'Kuh',horse:'Pferd'}],
+mount_best:['Welches Reittier?','Reichen Gold oder Pilze dafür nicht, nimmt der Bot das nächstkleinere','sel',{cow:'Kuh',horse:'Pferd',tiger:'Tiger (1 Pilz)',dragon:'Drache (25 Pilze)'}],
 mount_renew_hours:['Vorher verlängern (Stunden)','0 heißt erst, wenn es abgelaufen ist','int',{min:0,max:336}],
 arena:['Arena','Kämpft, sobald der freie Kampf bereit ist','bool'],
 arena_fights:['Kämpfe am Tag','Nur die ersten zehn geben Erfahrung','int',{min:0,max:100}],
 arena_target:['Welcher Gegner?','','sel',{safe:'Der mit der besten Siegchance',honor:'Der mit der meisten Ehre'}],
 arena_spare_guild:['Eigene Gilde verschonen','Greift keine Mitglieder deiner Gilde an','bool'],
+arena_spare:['Diese nie angreifen','Namen von Spielern oder Gilden, mit Komma getrennt. Gilt auch fürs Sammelalbum.','names'],
+arena_from:['Kämpft ab (Uhr)','Gilt auch fürs Sammelalbum','int',{min:0,max:23}],arena_to:['Kämpft bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
 arena_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
-scrapbook:['Sammelalbum füllen','In der Arena Gegner mit fehlenden Items bevorzugen. Ab Level 10.','bool'],
-scrapbook_min_chance:['Bevorzugen ab Siegchance','Darunter zählt nur die Siegchance','pct',PCT],
+scrapbook:['Sammelalbum füllen','Wer einen Spieler besiegt, bekommt dessen Items ins Album. Ab Level 10, braucht die Arena.','bool'],
+scrapbook_min_chance:['Nur ab Siegchance','Wer schwerer zu schlagen ist, bleibt außen vor','pct',PCT],
+scrapbook_crawl:['Spieler des Servers nachschlagen','Liest nach und nach die Ehrenhalle und merkt sich, wer was trägt. Nur wenn sonst nichts ansteht.','bool'],
+scrapbook_speed:['Tempo','Schneller heißt mehr Abfragen pro Minute, und das fällt mehr auf. Es läuft immer nur eine Abfrage nach der anderen, mit mindestens 3 Sekunden Abstand.','sel',{gentle:'Schonend: 60 pro Stunde',normal:'Normal: bis 300 pro Stunde',fast:'Schnell: bis 900 pro Stunde'}],
+scrapbook_hunt:['Passende Spieler selbst angreifen','Nimmt den mit den meisten fehlenden Items statt der drei Gegner der Arena','bool'],
+scrapbook_fights:['Kämpfe am Tag fürs Album','Zählt die normalen Arena-Kämpfe mit. Die Stadtwache wartet so lange.','int',{min:0,max:100}],
+scrapbook_xp_fights:['Auch die ersten zehn Kämpfe nutzen','Sie geben Erfahrung, egal gegen wen','bool'],
+scrapbook_parts:['Was soll voll werden?','Ist das voll, hört der Bot damit auf','set',{weapons:'Waffen',shields:'Schilde',armor:'Rüstung',jewelry:'Schmuck'}],
 dungeons:['Dungeons','','bool'],dungeons_light:['Lichtwelt','','bool'],dungeons_shadow:['Schattenwelt','','bool'],
 dungeon_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 shadow_min_chance:['Schattenwelt ab Siegchance','','pct',PCT],
 dungeon_by_list:['Reihenfolge selbst festlegen','Sonst nimmt der Bot den Kampf mit der besten Siegchance','bool'],
 dungeon_order:['Was zuerst?','Gilt nur, wenn du die Reihenfolge selbst festlegst','order',{light:'Lichtwelt',shadow:'Schattenwelt',tower:'Turm'}],
+dungeon_rules:['Einzelne Dungeons','„Zuerst“ kommt vor allen anderen dran, wenn die Siegchance reicht. Ohne eigene Zahl gilt die Siegchance von oben.','dungeons'],
 dungeon_pause_shadow:['Pause gilt auch für die Schattenwelt','','bool'],dungeon_pause_tower:['Pause gilt auch für den Turm','','bool'],
 dungeon_pause:['Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine Dungeons, danach alle auf einmal. Anleitungen aus der Community raten zu einem Start bei 360 bis 390 und einem Ende bei 450 bis 480. Das dauert über ein Jahr.','bool'],
 dungeon_pause_from:['Pause ab Level','','int',{min:1,max:1000}],dungeon_pause_to:['Pause bis Level','','int',{min:1,max:1000}],
@@ -342,28 +457,33 @@ rewards:['Belohnungen abholen','','bool'],reward_unlocks:['Neue Bereiche freisch
 fortress:['Festung','Sammeln, bauen und Einheiten ausbilden. Greift nie andere Festungen an. Ab Level 25.','bool'],
 fortress_collect:['Rohstoffe und Erfahrung einsammeln','','bool'],
 fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
-fortress_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Silber-Reserve bleibt.','bool'],
+fortress_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 fortress_order:['Baureihenfolge','Kein Gebäude kann höher sein als die Festung selbst','order',FORT],
+fortress_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',FORT],
 fortress_gems:['Edelsteine suchen','Schickt die Mine los und holt den Stein. Die Art des Steins lässt sich nicht wählen.','bool'],
 fortress_units:['Verteidiger ausbilden','Bogenschützen und Magier','bool'],
 fortress_soldiers:['Soldaten ausbilden','Soldaten greifen nur an, deshalb ist das zu Beginn aus','bool'],
 fortress_unit_upgrades:['Einheiten verbessern','Braucht die Schmiede der Festung','bool'],
-fortress_save:['Für das nächste Gebäude sparen','Mine, Einheiten und Halle lassen Holz, Stein und Silber dafür übrig','bool'],
+fortress_save:['Für das nächste Gebäude sparen','Mine, Einheiten und Halle lassen Holz, Stein und Gold dafür übrig','bool'],
 fortress_keep_wood:['Holz aufheben','So viel bleibt immer übrig','int',{min:0,max:1e9}],fortress_keep_stone:['Stein aufheben','So viel bleibt immer übrig','int',{min:0,max:1e9}],
 fortress_archers:['Bogenschützen höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],fortress_magicians:['Magier höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],fortress_soldiers_max:['Soldaten höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],
+fortress_unit_order:['Welche Einheit zuerst?','Wichtig, wenn die Rohstoffe nicht für alle reichen','order',{Archer:'Bogenschützen',Magician:'Magier',Soldier:'Soldaten'}],
 fortress_hall:['Halle der Ritter ausbauen','Nur mit Gilde. Kostet dieselben Rohstoffe wie die Gebäude.','bool'],
 underworld:['Unterwelt','Sammeln, bauen und Helden anlocken. Braucht Turm und Edelsteinmine.','bool'],
 underworld_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
 underworld_thirst:['Abenteuerlust abholen','Aus der Zeitmaschine, sobald weniger als 20 Minuten übrig sind','bool'],
-underworld_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Silber-Reserve bleibt.','bool'],
+underworld_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 underworld_order:['Baureihenfolge','Kein Gebäude kann höher sein als das Herz der Finsternis','order',UNDER],
-underworld_save:['Für das nächste Gebäude sparen','Einheiten lassen Seelen und Silber dafür übrig','bool'],
+underworld_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',UNDER],
+underworld_save:['Für das nächste Gebäude sparen','Einheiten lassen Seelen und Gold dafür übrig','bool'],
 underworld_units:['Einheiten verbessern','Solange ein Gebäude im Bau ist, damit die Gebäude zuerst Seelen bekommen','bool'],
 underworld_lure:['Helden anlocken','Bis zu fünf am Tag. Nur der Vorschlag des Spiels und nur, wenn er nicht stärker als deine beste Einheit ist.','bool'],
 underworld_lures:['Helden am Tag','','int',{min:0,max:5}],underworld_keep_souls:['Seelen aufheben','So viele bleiben immer übrig','int',{min:0,max:1e9}],
+underworld_lure_below:['Held mindestens so viele Stufen schwächer','Verglichen mit deiner besten Einheit. Höher heißt sicherer, aber seltener.','int',{min:0,max:1000}],
 underworld_unit_order:['Welche Einheit zuerst?','','order',{Keeper:'Hüter',Troll:'Trolle',Goblin:'Goblins'}],
 pets:['Haustiere','Ab Level 75','bool'],
 pets_feed:['Füttern','','bool'],pets_fruits:['Früchte am Tag pro Tier','','int',{min:1,max:3}],
+pets_feed_to:['Füttern bis Stufe','0 heißt ohne Limit','int',{min:0,max:1000}],
 pets_order:['Welches Element zuerst?','Wer oben steht, wird zuerst gefüttert','order',ELEM],
 pets_focus:['Wer bekommt die Früchte?','','sel',{strongest:'Das stärkste Tier',even:'Alle gleichmäßig'}],
 pets_explore:['Habitate erkunden','Schickt das Tier mit der besten Siegchance','bool'],
@@ -375,14 +495,19 @@ guild_portal:['Gildenportal','Ein Kampf am Tag, ab Level 99','bool'],
 guild_hydra:['Hydra','Nur mit freiem Kampf','bool'],
 witch:['Hexe','Ab Level 66','bool'],
 witch_cauldron:['Kessel füllen','Nur mit Items, die der Bot sonst verkaufen würde','bool'],
-witch_enchant:['Items verzaubern','Kostet Silber, die Reserve bleibt','bool'],
+witch_enchant:['Items verzaubern','Kostet Gold, die Reserve bleibt','bool'],
 witch_epic_only:['Nur epische und legendäre verzaubern','Beim Wechsel des Items geht die Verzauberung verloren','bool'],
-witch_max_price:['Höchstpreis pro Zauber (Silber)','0 heißt ohne Limit','int',{min:0,max:1e12}],
+witch_max_price:['Höchstpreis pro Zauber (Gold)','0 heißt ohne Limit','gold'],
+witch_enchants:['Welche Verzauberungen?','Was oben steht, kauft der Bot zuerst','set',{SwordOfVengeance:'Waffe: stärkere kritische Treffer',ShadowOfTheCowboy:'Hände: schlägt öfter zuerst zu',AdventurersArchaeologicalAura:'Kopf: mehr Erfahrung aus Expeditionen',TheGraveRobbersPrayer:'Ring: mehr Gold aus Expeditionen',UnholyAcquisitiveness:'Amulett: öfter Items am Wegrand',ManyFeetBoots:'Füße: mehr Metall',RobberBaronRitual:'Talisman: mehr Splitter',MariosBeard:'Brust: mehr Pilze',ThirstyWanderer:'Gürtel: ein Bier mehr am Tag'}],
 toilet:['Arkane Toilette','Ab Level 100','bool'],toilet_drop:['Items opfern','Nur Items, die der Bot sonst verkaufen würde','bool'],toilet_flush:['Spülen, wenn sie voll ist','Bringt ein Item und braucht einen freien Platz im Rucksack','bool'],
 idle:['Arena-Manager','Ab Level 105','bool'],
+idle_strategy:['Strategie','','sel',{payback:'Schnellster Gewinn',milestones:'Meilensteine'}],
 idle_upgrades:['Käufe pro Stunde','Dort gibt es immer etwas zu kaufen, das Limit hält den Bot davon ab, nur das zu tun','int',{min:0,max:60}],
 idle_sacrifice:['Opfern für Runen','Setzt den Arena-Manager zurück und bringt Runen. Deshalb ist es aus, bis du es selbst einschaltest.','bool'],
-idle_sacrifice_pct:['Opfern ab Runen-Zuwachs (Prozent)','100 heißt, dass sich deine Runen verdoppeln','int',{min:1,max:1000}],
+idle_sacrifice_rule:['Wann opfern?','Nie unter 20 Runen, so rät es die offizielle FAQ','sel',{percent:'Ab Runen-Zuwachs in Prozent',runes:'Ab fester Runenzahl',hours:'In festem Abstand'}],
+idle_sacrifice_pct:['Runen-Zuwachs (Prozent)','100 heißt, dass sich deine Runen verdoppeln','int',{min:1,max:1000}],
+idle_sacrifice_runes:['Runenzahl','So viele neue Runen muss ein Opfer bringen','int',{min:20,max:1e12}],
+idle_sacrifice_hours:['Abstand (Stunden)','Gezählt ab dem letzten Opfer des Bots','int',{min:1,max:720}],
 hellevator:['Hellevator','Event. Braucht Level 10 und eine Gilde.','bool'],
 hellevator_rewards:['Truhen abholen','Tagestruhen und die Belohnung am Ende','bool'],
 hell_attack:['Höllenangriff der Gilde','Meldet dich einmal am Tag für 5 Schlüsselkarten an, sobald du 50 Etagen geschafft hast. Bis dahin hält der Bot 5 Karten zurück.','bool'],
@@ -409,7 +534,7 @@ gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,m
 // What may cost mushrooms. Belongs to one character and is never copied.
 const N=(t,d,max=100)=>[t,d,'int',{min:0,max}];
 const MUSH={
-per_day:N('Budget am Tag','So viele Pilze darf der Bot an einem Tag höchstens ausgeben, alles zusammen. 0 heißt: keinen einzigen.',1000),
+per_day:N('Budget am Tag','So viele Pilze darf der Bot an einem Tag höchstens ausgeben, alles zusammen außer Reittieren. 0 heißt: keinen einzigen.',1000),
 keep:N('Nie unter','So viele Pilze bleiben immer übrig',1e6),
 beer:N('Bier','1 Pilz. Bringt neue Abenteuerlust, wenn sie verbraucht ist.'),
 quest_skips:N('Quest sofort beenden','1 Pilz. Nur, wenn keine Sanduhr hilft.'),
@@ -425,39 +550,38 @@ gem_extracts:N('Seltenen Stein beim Schmied retten','10 Pilze. Nur, wenn Metall 
 fortress_finishes:N('Festung: Bau sofort beenden','1 Pilz je angefangene 10 Minuten'),
 gem_mine_finishes:N('Edelsteinmine sofort beenden','1 Pilz je angefangene 10 Minuten'),
 underworld_finishes:N('Unterwelt: Bau sofort beenden','1 Pilz je angefangene 10 Minuten'),
-finish_max:['Sofort beenden höchstens für (Pilze)','Teurere Bauten wartet der Bot ab','int',{min:1,max:100}],
-mount:['Reittier für Pilze','Tiger: 1 Pilz und 1.000 Silber. Drache: 25 Pilze.','sel',{no:'Keins, nur für Silber',tiger:'Tiger',dragon:'Drache'}]};
+finish_max:['Sofort beenden höchstens für (Pilze)','Teurere Bauten wartet der Bot ab','int',{min:1,max:100}]};
 // The control pages: area, main switch, more settings, mushroom settings.
 // A # starts a section, a ~ marks what only the detailed view shows.
-const SILVER=['#Silber-Reserve','silver_reserve_pct','~silver_reserve'];
+const SILVER=['#Gold-Reserve','silver_reserve_pct','~silver_reserve'];
 const GLASS=['~glass_min_secs','~glass_per_day','~glass_reserve'];
 const PAGE_OF={
-quests:{title:'Quests',area:'Tavern',keys:['quests','goal','~quest_rule','#Sanduhren','use_glasses','~glass_quests',...GLASS]},
-expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','expedition_loot','~expedition_by_list','~expedition_path','#Sanduhren','use_glasses','~glass_expeditions',...GLASS]},
+quests:{title:'Quests',area:'Tavern',keys:['quests','goal','tavern_prefer','~quest_rule','~quest_xp_share','~quest_items','~thirst_keep','#Sanduhren','use_glasses','~glass_quests',...GLASS]},
+expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','tavern_prefer','expedition_loot','~thirst_keep','~expedition_by_list','~expedition_path','#Sanduhren','use_glasses','~glass_expeditions',...GLASS]},
 guard:{title:'Stadtwache',area:'Tavern',keys:['guard','guard_hours','guard_night','~guard_from','~guard_to']},
-arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance','~arena_target','~arena_spare_guild']},
-scrapbook:{title:'Sammelalbum',area:'Arena',keys:['scrapbook','scrapbook_min_chance']},
-dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','dungeon_min_chance','dungeons_shadow','shadow_min_chance','~dungeon_by_list','~dungeon_order','#Dungeon-Pause','dungeon_pause','~dungeon_pause_from','~dungeon_pause_to','~dungeon_pause_shadow','~dungeon_pause_tower']},
+arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance','~arena_target','~arena_spare_guild','~arena_spare','~arena_from','~arena_to']},
+scrapbook:{title:'Sammelalbum',area:'Arena',keys:['scrapbook','scrapbook_parts','#Angreifen','scrapbook_hunt','scrapbook_min_chance','scrapbook_fights','~scrapbook_xp_fights','#Nachschlagen','scrapbook_crawl','scrapbook_speed']},
+dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','dungeon_min_chance','dungeons_shadow','shadow_min_chance','~dungeon_by_list','~dungeon_order','~dungeon_rules','#Dungeon-Pause','dungeon_pause','~dungeon_pause_from','~dungeon_pause_to','~dungeon_pause_shadow','~dungeon_pause_tower']},
 tower:{title:'Turm',area:'Dungeons',keys:['tower','tower_min_chance']},
 portal:{title:'Portal',area:'Dungeons',keys:['portal']},
-stats:{title:'Werte und Training',area:'Training',keys:['training','#Verteilung','train_main','train_constitution','train_luck','~train_side1','~train_side2',...SILVER,'#Grenzen','~train_max_price','~train_constitution_min','~train_luck_max']},
-gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_side1','~item_side2']},
+stats:{title:'Werte und Training',area:'Training',keys:['training','#Verteilung','train_main','train_constitution','train_luck','~train_side1','~train_side2',...SILVER,'#Grenzen','~train_luck_crit','~train_max_price','~train_constitution_min','~train_main_max','~train_constitution_max','~train_luck_max']},
+gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','~keep_for_gain','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_over_enchant','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_block','~item_side1','~item_side2']},
 shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','shop_weapon','shop_magic','#Preis und Nutzen','buy_min_gain','buy_max_share','~buy_max_price',...SILVER]},
 potions:{title:'Tränke',area:'Items',keys:['drink_potions','buy_potions','#Welche Sorten?','potions']},
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
-mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best','~mount_renew_hours']},
+mount:{title:'Reittier',area:'Mount',keys:['mount','~mount_renew_hours'],extra:['mount_best']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','~hellevator_reserve','#Höllenangriff','hell_attack','hell_attack_plain','~hell_attack_fixed','#Leckereien','hellevator_treats','~hellevator_treat_price','~hellevator_treat_types']},
 worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','~world_boss_reserve']},
-fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','fortress_unit_upgrades',...SILVER]},
-underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','#Gebäude','underworld_build','underworld_order','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
-pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_order']},
+fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','~fortress_max','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','~fortress_unit_order','fortress_unit_upgrades',...SILVER]},
+underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','~underworld_lure_below','#Gebäude','underworld_build','underworld_order','~underworld_max','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
+pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_feed_to','~pets_order']},
 guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','guild_portal','guild_hydra']},
-witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_max_price',...SILVER]},
+witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_enchants','~witch_max_price',...SILVER]},
 toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet','toilet_drop','toilet_flush']},
-idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_upgrades','idle_sacrifice','~idle_sacrifice_pct']}};
-const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~max_steps'];
+idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_strategy','~idle_upgrades','#Opfern','idle_sacrifice','idle_sacrifice_rule','idle_sacrifice_pct','~idle_sacrifice_runes','~idle_sacrifice_hours']}};
+const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~play_days','~max_steps'];
 // The attribute a class fights with, and the two it does not need. As in settings.rs.
 const mainOf=c=>/^(Warrior|BattleMage|Berserker|Paladin|BloodWeaver)$/.test(c)?'Strength':/^(Scout|Assassin|DemonHunter|PlagueDoctor)$/.test(c)?'Dexterity':'Intelligence';
 const titleOf=(k,t,cls)=>{const m=mainOf(cls),side=['Strength','Dexterity','Intelligence'].filter(a=>a!==m);return/_main$/.test(k)?[ATTR[m],' ','(Hauptattribut)']:/_side[12]$/.test(k)?ATTR[side[k.slice(-1)-1]]:t};
@@ -470,15 +594,11 @@ function sorter(key,names,start,off,changed){
   now=[...now];paint();
   return{el:box,get:()=>now,set:v=>{now=[...v];paint()}}}
 const untested=k=>S.experimental.includes(k)&&h('i',{className:'exp'},'Experimentell');
-// What the bot would do with this area switched on. Asks the server, sends nothing to the game.
-const preview=key=>{const box=h('p',{className:'note',id:'preview'},'Lade …');
-  fetch(`/api/preview?character=${encodeURIComponent(S.id)}&area=${key}`,{headers:HEAD}).then(async r=>{if(!r.ok)throw Error(await r.text());const p=await r.json();box.replaceChildren(h('b',{},KIND[p.kind],': '),be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):''))}).catch(e=>box.textContent=be(e.message));
-  return[h('h3',{},'Vorschau'),h('p',{className:'dim'},'Das würde der Bot hier als Nächstes tun, wenn nur dieser Bereich an ist. Berechnet aus dem gespeicherten Stand, gesendet wird nichts.'),box]};
 // One box per kind of potion. The names of the kinds depend on the class.
 const SIZE={small:'Klein',medium:'Mittel',large:'Groß'};
 const RULE={
 drink:['Trinken','','bool'],drink_from:['Trinken ab Größe','Kleinere bleiben liegen','sel',SIZE],replace:['Kleineren ersetzen','Ein größerer darf einen kleineren derselben Sorte verdrängen','bool'],
-buy:['Kaufen','Nur, was der Bot auch trinken darf','bool'],buy_from:['Kaufen ab Größe','','sel',SIZE],max_price:['Höchstpreis (Silber)','0 heißt ohne Limit','int',{min:0,max:1e12}],max_share:['Höchstens so viel vom Silber','Anteil am Silber, das gerade da ist','pct',{min:1,max:100}],
+buy:['Kaufen','Nur, was der Bot auch trinken darf','bool'],buy_from:['Kaufen ab Größe','','sel',SIZE],max_price:['Höchstpreis (Gold)','0 heißt ohne Limit','gold'],max_share:['Höchstens so viel vom Gold','Anteil am Gold, das gerade da ist','pct',{min:1,max:100}],
 stock:['Vorrat im Rucksack','So viele kauft der Bot im Voraus','int',{min:0,max:10}],sell:['Verkaufen, was er nicht trinkt','Sonst bleiben gefundene Tränke liegen','bool']};
 const KINDS=[['main','Deine Klasse kämpft damit'],['constitution','Mehr Lebenspunkte'],['life','Mehr Lebenspunkte, wirkt neben Ausdauer'],['luck','Mehr kritische Treffer'],['side1','Bringt deiner Klasse wenig'],['side2','Bringt deiner Klasse wenig']];
 function potionRules(start,off,changed,cls){
@@ -493,6 +613,21 @@ function potionRules(start,off,changed,cls){
 function several(key,names,start,off,changed){
   const boxes=Object.entries(names).map(([x,n])=>[x,h('input',{type:'checkbox',id:`set_${key}_${x}`,checked:start.includes(x),disabled:off,oninput:changed}),n]);
   return{el:h('div',{className:'several',id:'set_'+key},boxes.map(([x,b,n])=>h('label',{},b,h('span',{},n)))),get:()=>boxes.filter(b=>b[1].checked).map(b=>b[0]),set:v=>{for(const[x,b]of boxes)b.checked=v.includes(x)}}}
+// A number for each of several things.
+function levels(key,names,start,off,changed){
+  const all=Object.keys(start).map(x=>[x,h('input',{type:'number',min:0,max:65535,step:1,required:true,id:`set_${key}_${x}`,value:start[x],disabled:off,oninput:changed})]);
+  return{el:h('div',{className:'several',id:'set_'+key},all.map(([x,e])=>h('label',{className:'num'},h('span',{},names[x]||name_(x)),e))),get:()=>Object.fromEntries(all.map(([x,e])=>[x,Number(e.value)])),set:v=>{for(const[x,e]of all)e.value=v[x]},ok:q=>all.every(([,e])=>q===true?e.checkValidity():e.reportValidity())}}
+// Only dungeons with a rule of their own are stored.
+function dungeonRules(key,start,off,changed){
+  const all=S.dungeons.map(k=>{const id=`set_${key}_${k}`,[world,n]=k.split('_');
+    const turn=h('select',{id,disabled:off,oninput:changed,'aria-label':name_(n)},[['normal','Normal'],['first','Zuerst'],['never','Nie']].map(([v,t])=>h('option',{value:v},t)));
+    const chance=h('input',{id:id+'_chance',type:'number',min:0,max:100,step:1,placeholder:'%',disabled:off,oninput:changed,'aria-label':'Siegchance in Prozent'});
+    return{k,world,turn,chance,row:h('div',{className:'rule'},h('span',{},name_(n)),turn,chance)}});
+  const set=v=>{for(const x of all){const r=v[x.k]||{};x.turn.value=r.turn||'normal';x.chance.value=r.min_chance??''}};set(start);
+  const box=(w,t)=>h('details',{className:'kind',open:all.some(x=>x.world===w&&start[x.k])},h('summary',{},h('b',{},t)),all.filter(x=>x.world===w).map(x=>x.row));
+  return{el:h('div',{id:'set_'+key},box('Light','Lichtwelt'),box('Shadow','Schattenwelt')),set,
+    get:()=>Object.fromEntries(all.filter(x=>x.turn.value!=='normal'||x.chance.value!=='').map(x=>[x.k,{...(x.chance.value===''?{}:{min_chance:Number(x.chance.value)}),turn:x.turn.value}]).sort((a,b)=>a[0]<b[0]?-1:1)),
+    ok:q=>all.every(x=>{if(x.chance.checkValidity())return true;if(q!==true){x.chance.closest('details').open=true;x.chance.reportValidity()}return false})}}
 // Builds the rows for some settings. read() gives the values back.
 function form(list,values,off,fields=FIELD,cls='',pre='',told){
   const f={},sum=h('p',{className:'dim',role:'status'}),keys=[],usual=cls&&S.presets[cls].builtin;
@@ -505,11 +640,14 @@ function form(list,values,off,fields=FIELD,cls='',pre='',told){
     const adv=mark[0]==='~',k=adv?mark.slice(1):mark;keys.push(k);const hide=adv&&same(k)?' adv':'';
     const[t0,d,kind,o={}]=fields[k],t=titleOf(k,t0,cls),v=values[k],on={oninput:changed,id:'set_'+pre+k,disabled:!!off};
     if(kind==='potions'){f[k]=potionRules(v,!!off,changed,cls);return f[k].el}
-    if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
+    if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+(kind==='set'&&Object.values(o).some(x=>x.length>30)?' wide':'')+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
+    if(kind==='levels'||kind==='dungeons'){f[k]=kind==='levels'?levels(k,o,v,!!off,changed):dungeonRules(k,v,!!off,changed);return h('div',{className:'row tall wide'+hide},h('span',{},t,d&&h('small',{},d)),f[k].el)}
     let el,show=null;
     if(kind==='bool')el=h('input',{...on,type:'checkbox',checked:v,role:'switch'});
     else if(kind==='sel')el=h('select',on,Object.entries(o).map(([x,n])=>h('option',{value:x,selected:v===x},n)));
     else if(kind==='pct'){const out=h('output',{},v+' %');el=h('input',{...on,type:'range',...o,step:1,value:v,oninput:()=>{out.textContent=el.value+' %';changed()}});show=h('div',{className:'slide'},el,out);f[k]={get:()=>Number(el.value),set:x=>{el.value=x;out.textContent=x+' %'}}}
+    else if(kind==='names'){el=h('input',{...on,type:'text',value:v.join(', ')});f[k]={get:()=>el.value.split(',').map(x=>x.trim()).filter(Boolean),set:x=>el.value=x.join(', ')}}
+    else if(kind==='gold'){el=h('input',{...on,type:'number',min:0,max:1e10,step:0.01,required:true,value:v/100});f[k]={get:()=>Math.round(Number(el.value)*100),set:x=>el.value=x/100,el}}
     else el=h('input',{...on,type:kind==='int'?'number':'text',...(kind==='int'?{...o,step:1,required:true}:{}),value:v});
     f[k]=f[k]||(el.type==='checkbox'?{get:()=>el.checked,set:x=>el.checked=x}:kind==='int'?{get:()=>Number(el.value),set:x=>el.value=x,el}:{get:()=>el.value,set:x=>el.value=x});
     const line=h('label',{className:'row'+hide+(i===0&&kind==='bool'?' main':'')},h('span',{},t,untested(k),d&&h('small',{},d)),show||el);
@@ -521,38 +659,45 @@ function form(list,values,off,fields=FIELD,cls='',pre='',told){
     // False if something is out of range. The browser shows where.
     ok:quiet=>{const bad=keys.find(k=>f[k].ok?!f[k].ok():f[k].el&&f[k].el[quiet===true?'checkValidity':'reportValidity']&&!f[k].el[quiet===true?'checkValidity':'reportValidity']());if(bad)return false;if(total()!==undefined&&total()!==100){say('Die Verteilung muss zusammen 100 % ergeben.');return false}return true}}}
 const button=(id,text,onclick,cls,off,label)=>h('button',{id,type:'button',className:'btn '+(cls||''),disabled:!!off,onclick,'aria-label':label},text);
-const saved=async(path,body,text)=>{if(await send(path,body)){dirty=false;say(text);await load(true)}};
+const saved=async(path,body,text)=>{if(await send(path,body)){dirty=false;if(BOOK)BOOK.at=0;say(text);await load(true)}};
 const halted=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Zum Ändern erst stoppen.');
 const live_=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Änderungen gelten ab seiner nächsten Entscheidung.');
+// Rare settings are hidden until someone asks for them.
+const isDetailed=()=>document.body.classList.contains('detailed');
+const detailed=on=>{document.body.classList.toggle('detailed',on);localStorage.setItem('detailed',on?'1':'');mode.value=on?'1':'';for(const b of document.querySelectorAll('.more'))b.textContent=tr(on?'Weniger Einstellungen zeigen':'Alle Einstellungen zeigen')};
+const more_=f=>f.rows.flat(9).some(r=>r&&r.classList&&r.classList.contains('adv'))&&h('div',{className:'tools'},button('more',isDetailed()?'Weniger Einstellungen zeigen':'Alle Einstellungen zeigen',()=>detailed(!isDetailed()),'small more'));
 const unsaved=()=>h('span',{id:'unsaved',className:'bad',hidden:!dirty},'Noch nicht gespeichert');
 const diff=(now,old)=>Object.fromEntries(Object.entries(now).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(old[k])));
 // Mushrooms can be bought with real money, so they get a page and a question of their own.
-const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']],['Reittier',['mount']]];
+const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']]];
+// Asks once more before the bot may spend more than until now.
+async function allow(forms){
+  if(!forms.every(f=>f.ok()))return;
+  const c=me(),now=c.mushrooms_paid,next={...now,...Object.assign({},...forms.map(f=>f.read()))},out=diff(next,now);
+  if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
+  const more=next.per_day>0&&Object.entries(out).some(([k,v])=>k==='keep'?v<now.keep:v>now[k]);
+  if(more&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(next.per_day)} Pilze am Tag ausgeben, bis nur noch ${num(next.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
+  saved('mushrooms',{id:c.id,changes:out},'Gespeichert.')}
 function mushrooms(){
   const c=me(),now=c.mushrooms_paid,t=S.today,parts=MUSH_PARTS.map(([n,keys])=>[n,form(keys,now,false,MUSH)]);
   return[h('h2',{},'Pilze'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Steht in keinem Preset und wird nie kopiert.'),live_(),
    facts([['Pilze',num(C().mushrooms)],['Heute vom Bot ausgegeben',`${num(t.mushrooms_spent)} von ${num(now.per_day)}`]]),
-   h('p',{className:'note'},h('b',{},now.per_day?'Der Bot darf Pilze ausgeben. ':'Der Bot gibt keine Pilze aus. '),'Dafür braucht es immer beides: ein Budget am Tag und eine Zahl bei der Aktion. Fehlen mehr Pilze als eingeplant, hört der Bot sofort auf.'),
+   h('p',{className:'note'},h('b',{},now.per_day?'Der Bot darf Pilze ausgeben. ':'Der Bot gibt hier keine Pilze aus. '),'Dafür braucht es immer beides: ein Budget am Tag und eine Zahl bei der Aktion. Fehlen mehr Pilze als eingeplant, hört der Bot sofort auf.'),
+   h('p',{className:'dim'},'Reittiere zählen hier nicht mit. Tiger und Drache wählst du auf der Seite „Reittier“, nur „Nie unter“ gilt auch dort.'),
    h('p',{className:'note'},h('b',{},'Experimentell: '),'Keine dieser Aktionen lief bisher im echten Spiel. Die Preise für Bier, Arena, Laden, Glücksrad, Edelstein und Hellevator stehen in der Playa-FAQ, die anderen sind angenommen.'),
    h('div',{className:'mushbox'},parts.map(([n,f])=>[h('h3',{},n),f.rows])),
-   h('div',{className:'tools save'},button('save','Speichern',async()=>{
-     if(!parts.every(([,f])=>f.ok()))return;
-     const next=Object.assign({},...parts.map(([,f])=>f.read())),out=diff(next,now);
-     if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
-     const more=next.per_day>0&&Object.entries(out).some(([k,v])=>k==='keep'?v<now.keep:k==='mount'?v!=='no':v>now[k]);
-     if(more&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(next.per_day)} Pilze am Tag ausgeben, bis nur noch ${num(next.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
-     saved('mushrooms',{id:c.id,changes:out},'Gespeichert.')},'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
+   h('div',{className:'tools save'},button('save','Speichern',()=>allow(parts.map(x=>x[1])),'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
 // A page with switch, settings, buttons and below that what is going on.
-const controlPage=(id,info)=>()=>{
+const controlPage=(id,info,top)=>()=>{
   const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings,false,FIELD,c.class);
-  return[h('h2',{},p.title,untested(p.keys[0])),live_(),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),f.rows,
+  return[h('h2',{},p.title,untested(p.keys[0])),live_(),live('hand',()=>byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena&&c.settings.scrapbook:c.settings[p.keys[0]])),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),top?[f.rows[0],live('top',top),f.rows.slice(1)]:f.rows,
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!f.ok())return;
      const mine=diff(f.read(),c.settings);
      if(!Object.keys(mine).length){dirty=false;draw();return say('Nichts geändert.')}
      saved('characters',{ids:[c.id],settings:mine},'Gespeichert.')},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
-   preview(p.keys[0]),byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena:c.settings[p.keys[0]]),h('h3',{},'Aktueller Stand'),info()]};
+   more_(f),h('h3',{},'Aktueller Stand'),id==='scrapbook'?info():live('info',info)]};
 const GLOBAL=[['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['server','gui_port']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
@@ -579,7 +724,7 @@ function accounts(){
    h('label',{className:'row'},h('span',{},'Name',h('small',{},'Bei lokalen Accounts der Charaktername')),name),where,
    h('label',{className:'row'},h('span',{},'Passwort'),pw),
    h('div',{className:'tools'},button('addAccount','Anmelden',()=>logIn({name:name.value,type:type.value,server:type.value==='local'?server.value:''},pw),'go',off),
-    button('accRefresh','Spielstand holen',fetchNow,'',off||!list.length))]}
+    button('accRefresh','Spielstand holen',fetchNow,'',off||!list.length),S.characters.length>0&&button('wizAgain','Einrichtung noch einmal starten',()=>toStep(2),'',off))]}
 const me=()=>S.characters.find(c=>c.id===S.id);
 const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
 const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
@@ -602,7 +747,7 @@ function play(){
 let presetClass=null;
 function presets(){
   const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],used=new Set();
-  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,x.keys])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
+  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,[...x.keys,...x.extra||[]]])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
   return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
    h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:async e=>{if(dirty&&!await ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
    parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(([,f])=>f.ok())&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
@@ -618,34 +763,82 @@ const potions=()=>table(['Trank','Größe','Läuft ab'],C().active_potions.filte
 const doing=()=>{const a=S.state.tavern.current_action,[k,v]=typeof a==='string'?[a]:Object.entries(a)[0],end=v&&v.busy_until,left=end?Math.ceil((Date.parse(end)-Date.now())/60000):0;
   return h('p',{className:'note'},h('b',{},'Gerade: '),{Idle:'frei',Expedition:'Expedition',Quest:'Quest',CityGuard:'Stadtwache'}[k]||k,end&&(left>0?` (noch ${num(left)} min)`:' (fertig)'))};
 
+const milestone=l=>{for(let x=1;;x*=10)for(const m of[25,50,100])if(m*x>l)return m*x};
+// The big numbers of the arena manager come as a sign and 32 bit digits, the lowest first.
+const big=n=>{const x=n[1].reduceRight((a,d)=>a*2**32+d,0)*n[0];return x<1e6?num(x):x<1e15?x.toLocaleString(LANG==='de'?'de-DE':'en-GB',{notation:'compact',maximumFractionDigits:2}):x.toExponential(2).replace('.',LANG==='de'?',':'.').replace('e+',' × 10^')};
+const mounted_=()=>{const c=C();return c.mount?`Gerade gemietet: ${tr(MOUNT[c.mount]||c.mount)} bis ${when(c.mount_end)}`:'Gerade ist kein Reittier gemietet.'};
+// All four in one place: name, gold, mushrooms, shorter travel in percent.
+const MOUNTS=[['Cow',100,0,10],['Horse',500,0,20],['Tiger',1000,1,30],['Dragon',0,25,50]];
+// What the bot would take now, the same way as in src/bot/mount.rs.
+const rides=()=>{const c=C(),free=c.mushrooms-me().mushrooms_paid.keep,n=MOUNTS.findIndex(x=>x[0].toLowerCase()===me().settings.mount_best);
+  return[MOUNTS[n],MOUNTS.slice(0,n+1).reverse().find(([,g,m])=>c.silver>=g&&(!m||free>=m))]};
+const mountPick=()=>{const c=C(),[want,now]=rides(),keep=me().mushrooms_paid.keep;
+  return[h('h3',{id:'set_mount_best'},'Welches Reittier soll der Bot mieten?'),
+   h('div',{className:'mounts',role:'group','aria-label':'Welches Reittier soll der Bot mieten?'},MOUNTS.map(x=>{const[m,g,n,t]=x;return h('button',{type:'button',id:'take_'+m,className:'pick'+(n?' shroom':''),'aria-pressed':String(want===x),onclick:()=>saved('characters',{ids:[me().id],settings:{mount_best:m.toLowerCase()}},'Gespeichert.')},
+     h('b',{},MOUNT[m]),h('span',{},[g&&gold(g)+' Gold',n&&(n===1?'1 Pilz':n+' Pilze')].filter(Boolean).map(x=>tr(x)).join(' + ')),h('span',{},`Reisezeit −${t} %`),n>0&&h('span',{className:'bad'},'Kostet Pilze'),h('span',{className:'state_'},[want===x&&'Ausgewählt',c.mount===m&&'Gerade gemietet'].filter(Boolean).map(x=>tr(x)).join(', ')||'\u00a0'))})),
+   now!==want&&h('p',{className:'note',id:'mountNow'},now?`Dafür reicht es gerade nicht. Bei der nächsten Miete nähme der Bot: ${tr(MOUNT[now[0]])}.`:'Gerade reicht es für kein Reittier.'),
+   h('p',{className:'dim'},'Die Miete gilt 14 Tage. Danach mietet der Bot neu: das ausgewählte, oder das nächstkleinere, wenn Gold oder Pilze nicht reichen. Im Spiel heißen und aussehen die Tiere je nach Volk anders.'),
+   want[2]>0&&h('p',{className:'dim'},`Dabei bleiben immer ${num(keep)} Pilze übrig.`,' ',button('toKeep','Ändern',()=>go('mushrooms'),'small'))]};
+// The first start: account, characters, goal, limits. Later found under accounts.
+const STEPS=['Account','Charaktere','Ziel','Grenzen','Fertig'];
+const step=()=>Number(localStorage.getItem('setup')||0);
+const toStep=n=>{localStorage.setItem('setup',n||'');dirty=false;loginResult=null;page='overview';history.replaceState(0,'','#overview');draw();view.scrollTop=0};
+const wizard=()=>step()>0||!S.config.accounts.length&&!S.characters.length;
+function setup(){
+  // Without an account there is nothing to choose yet.
+  const n=S.characters.length?Math.max(2,Math.min(5,step())):1,chosen_=team().map(id=>S.characters.find(c=>c.id===id)).filter(Boolean);
+  const next=(text,f)=>button('wizNext',text,f,'go'),back=n>2&&button('wizBack','Zurück',()=>toStep(n-1)),skip=button('wizSkip','Einrichtung überspringen',()=>toStep(0));
+  const same=k=>chosen_[0].settings[k];
+  const save=async(settings,to)=>{if(await send('characters',{ids:chosen_.map(c=>c.id),settings})){await load(true);toStep(to)}};
+  const body=n===1?()=>{
+      const on={oninput:()=>dirty=true},name=h('input',{...on,id:'accName',autocomplete:'off'}),server=h('input',{...on,id:'accServer',placeholder:'s1.sfgame.eu',autocomplete:'off'}),pw=h('input',{...on,id:'accPassword',type:'password',autocomplete:'new-password',onkeydown:e=>{if(e.key==='Enter')enter()}});
+      const where=h('label',{className:'row',hidden:true},h('span',{},'Server',h('small',{},'Steht in der Adresszeile, wenn du im Spiel bist')),server);
+      const type=h('select',{id:'accType',onchange:()=>where.hidden=type.value!=='local'},h('option',{value:'sf'},'S&F-Account'),h('option',{value:'local'},'Lokaler Account'));
+      const enter=()=>{localStorage.setItem('setup',2);logIn({name:name.value,type:type.value,server:type.value==='local'?server.value:''},pw)};
+      return[h('p',{},'Melde dich mit deinem Spiel-Account an. Der Bot prüft die Daten sofort. Dein Passwort bleibt im Passwortspeicher deines Computers.'),resultBox(),
+       h('label',{className:'row'},h('span',{},'Art',h('small',{},'Ein S&F-Account enthält alle Charaktere, ein lokaler gilt nur auf einem Server')),type),
+       h('label',{className:'row'},h('span',{},'Name',h('small',{},'Bei lokalen Accounts der Charaktername')),name),where,h('label',{className:'row'},h('span',{},'Passwort'),pw),
+       h('div',{className:'tools'},button('wizNext','Anmelden',enter,'go'))]}
+    :n===2?()=>{const boxes=S.characters.map(x=>h('input',{type:'checkbox',role:'switch',id:'wiz_'+x.id,value:x.id,checked:localStorage.getItem('team')?team().includes(x.id):true}));
+      return[h('p',{},'Mit wem soll der Bot spielen? Alle gewählten kommen nacheinander dran.'),S.characters.map((x,i)=>h('label',{className:'row'},h('span',{},x.name,h('small',{},`${CLASS[x.class]||x.class}, Level ${x.level}, ${x.server}`)),boxes[i])),
+       h('div',{className:'tools'},next('Weiter',()=>{const ids=boxes.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');localStorage.setItem('team',JSON.stringify(ids));toStep(3)}),skip)]}
+    :n===3?()=>{const f=form(['goal'],{goal:same('goal')},false);
+      return[h('p',{},'Worauf soll der Bot hinarbeiten? Training, Ausrüstung und Tränke richten sich von selbst nach der Klasse.'),f.rows,h('div',{className:'tools'},next('Weiter',()=>save(f.read(),4)),back,skip)]}
+    :n===4?()=>{const f=form(['silver_reserve_pct','silver_reserve'],{silver_reserve_pct:same('silver_reserve_pct'),silver_reserve:same('silver_reserve')},false);
+      for(const e of f.rows.flat(9))e.classList&&e.classList.remove('adv');
+      return[h('p',{},'Wie viel Gold soll liegen bleiben?'),f.rows,h('p',{className:'note'},h('b',{},'Pilze: '),'Der Bot gibt keine aus, solange du nichts änderst. Später geht das auf den Seiten „Pilze“ und „Reittier“.'),h('div',{className:'tools'},next('Weiter',()=>f.ok()&&save(f.read(),5)),back,skip)]}
+    :()=>[h('p',{},'Fertig. Der Bot spielt mit: ',h('b',{},chosen_.map(c=>c.name).join(', '))),h('p',{},'Auf der Übersicht startest du ihn mit „Bot starten“. Dort schaltest du auch einzelne Bereiche an und aus.'),
+       h('div',{className:'tools'},button('wizNext','Zur Übersicht',()=>{chosen=chosen_[0].id;localStorage.setItem('character',chosen);toStep(0);load(true)},'go'),back)];
+  return[h('h2',{},n===1?'Willkommen beim SF-Bot':'Einrichtung'),h('ol',{className:'steps'},STEPS.map((t,i)=>h('li',{className:i+1<n?'done':'','aria-current':i+1===n?'step':null},h('span',{},`${i+1}. `),t))),body()]}
 const PAGES={
-overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
+overview:()=>[loginResult&&resultBox(),live('all',()=>{const c=C(),t=S.state.tavern;return[h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
  control(),
- offNow().length>0&&h('p',{className:'note'},h('b',{},`${offNow().length} Bereiche sind aus. `),h('span',{},offNow().map(k=>tr(FIELD[k][0])).join(', ')+'. '),quick('allOn','Alles an',true)),
- todayFacts(),S.characters.length>1&&[h('h3',{},'Deine Charaktere'),cards()],h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Silber',num(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
+ todayFacts(),
+ h('h2',{className:'part'},'Was soll der Bot tun?'),h('div',{className:'tools'},quick('allOn','Alles an',true),quick('allOff','Alles aus',false)),tiles(),
+ h('h3',{},'Zuletzt passiert'),diary(10),
+ S.characters.length>1&&[h('h3',{},'Deine Charaktere'),cards()],h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Gold',gold(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
  h('h3',{},`Erfahrung ${num(c.experience)} von ${num(c.next_level_xp)}`),meter(c.experience,c.next_level_xp),
  h('h3',{},`Abenteuerlust ${num(Math.round(t.thirst_for_adventure_sec/60))} von 100 Minuten`),meter(t.thirst_for_adventure_sec,6000),
  h('h3',{},'Attribute'),facts(Object.keys(c.attribute_basis).map(a=>[ATTR[a],num(c.attribute_basis[a]+c.attribute_additions[a])])),
- h('h3',{},'Aktive Tränke'),potions(),h('h3',{},'Letzte Meldungen'),logBox(12)]},
-log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),logBox(300)],
-plan:()=>[h('h2',{},'Nächste Schritte'),h('p',{className:'dim'},`Berechnet aus dem gespeicherten Stand von ${when(S.saved)}, ohne Login. Oben steht, was zuerst drankommt.`),table(['Bereich','Status','Plan'],S.plan.map(p=>[MOD[p.module]||p.module,KIND[p.kind],be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):'')]))],
+ h('h3',{},'Aktive Tränke'),potions()]})],
+log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),live('log',()=>logBox(300))],
 settings,accounts,play,presets,mushrooms,
-stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[a===p.main?[tr(ATTR[a]),' ','(Hauptattribut)'].map(x=>h('span',{},x)):ATTR[a],num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),num(p.costs[a])+' Silber']))]}),
-gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),num(i.price)]),'Der Rucksack ist leer.')]),
+stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[a===p.main?[tr(ATTR[a]),' ','(Hauptattribut)'].map(x=>h('span',{},x)):ATTR[a],num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),gold(p.costs[a])+' Gold']))]}),
+gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),gold(i.price)]),'Der Rucksack ist leer.')]),
 gems:controlPage('gems',()=>{const legend=[...loose().map(i=>typ(i)[1]),...Object.values(C().equipment).filter(i=>i&&i.gem_slot&&i.gem_slot.Filled).map(i=>i.gem_slot.Filled)].filter(g=>g.typ==='Legendary').length;return[facts([['Legendäre Steine',num(legend)],['Im Rucksack',num(loose().length)]]),
  h('h3',{},'Sockel'),table(['Platz','Item','Stein'],gemRows()),h('h3',{},'Steine im Rucksack'),table(['Stein'],loose().map(i=>[itemName(i)]),'Keine Steine im Rucksack.'),
  h('p',{className:'dim'},'Legendäre Steine zählen wie Hauptattribut plus Ausdauer. Items mit legendärem Stein verkauft der Bot nie.')]}),
 potions:controlPage('potions',()=>potions()),
-mount:controlPage('mount',()=>{const c=C();return h('p',{},c.mount?`${MOUNT[c.mount]||c.mount} bis ${when(c.mount_end)}`:'Kein Reittier')}),
-quests:controlPage('quests',()=>{const t=S.state.tavern;return[tavernFacts(),table(['Ort','#XP','#Silber','#Dauer','Item'],t.quests.map(q=>[q.location_id,num(q.base_experience),num(q.base_silver),q.base_length+' s',q.item?itemName(q.item):'–']))]}),
+mount:controlPage('mount',()=>h('p',{},mounted_()),mountPick),
+quests:controlPage('quests',()=>{const t=S.state.tavern;return[tavernFacts(),table(['Ort','#XP','#Gold','#Dauer','Item'],t.quests.map(q=>[q.location_id,num(q.base_experience),gold(q.base_silver),q.base_length+' s',q.item?itemName(q.item):'–']))]}),
 expeditions:controlPage('expeditions',()=>[tavernFacts(),table(['Ziel','#Dauer'],S.state.tavern.expeditions.available.map(x=>[name_(x.target),x.thirst_for_adventure_sec+' s']),'Keine Expeditionen.')]),
 guard:controlPage('guard',()=>tavernFacts()),
 arena:controlPage('arena',()=>{const a=S.state.arena;return[facts([['XP-Kämpfe heute',`${a.fights_for_xp} von 10`],['Nächster freier Kampf',when(a.next_free_fight)]]),h('h3',{},'Letzte Kämpfe'),table(['Gegner','Ergebnis','Zeit'],S.state.mail.combat_log.map(m=>[m.player_name,m.won?'gewonnen':'verloren',when(m.time)]))]}),
-scrapbook:controlPage('scrapbook',()=>{const b=C().scrapbook;return h('p',{},b?`${num((b.items||[]).length)} Items im Album`:C().level<10?'Das Album gibt es ab Level 10.':'Noch nicht geladen. Der Bot lädt es vor dem nächsten Arena-Kampf.')}),
+scrapbook:controlPage('scrapbook',bookBox),
 dungeons:controlPage('dungeons',()=>[facts([['Nächster freier Kampf',when(S.state.dungeons.next_free_fight)]]),table(['Dungeon','Welt','#Besiegte Gegner'],dungeonRows(),'Noch kein Dungeon offen.')]),
 tower:controlPage('tower',()=>{const t=S.state.dungeons.light.Tower;return h('p',{},!t||t==='Locked'?'Noch gesperrt. Laut Playa-FAQ ab Level 125, nach den Dungeons 1 bis 9.':t==='Finished'?'Geschafft.':`${num(t.Open.finished)} Etagen geschafft`)}),
 portal:controlPage('portal',()=>{const p=S.state.dungeons.portal;return p?facts([['Besiegte Gegner',num(p.finished)],['Kampf heute',p.can_fight?'frei':'schon genutzt']]):h('p',{},'Noch gesperrt.')}),
-shop:controlPage('shop',()=>Object.entries(S.state.shops).map(([k,s])=>[h('h3',{},k==='Weapon'?'Waffenladen':'Zauberladen'),table(['Angebot','Werte','#Silber','#Pilze'],s.items.map(i=>[itemName(i),stats(i),num(i.price),num(i.mushroom_price)]))])),
+shop:controlPage('shop',()=>Object.entries(S.state.shops).map(([k,s])=>[h('h3',{},k==='Weapon'?'Waffenladen':'Zauberladen'),table(['Angebot','Werte','#Gold','#Pilze'],s.items.map(i=>[itemName(i),stats(i),gold(i.price),num(i.mushroom_price)]))])),
 rewards:controlPage('rewards',()=>{const s=S.state.specials,d=s.tasks.daily;return[facts([['Kalender wieder ab',when(s.calendar.next_possible)],['Glücksmünzen',num(s.wheel.lucky_coins)]]),h('h3',{},'Tagestruhen'),table(['Truhe','#Punkte nötig','Status'],d.rewards.map((r,i)=>[i+1,r.required_points,r.opened?'geöffnet':'zu'])),h('h3',{},'Tagesaufgaben'),table(['Aufgabe','#Fortschritt','#Punkte'],d.tasks.map(t=>[(typeof t.typ==='string'?[t.typ]:Object.entries(t.typ)[0]).map(x=>name_(String(x))).join(': '),`${num(t.current)} / ${num(t.target)}`,t.point_reward]))]}),
 legendary:controlPage('legendary',()=>{const l=S.state.legendary_dungeon;return[facts([['Thema',l.theme?name_(l.theme):'–'],['Neue Läufe bis',when(l.end)],['Schließt',when(l.close)]]),l.active?facts([['Leben',`${num(l.active.current_hp)} / ${num(l.active.max_hp)}`],['Etage',num(l.active.current_floor)],['Schlüssel',num(l.active.keys)]]):h('p',{className:'dim'},'Kein Lauf aktiv.')]}),
 hellevator:controlPage('hellevator',()=>{const e=S.state.hellevator,a=e.active;return[h('p',{},e.start?`Event seit ${when(e.start)}, bis ${when(e.end)}.`:'Das Event läuft gerade nicht.'),a&&facts([['Etage',num(a.current_floor)],['Schlüsselkarten',num(a.key_cards)],['Punkte',num(a.points)],['Nächste Karte',when(a.next_card_generated)],['Beste Etage',num(a.own_best_floor)]]),a&&a.guild_raid_floors.length>0&&[h('h3',{},'Höllenangriff'),table(['#Ebene','Heute angemeldet'],a.guild_raid_floors.map((f,i)=>[num(i+1),f.today_assigned.join(', ')||'niemand']))]]}),
@@ -654,48 +847,109 @@ fortress:controlPage('fortress',()=>{const f=S.state.fortress;return f?[facts([[
 underworld:controlPage('underworld',()=>{const u=S.state.underworld;return u?[facts([['Seelen',`${num(u.souls_current)} / ${num(u.souls_limit)}`],['Im Bau',u.upgrade_building?UNDER[u.upgrade_building]:'–'],['Heute angelockt',num(u.lured_today)]]),table(['Gebäude','#Stufe'],Object.entries(u.buildings).map(([k,x])=>[UNDER[k],num(x.level)])),table(['Einheit','#Anzahl','#Stufe'],Object.entries(u.units).map(([k,x])=>[ARMY[k],num(x.count),num(x.level)]))]:h('p',{},'Noch gesperrt.')}),
 pets:controlPage('pets',()=>{const p=S.state.pets;return p?[facts([['Tiere gesammelt',num(p.total_collected)],['Nächste Erkundung',when(p.next_free_exploration)]]),table(['Element','#Früchte','#Tiere','#Höchste Stufe'],Object.entries(p.habitats).map(([k,x])=>[ELEM[k],num(x.fruits),num(x.pets.filter(y=>y.level).length),num(Math.max(...x.pets.map(y=>y.level)))]))]:h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 75.')}),
 guild:controlPage('guild',()=>{const g=S.state.guild;return g?facts([['Gilde',g.name],['Mitglieder',num(g.members.length)],['Verteidigung',when(g.defending&&g.defending.date)],['Angriff',when(g.attacking&&g.attacking.date)]]):h('p',{},'Der Charakter ist in keiner Gilde.')}),
-witch:controlPage('witch',()=>{const w=S.state.witch;return w?facts([['Kessel',num(w.progress)+' %'],['Gesucht',w.required_item?SLOT[w.required_item]:'–'],['Preis pro Zauber',num(w.enchantment_price)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 66.')}),
+witch:controlPage('witch',()=>{const w=S.state.witch;return w?facts([['Kessel',num(w.progress)+' %'],['Gesucht',w.required_item?SLOT[w.required_item]:'–'],['Preis pro Zauber',gold(w.enchantment_price)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 66.')}),
 toilet:controlPage('toilet',()=>{const x=S.state.tavern.toilet;return x&&x.aura?facts([['Aura',num(x.aura)],['Mana',`${num(x.mana_currently)} / ${num(x.mana_total)}`],['Opfer heute übrig',num(x.sacrifices_left)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 100.')}),
-idle:controlPage('idle',()=>{const i=S.state.idle_game;return i?table(['Gebäude','#Stufe'],Object.entries(i.buildings).map(([k,x])=>[name_(k),num(x.level)])):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 105.')}),
+idle:controlPage('idle',()=>{const i=S.state.idle_game,link=(t,u)=>h('a',{href:u,target:'_blank',rel:'noreferrer'},t);return[
+ i?[facts([['Runen',big(i.current_runes)],['Runen beim Opfern',big(i.sacrifice_runes)],['Schon geopfert',num(i.resets)]]),table(['Gebäude','#Stufe','#Nächster Meilenstein'],Object.entries(i.buildings).map(([k,x])=>[name_(k),num(x.level),num(milestone(x.level))]))]:h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 105.'),
+ h('h3',{},'Die Strategien'),
+ h('p',{},h('b',{},'Schnellster Gewinn: '),'Der Bot kauft, was sich am schnellsten bezahlt macht. Meilensteine rechnet er mit. Das ist eine eigene Rechnung, keine Empfehlung aus einer Quelle.'),
+ h('p',{},h('b',{},'Meilensteine: '),'Immer das Gebäude, dessen nächster Meilenstein am billigsten ist. Bei 25, 50, 100, 250, 500, 1.000 und so weiter verdoppelt sich der Gewinn. ',link('number13.de, Stand 10.01.2026','https://www.number13.de/shakes-fidget-level-guide-zum-arena-manager/')),
+ h('p',{},h('b',{},'Opfern: '),'number13 opfert, wenn sich die Runen verdoppeln oder verdreifachen, die offizielle FAQ rät zu mindestens 20 Runen. ',link('Playa-FAQ','https://playa-games.helpshift.com/hc/faq/30-arena-manager')),
+ h('p',{className:'note'},h('b',{},'Händler: '),'Seine Angebote für Pilze kann der Bot nicht kaufen. Die Spielschnittstelle kennt dafür keinen Befehl.')]}),
 features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
-const MENU=[['Bot',[['overview','Übersicht'],['plan','Nächste Schritte'],['log','Protokoll'],['accounts','Accounts'],['settings','Einstellungen'],['features','Feature-Liste']]],
-['Charakter',[['play','Ziel und Reihenfolge'],['presets','Klassen-Presets'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['mushrooms','Pilze']]],
-['Spiel',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['shop','Laden'],['rewards','Belohnungen']]],
+const MENU=[['Start',[['overview','Übersicht'],['log','Protokoll']]],
+['Charakter',[['play','Ziel und Reihenfolge'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['shop','Laden'],['witch','Hexe'],['toilet','Arkane Toilette']]],
+['Abenteuer',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['rewards','Belohnungen']]],
+['Kämpfe',[['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['pets','Haustiere'],['guild','Gilde']]],
+['Festung & Co.',[['fortress','Festung'],['underworld','Unterwelt'],['idle','Arena-Manager']]],
 ['Events',[['legendary','Legendary Dungeon'],['hellevator','Hellevator'],['worldboss','Weltboss']]],
-['Später im Spiel',[['fortress','Festung'],['underworld','Unterwelt'],['pets','Haustiere'],['guild','Gilde'],['witch','Hexe'],['toilet','Arkane Toilette'],['idle','Arena-Manager']]]];
+['Einstellungen',[['accounts','Accounts'],['settings','Einstellungen'],['mushrooms','Pilze'],['presets','Klassen-Presets'],['features','Feature-Liste']]]];
 const FREE=['accounts','log','settings','features','presets'];
 
-for(const[name,items]of MENU)menu.append(h('details',{open:true},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
-async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;page=id;history.replaceState(0,'','#'+id);draw();view.scrollTop=0}
-function draw(){
-  if(!PAGES[page])page='overview';
-  pick.replaceChildren(...S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},`${x.name}, ${x.server}: `,status_(x.account)[1])));pick.hidden=!S.characters.length;
+for(const[name,items]of MENU)menu.append(h('details',{open:name==='Start'},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
+async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return false;dirty=false;loginResult=null;page=id;if(BOOK)BOOK.sort=true;history.replaceState(0,'','#'+id);draw();view.scrollTop=0;return true}
+// The search knows every page, setting, help text and a few buttons, in both languages.
+const both=t=>{const x=[t].flat(3).filter(y=>typeof y==='string').join('');return x?[x,keep_(x,en_)]:[]};
+const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['now']],['Spielstand holen','overview',['fresh']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
+ ['Alle Bereiche an- oder ausschalten','play',['allOn']],['Einstellungen von einem anderen Charakter kopieren','play',['copyFrom','from']],['Klassen-Preset laden','play',['usePreset']],['Einrichtung noch einmal starten','accounts',['wizAgain']],['Sprache','',['lang']],['Farben','',['theme']],['Ansicht: einfach oder erweitert','',['mode']]];
+function findable(){
+  const list=[],names=Object.fromEntries(MENU.flatMap(m=>m[1])),cls=S.state?C().class:'',seen=new Set();
+  const add=(title,where,help,to,more=[])=>list.push(prepared({title:both(title),where:where?both(names[where]):[],help:[...both(help||''),...more.flatMap(both)],text:help&&tr(help),...to}));
+  for(const[id,t]of Object.entries(names))add(t,'','',{go:id,page:true});
+  const fields=(id,keys,from,pre='')=>{for(const mark of keys){const k=mark.replace('~','');if(mark[0]==='#'||!from[k]||seen.has(id+pre+k))continue;seen.add(id+pre+k);const[t,d,kind,o]=from[k];
+    add(titleOf(k,t,cls),id,d,{go:id,ids:['set_'+pre+k]},/^(set|sel|order)$/.test(kind)&&o?Object.values(o):[])}};
+  fields('play',PLAY,FIELD);
+  for(const[id,p]of Object.entries(PAGE_OF))fields(id,[...p.keys,...p.extra||[]],FIELD);
+  for(const[,keys]of MUSH_PARTS)fields('mushrooms',keys,MUSH);
+  for(const[,keys]of GLOBAL)fields('settings',keys,FIELD);
+  for(const[t,id,ids]of ACTIONS)add(t,id,'',{go:id,ids});
+  return list}
+async function jump(hit){
+  if(hit.go&&hit.go!==page&&!await go(hit.go))return;
+  box_.value='';seek();
+  const e=(hit.ids||[]).map(i=>document.getElementById(i)).find(Boolean);
+  if(!e)return view.focus();
+  const box=e.closest('.row,.kind,.note,.look')||e;
+  if(e.closest('.adv'))detailed(true);
+  for(let d=e.closest('details');d;d=d.parentElement.closest('details'))d.open=true;
+  box.scrollIntoView({block:'center'});box.classList.remove('hit');void box.offsetWidth;box.classList.add('hit');
+  (e.matches('input,select,button')?e:e.querySelector('input,select,button')||view).focus({preventScroll:true})}
+// Not `find`, every browser has a function of that name.
+const box_=document.getElementById('find');
+// Results take the place of the menu, grouped by page.
+let known=null;
+function seek(){
+  const text=box_.value.trim();menu.hidden=!!text;found.hidden=!text;
+  if(!text||!S){known=null;return found.replaceChildren()}
+  const hits=search(known=known||findable(),text).slice(0,30),groups=new Map(),names=Object.fromEntries(MENU.flatMap(m=>m[1]));
+  for(const x of hits)groups.set(x.go,[...groups.get(x.go)||[],x]);
+  found.replaceChildren(h('p',{role:'status'},hits.length?`${hits.length} Treffer`:'Nichts gefunden. Versuch es mit einem anderen Wort.'),...[...groups].flatMap(([id,l])=>[h('h4',{},names[id]||'Menü'),...l.map((x,i)=>h('button',{id:`hit_${id}_${i}`,onclick:()=>jump(x)},h('span',{},LANG==='de'?x.title[0]:x.title[1],x.page?h('small',{},'Seite öffnen'):x.text&&h('small',{},x.text.slice(0,90)))))]))}
+box_.placeholder=tr('Suchen')+(/Mac/.test(navigator.platform)?' (⌘K)':' (Ctrl+K)');box_.setAttribute('aria-label',tr('Suchen'));
+box_.oninput=seek;
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();box_.focus();return box_.select()}
+  if(found.hidden||!document.activeElement.closest('#find,#found'))return;
+  const all=[box_,...found.querySelectorAll('button')],at=all.indexOf(document.activeElement);
+  if(e.key==='Escape'){e.preventDefault();box_.value='';seek();box_.focus()}
+  else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();all[Math.max(0,Math.min(all.length-1,at+(e.key==='ArrowDown'?1:-1)))].focus()}
+  else if(e.key==='Enter'&&at===0&&all[1]){e.preventDefault();all[1].click()}});
+let shown='';
+function head(){
+  fill(pick,S.characters.map(x=>h('option',{value:x.id,selected:x.id===S.id},`${x.name}, ${x.server}: `,status_(x.account)[1])));pick.value=S.id||'';pick.hidden=!S.characters.length;
   for(const b of document.querySelectorAll('#menu button')){const id=b.id.slice(4),k=PAGE_OF[id]&&PAGE_OF[id].keys[0];b.querySelector('.exp').hidden=!S.experimental.includes(k)}
   version.textContent='sf-bot '+S.version;
-  for(const b of menu.querySelectorAll('button'))b.toggleAttribute('aria-current',b.id==='nav_'+page);
+  for(const b of menu.querySelectorAll('button')){const here=b.id==='nav_'+page;b.toggleAttribute('aria-current',here);if(here&&shown!==page)b.closest('details').open=true}
+  shown=page;
   for(const[id,p]of Object.entries(PAGE_OF)){const m=document.getElementById('nav_'+id).lastChild,on=S.state&&me().settings[p.keys[0]];m.textContent=tr(S.state?on?'an':'aus':'');m.className=on?'on':''}
   const c=S.state&&C();
   const mine=myAccount(),busy=loading.size>0;
-  who.replaceChildren(...[h('div',{className:'card mine'},c&&face(c),h('div',{className:'what'},h('b',{},c?c.name:'Kein Charakter'),c&&h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),c&&h('span',{},me().server),mine?badge(mine):h('span',{className:'state off'},h('i',{}),h('span',{},'Nicht angemeldet')),c&&h('span',{},'Stand '+when(S.saved)))),
-    h('div',{className:'tools'},isOut()?button('navIn','Anmelden',()=>go('accounts'),'go small'):[button('navFresh','Aktualisieren',fetchNow,'small',busy||S.running!=null),button('navOut','Abmelden',()=>logOut(mine),'small',busy)])].flat(9).filter(Boolean));
-  bar.replaceChildren(...[h('span',{className:'dot '+(S.running!=null?'ok':'dim')},S.running!=null?'Bot läuft'+(S.running?' mit '+S.running.split('_').slice(1).join('_'):''):'Bot steht'),S.running!=null&&S.waiting&&Date.parse(S.waiting.until)>Date.now()&&h('span',{className:'dim'},`wartet bis ${clock(S.waiting.until)}`),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},num(c.silver)),' Silber'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[])].filter(Boolean));
+  fill(who,[h('div',{className:'card mine'},c&&face(c),h('div',{className:'what'},h('b',{},c?c.name:'Kein Charakter'),c&&h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),c&&h('span',{},me().server),mine?badge(mine):h('span',{className:'state off'},h('i',{}),h('span',{},'Nicht angemeldet')),c&&h('span',{},'Stand '+when(S.saved)))),
+    h('div',{className:'tools'},isOut()?button('navIn','Anmelden',()=>go('accounts'),'go small'):[button('navFresh','Aktualisieren',fetchNow,'small',busy||S.running!=null),button('navOut','Abmelden',()=>logOut(mine),'small',busy)])]);
+  fill(bar,[h('span',{className:'dot '+(S.running!=null?'ok':'dim')},S.running!=null?'Bot läuft'+(S.running?' mit '+S.running.split('_').slice(1).join('_'):''):'Bot steht'),S.running!=null&&S.waiting&&Date.parse(S.waiting.until)>Date.now()&&h('span',{className:'dim'},`wartet bis ${clock(S.waiting.until)}`),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},gold(c.silver)),' Gold'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[])])}
+function draw(){
+  if(!PAGES[page])page='overview';
+  head();LIVE.clear();const c=S.state&&C();
   const top=view.scrollTop,focus=document.activeElement&&document.activeElement.id;
-  view.replaceChildren(...[!c&&!FREE.includes(page)?S.config.accounts.length?[h('h2',{},isOut()?'Noch nicht angemeldet':'Noch kein Spielstand'),isOut()?[h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:[h('p',{},'Hole ihn einmal, dann füllen sich die Seiten.'),button('fresh','Spielstand holen',fetchNow,'go',S.running!=null||loading.size>0)],h('h3',{},'Letzte Meldungen'),logBox(12)]:page==='overview'?accounts():[h('h2',{},'Noch nicht angemeldet'),h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:PAGES[page]()].flat(9).filter(Boolean));
+  view.replaceChildren(...[page==='overview'&&wizard()?setup():!c&&!FREE.includes(page)?S.config.accounts.length?[h('h2',{},isOut()?'Noch nicht angemeldet':'Noch kein Spielstand'),isOut()?[h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:[h('p',{},'Hole ihn einmal, dann füllen sich die Seiten.'),button('fresh','Spielstand holen',fetchNow,'go',S.running!=null||loading.size>0)],h('h3',{},'Letzte Meldungen'),live('log',()=>logBox(12))]:page==='overview'?accounts():[h('h2',{},'Noch nicht angemeldet'),h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:PAGES[page]()].flat(9).filter(Boolean));
   view.scrollTop=top;if(focus&&document.getElementById(focus))document.getElementById(focus).focus({preventScroll:true});
 }
 let last='',chosen=localStorage.getItem('character')||'';
 pick.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){pick.value=S.id;return}dirty=false;chosen=pick.value;localStorage.setItem('character',chosen);pick.blur();load(true)};
 async function load(force){
   try{const r=await fetch('/api/status?character='+encodeURIComponent(chosen),{headers:HEAD});if(!r.ok)throw Error(await r.text());const t=await r.text();
-    // Do not redraw under the user's hands.
-    const typing=/^(INPUT|SELECT)$/.test(document.activeElement.tagName);
-    if(force||t!==last&&!dirty&&!typing||!S){last=t;S=JSON.parse(t);draw()}
+    if(!force&&t===last)return;
+    // Do not rebuild the page under the user's hands.
+    const e=document.activeElement,typing=/^(INPUT|SELECT)$/.test(e.tagName)&&e!==box_&&e.type!=='checkbox',old=S,was=shape();
+    S=JSON.parse(t);const same=old&&was===shape();
+    if(!force&&old&&(dirty||!same&&typing)){S=old;return}
+    last=t;if(same&&!force)refresh();else draw()
   }catch(e){who.textContent=tr('Keine Verbindung');say('GUI-Server antwortet nicht: '+e.message)}}
 document.documentElement.lang=LANG;
-for(const e of document.querySelectorAll('.look,#theme option'))e.firstChild.data=tr(e.firstChild.data);
+for(const e of document.querySelectorAll('.look,#theme option,#mode option'))e.firstChild.data=tr(e.firstChild.data);
 document.querySelector('nav').setAttribute('aria-label',tr('Menü'));who.textContent=tr('Lade …');
 lang.value=LANG;
 lang.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){lang.value=LANG;return}localStorage.setItem('lang',lang.value);location.reload()};
+detailed(localStorage.getItem('detailed')==='1');mode.onchange=()=>{detailed(mode.value==='1');mode.blur()};
 theme.value=localStorage.getItem('theme')||'';
 theme.onchange=()=>{localStorage.setItem('theme',theme.value);document.documentElement.dataset.theme=theme.value;theme.blur()};
 load();setInterval(load,4000);

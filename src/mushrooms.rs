@@ -1,22 +1,16 @@
 //! Everything the bot may pay with mushrooms. All of it is off at first, has a
 //! number per day, and shares a budget and a floor. These values belong to one
-//! character. They are in no preset and are never copied.
+//! character. They are in no preset and are never copied. Mounts are the one
+//! exception: the chosen mount is an ordinary setting, only the floor counts.
 use crate::{bot::wheel, today::Today};
 use anyhow::{ensure, Result};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
-use sf_api::command::{BlacksmithAction, Command, TimeSkip};
+use sf_api::{
+    command::{BlacksmithAction, Command, TimeSkip},
+    gamestate::character::Mount,
+};
 use std::collections::BTreeMap;
-
-/// For the mount, instead of the one for silver.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MushroomMount {
-    #[default]
-    No,
-    Tiger,
-    Dragon,
-}
 
 /// How often a day, 0 is off.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -43,7 +37,6 @@ pub struct Mushrooms {
     pub underworld_finishes: u32,
     /// Most mushrooms to finish one building or the gem search.
     pub finish_max: u32,
-    pub mount: MushroomMount,
 }
 
 impl Default for Mushrooms {
@@ -66,7 +59,6 @@ impl Default for Mushrooms {
             gem_mine_finishes: 0,
             underworld_finishes: 0,
             finish_max: 3,
-            mount: MushroomMount::No,
         }
     }
 }
@@ -133,8 +125,8 @@ impl Mushrooms {
             Spend::Fortress => self.fortress_finishes,
             Spend::GemMine => self.gem_mine_finishes,
             Spend::Underworld => self.underworld_finishes,
-            Spend::Tiger => u32::from(self.mount == MushroomMount::Tiger),
-            Spend::Dragon => u32::from(self.mount == MushroomMount::Dragon),
+            // See `Purse::covers`.
+            Spend::Tiger | Spend::Dragon => 0,
         }
     }
 }
@@ -162,7 +154,6 @@ pub enum Spend {
 /// What a command costs. `None` if it is free. Commands whose price is not
 /// known are not here, so the allow list refuses them.
 pub fn price(cmd: &Command) -> Option<(Spend, u32)> {
-    use sf_api::gamestate::character::Mount;
     use Command as C;
     Some(match cmd {
         C::BuyBeer => (Spend::Beer, 1),
@@ -211,6 +202,13 @@ pub fn finish_price(end: DateTime<Local>, now: DateTime<Local>) -> u32 {
     u32::try_from((secs + 599) / 600).unwrap_or(u32::MAX)
 }
 
+/// What mounts cost today. They do not use up the budget of everything else.
+fn mounts(today: &Today) -> u32 {
+    let paid = |what: &str| today.paid.get(what).copied().unwrap_or(0);
+    let cost = |m: Mount| u32::from(m.cost().mushrooms);
+    paid("Tiger") * cost(Mount::Tiger) + paid("Dragon") * cost(Mount::Dragon)
+}
+
 /// What is left to spend right now. Empty unless the user allowed something.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Purse {
@@ -224,9 +222,17 @@ impl Purse {
         Self {
             rules: rules.clone(),
             have,
-            spent: today.mushrooms_spent,
+            spent: today.mushrooms_spent.saturating_sub(mounts(today)),
             paid: today.paid.clone(),
         }
+    }
+    /// Enough for a mount. It has no budget, but the floor stays.
+    pub fn covers(&self, cost: u32) -> bool {
+        self.have >= cost.saturating_add(self.rules.keep)
+    }
+    /// What lies above the floor.
+    pub fn free(&self) -> u32 {
+        self.have.saturating_sub(self.rules.keep)
     }
     pub fn used(&self, what: Spend) -> u32 {
         self.paid.get(&format!("{what:?}")).copied().unwrap_or(0)
@@ -326,7 +332,7 @@ mod tests {
     #[test]
     fn numbers_out_of_range_are_refused() {
         let change = |text: &str| Mushrooms::default().with(&serde_json::from_str(text).unwrap());
-        assert!(change(r#"{"per_day": 20, "beer": 10, "mount": "tiger"}"#).is_ok());
+        assert!(change(r#"{"per_day": 20, "beer": 10}"#).is_ok());
         for bad in [
             r#"{"per_day": 1001}"#,
             r#"{"beer": 101}"#,
@@ -366,7 +372,6 @@ mod tests {
             arena_skips: 1,
             dungeon_skips: 1,
             shop_refreshes: 1,
-            mount: MushroomMount::Dragon,
             ..Mushrooms::default()
         };
         let plain = Config {
@@ -405,7 +410,6 @@ mod tests {
             seen.push(want);
         };
         check(Module::Dungeons, &mut gs, Spend::Dungeon);
-        check(Module::Mount, &mut gs, Spend::Dragon);
         for shop in gs.shops.values_mut() {
             for item in &mut shop.items {
                 item.mushroom_price = 5;
@@ -422,6 +426,16 @@ mod tests {
         gs.tavern.thirst_for_adventure_sec = 0;
         gs.tavern.beer_max = 10;
         check(Module::Tavern, &mut gs, Spend::Beer);
-        assert_eq!(seen.len(), 5);
+        assert_eq!(seen.len(), 4);
+    }
+
+    #[test]
+    fn a_mount_leaves_the_budget_of_the_day_alone() {
+        let mut today = Today::default();
+        today.book(Spend::Dragon, 25);
+        today.book(Spend::Beer, 1);
+        let purse = Purse::new(&rules(), &today, 100);
+        assert_eq!(purse.spent, 1);
+        assert!(purse.covers(80) && !purse.covers(81));
     }
 }

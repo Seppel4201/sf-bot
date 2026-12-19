@@ -1,14 +1,16 @@
 //! Quests, expeditions and the city guard.
-use super::{act, arena, is_night, night_left, nothing, Decision, Memory, Module};
+use super::{
+    act, arena, gold, is_day_off, is_night, night_left, nothing, Decision, Memory, Module,
+};
 use crate::{
     config::Config,
     mushrooms::Spend,
-    settings::{Goal, Loot, PathPart, QuestRule, Settings},
+    settings::{Goal, Loot, PathPart, Prefer, QuestRule, Settings},
     today,
 };
 use chrono::{DateTime, Duration, Local, Timelike};
 use sf_api::{
-    command::{Command, TimeSkip},
+    command::{Command, ExpeditionSetting, TimeSkip},
     gamestate::{
         rewards::{Reward, RewardType},
         tavern::{
@@ -310,24 +312,27 @@ pub fn best_quest(
     quests: &[Quest; 3],
     thirst: u32,
     free_slot: bool,
-    rule: QuestRule,
-    goal: Goal,
+    play: &Settings,
 ) -> Option<usize> {
+    let rule = play.quest_rule;
     let goal = match rule {
         QuestRule::Xp => Goal::Xp,
         QuestRule::Gold => Goal::Gold,
-        QuestRule::Goal | QuestRule::Short => goal,
+        QuestRule::Goal | QuestRule::Short => play.goal,
     };
     // Gain per second of thirst.
     let xp = |i: usize| f64::from(quests[i].base_experience) / f64::from(quests[i].base_length);
     let gold = |i: usize| f64::from(quests[i].base_silver) / f64::from(quests[i].base_length);
-    let possible: Vec<usize> = (0..3)
+    let mut possible: Vec<usize> = (0..3)
         .rev()
         .filter(|i| {
             let q = &quests[*i];
             q.base_length > 0 && q.base_length <= thirst && (q.item.is_none() || free_slot)
         })
         .collect();
+    if play.quest_items && possible.iter().any(|i| quests[*i].item.is_some()) {
+        possible.retain(|i| quests[*i].item.is_some());
+    }
     if rule == QuestRule::Short {
         return possible.into_iter().min_by_key(|i| quests[*i].base_length);
     }
@@ -341,7 +346,10 @@ pub fn best_quest(
     let value = |i: usize| match goal {
         Goal::Xp => xp(i),
         Goal::Gold => gold(i),
-        Goal::Balanced => xp(i) / top_xp + gold(i) / top_gold,
+        Goal::Balanced => {
+            let share = f64::from(play.quest_xp_share) / 100.0;
+            xp(i) / top_xp * share + gold(i) / top_gold * (1.0 - share)
+        }
     };
     possible
         .iter()
@@ -351,6 +359,9 @@ pub fn best_quest(
 
 fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let can_guard = gs.character.level >= GUARD_LEVEL;
+    if is_day_off(cfg, now) {
+        return nothing("a day off");
+    }
     if is_night(cfg, now) {
         if !can_guard {
             return nothing("night break, city guard is still locked");
@@ -365,11 +376,35 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
         );
     }
     let t = &gs.tavern;
-    let thirst = t.thirst_for_adventure_sec;
+    let thirst = t
+        .thirst_for_adventure_sec
+        .saturating_sub(u32::from(cfg.play.thirst_keep) * 60);
     let free_slot = gs.character.inventory.free_slot().is_some();
+    let wanted = match cfg.play.tavern_prefer {
+        Prefer::Game => t.questing_preference,
+        Prefer::Quests => ExpeditionSetting::PreferQuests,
+        Prefer::Expeditions => ExpeditionSetting::PreferExpeditions,
+    };
+    let change = Command::SetQuestsInsteadOfExpeditions { value: wanted };
+    if t.questing_preference != wanted
+        && t.expeditions.is_event_ongoing()
+        && t.can_change_questing_preference()
+        && !mem.refused(&change)
+    {
+        let what = match wanted {
+            ExpeditionSetting::PreferQuests => "Choose quests instead of expeditions",
+            ExpeditionSetting::PreferExpeditions => "Choose expeditions instead of quests",
+        };
+        return act(what, change);
+    }
+    let mut other = None;
     match t.available_tasks() {
-        AvailableTasks::Expeditions(_) if !cfg.play.expeditions => {}
-        AvailableTasks::Quests(_) if !cfg.play.quests => {}
+        AvailableTasks::Expeditions(_) if !cfg.play.expeditions => {
+            other = Some("the game is set to expeditions, but they are switched off here");
+        }
+        AvailableTasks::Quests(_) if !cfg.play.quests => {
+            other = Some("the game offers quests, but they are switched off here");
+        }
         AvailableTasks::Expeditions(list) => {
             if let Some(pos) = best_expedition(list, thirst) {
                 return act(
@@ -385,20 +420,14 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
             }
         }
         AvailableTasks::Quests(quests) => {
-            if let Some(quest_pos) = best_quest(
-                quests,
-                thirst,
-                free_slot,
-                cfg.play.quest_rule,
-                cfg.play.goal,
-            ) {
+            if let Some(quest_pos) = best_quest(quests, thirst, free_slot, &cfg.play) {
                 let q = &quests[quest_pos];
                 return act(
                     format!(
-                        "Start quest {}: {} XP, {} silver, {} s",
+                        "Start quest {}: {} XP, {}, {} s",
                         quest_pos + 1,
                         q.base_experience,
-                        q.base_silver,
+                        gold(q.base_silver.into()),
                         q.base_length
                     ),
                     Command::StartQuest {
@@ -416,7 +445,7 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
         return act("Buy a beer", Command::BuyBeer);
     }
     if !cfg.play.guard {
-        return nothing("nothing to start, the city guard is switched off");
+        return nothing(other.unwrap_or("nothing to start, the city guard is switched off"));
     }
     if !cfg.play.may_guard(now.hour()) {
         return nothing("no city guard at this hour");
@@ -477,23 +506,25 @@ mod tests {
     fn quest_choice_respects_priority_thirst_and_backpack() {
         let q = state().tavern.quests;
         use Goal::*;
-        assert_eq!(best_quest(&q, 6000, true, QuestRule::Goal, Xp), Some(1));
-        assert_eq!(best_quest(&q, 6000, true, QuestRule::Goal, Gold), Some(2));
+        let best = |thirst, free_slot, quest_rule, goal| {
+            let play = Settings {
+                quest_rule,
+                goal,
+                ..Settings::default()
+            };
+            best_quest(&q, thirst, free_slot, &play)
+        };
+        assert_eq!(best(6000, true, QuestRule::Goal, Xp), Some(1));
+        assert_eq!(best(6000, true, QuestRule::Goal, Gold), Some(2));
         // Quest 3 has by far the most silver per second, quest 1 is good in both.
-        assert_eq!(
-            best_quest(&q, 6000, true, QuestRule::Goal, Balanced),
-            Some(2)
-        );
-        assert_eq!(
-            best_quest(&q, 6000, false, QuestRule::Goal, Balanced),
-            Some(0)
-        );
+        assert_eq!(best(6000, true, QuestRule::Goal, Balanced), Some(2));
+        assert_eq!(best(6000, false, QuestRule::Goal, Balanced), Some(0));
         // Quest 3 drops an item.
-        assert_eq!(best_quest(&q, 6000, false, QuestRule::Goal, Gold), Some(0));
-        assert_eq!(best_quest(&q, 10, true, QuestRule::Goal, Xp), None);
+        assert_eq!(best(6000, false, QuestRule::Goal, Gold), Some(0));
+        assert_eq!(best(10, true, QuestRule::Goal, Xp), None);
         // The rule of the quests wins over the goal.
-        assert_eq!(best_quest(&q, 6000, true, QuestRule::Gold, Xp), Some(2));
-        assert_eq!(best_quest(&q, 6000, true, QuestRule::Short, Gold), Some(1));
+        assert_eq!(best(6000, true, QuestRule::Gold, Xp), Some(2));
+        assert_eq!(best(6000, true, QuestRule::Short, Gold), Some(1));
     }
 
     #[test]
@@ -631,7 +662,10 @@ mod tests {
         let now = Local::now();
         let mut gs = state();
         gs.tavern.thirst_for_adventure_sec = 0;
-        let mut mem = Memory::default();
+        let mut mem = Memory {
+            scrapbook_asked: true,
+            ..Memory::default()
+        };
         // The arena module acts first.
         assert_eq!(command(&gs, &mem), None);
         // Arena is locked, so go to work.
@@ -701,5 +735,83 @@ mod tests {
         cfg.play.glass_reserve = 4;
         cfg.play.glass_min_secs = 300;
         assert!(!glass_pays(&gs, &cfg, &Memory::default(), until, now));
+    }
+
+    #[test]
+    fn items_and_the_share_decide_between_quests() {
+        let mut q = state().tavern.quests;
+        let item = state()
+            .character
+            .equipment
+            .0
+            .values()
+            .flatten()
+            .next()
+            .cloned();
+        for (x, (xp, silver)) in q.iter_mut().zip([(100, 10), (10, 100), (1, 1)]) {
+            (x.base_length, x.base_experience, x.base_silver) = (60, xp, silver);
+            x.item = None;
+        }
+        q[2].item = item;
+        let pick = |quest_xp_share, quest_items, free_slot| {
+            let play = Settings {
+                goal: Goal::Balanced,
+                quest_xp_share,
+                quest_items,
+                ..Settings::default()
+            };
+            best_quest(&q, 6000, free_slot, &play)
+        };
+        assert_eq!(
+            (pick(80, false, true), pick(20, false, true)),
+            (Some(0), Some(1))
+        );
+        // No room for the item means no quest with one.
+        assert_eq!(
+            (pick(80, true, true), pick(80, true, false)),
+            (Some(2), Some(0))
+        );
+    }
+
+    #[test]
+    fn the_game_is_told_once_what_to_offer() {
+        let mut gs = state();
+        let mut cfg = cfg();
+        let now = Local::now();
+        let t = &mut gs.tavern;
+        t.current_action = CurrentAction::Idle;
+        t.expeditions.start = Some(now - Duration::hours(1));
+        t.expeditions.end = Some(now + Duration::hours(1));
+        t.questing_preference = ExpeditionSetting::PreferExpeditions;
+        (t.thirst_for_adventure_sec, t.beer_drunk) = (6000, 0);
+        cfg.play.tavern_prefer = Prefer::Quests;
+        let change = Command::SetQuestsInsteadOfExpeditions {
+            value: ExpeditionSetting::PreferQuests,
+        };
+        let step = |gs: &GameState, cfg: &Config| match idle(gs, cfg, &Memory::default(), now) {
+            Decision::Do(a) => Some(a.command),
+            _ => None,
+        };
+        assert_eq!(step(&gs, &cfg), Some(change.clone()));
+        assert!(super::super::is_allowed(&change, &cfg));
+        // The game refuses it once thirst was used, so nobody asks.
+        gs.tavern.thirst_for_adventure_sec = 5900;
+        assert_ne!(step(&gs, &cfg), Some(change.clone()));
+        gs.tavern.thirst_for_adventure_sec = 6000;
+        cfg.play.tavern_prefer = Prefer::Game;
+        assert_ne!(step(&gs, &cfg), Some(change));
+        // Nothing starts with the thirst the user keeps, nor on a day off.
+        cfg.play.guard = false;
+        assert!(step(&gs, &cfg).is_some());
+        cfg.play.thirst_keep = 100;
+        assert_eq!(step(&gs, &cfg), None);
+        cfg.play.thirst_keep = 0;
+        cfg.play.play_days.clear();
+        assert_eq!(step(&gs, &cfg), None);
+        // Says why nothing happens.
+        cfg.play.play_days = crate::settings::WEEK.to_vec();
+        cfg.play.expeditions = false;
+        let why = format!("{:?}", idle(&gs, &cfg, &Memory::default(), now));
+        assert!(why.contains("set to expeditions"), "{why}");
     }
 }

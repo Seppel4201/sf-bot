@@ -1,6 +1,6 @@
 //! Buys gear and potions that cost silver only and beat training per silver.
 //! The backpack module then equips or drinks them.
-use super::{act, items, nothing, training, Decision};
+use super::{act, gold, items, nothing, training, Decision};
 use crate::{config::Config, mushrooms::Spend, profiles::profile, settings::Settings};
 use chrono::{DateTime, Local};
 use sf_api::{
@@ -17,7 +17,8 @@ fn gain(gs: &GameState, item: &Item, play: &Settings) -> f64 {
     let Some(slot) = item.typ.equipment_slot() else {
         return 0.0;
     };
-    if !item.can_be_equipped_by(c.class) || (item.typ.is_shield() && !c.class.can_wear_shield()) {
+    // What nobody may put on is not worth buying.
+    if !items::should_equip(c, item, play) {
         return 0.0;
     }
     let old = c.equipment.0[slot]
@@ -85,7 +86,7 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
         .max_by(|a, b| a.0.total_cmp(&b.0));
     match best {
         Some((_, shop_pos, i)) => act(
-            format!("Buy {:?} for {} silver", i.typ, i.price),
+            format!("Buy {:?} for {}", i.typ, gold(i.price.into())),
             Command::BuyShop {
                 shop_pos,
                 new_pos: slot.into(),

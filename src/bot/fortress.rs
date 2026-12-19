@@ -65,6 +65,11 @@ fn has_price(c: &FortressCost) -> bool {
     c.wood > 0 || c.stone > 0 || c.silver > 0
 }
 
+fn wanted(f: &Fortress, play: &Settings, b: FortressBuildingType) -> bool {
+    let most = play.fortress_max[b];
+    most == 0 || f.buildings[b].level < most
+}
+
 /// The fortress and the silver without what the next building will cost.
 fn spare(f: &Fortress, play: &Settings, silver: u64, mem: &Memory) -> (Fortress, u64) {
     let mut left = f.clone();
@@ -80,6 +85,7 @@ fn spare(f: &Fortress, play: &Settings, silver: u64, mem: &Memory) -> (Fortress,
     let next = play.fortress_order.iter().copied().find(|b| {
         let c = &f.buildings[*b].upgrade_cost;
         has_price(c)
+            && wanted(f, play, *b)
             && c.wood <= storage(FortressResourceType::Wood)
             && c.stone <= storage(FortressResourceType::Stone)
             && rich.can_build(*b, u64::MAX)
@@ -169,6 +175,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     if play.fortress_build {
         let next = play.fortress_order.iter().copied().find(|b| {
             has_price(&f.buildings[*b].upgrade_cost)
+                && wanted(f, play, *b)
                 && f.can_build(*b, silver)
                 && !mem.refused(&Command::FortressBuild { f_type: *b })
         });
@@ -224,7 +231,7 @@ fn units(
     now: DateTime<Local>,
 ) -> Option<Decision> {
     // Archers and mages defend, soldiers only attack.
-    let wanted = [
+    let mut wanted = [
         (
             FortressUnitType::Archer,
             play.fortress_units,
@@ -241,6 +248,7 @@ fn units(
             play.fortress_soldiers_max,
         ),
     ];
+    wanted.sort_by_key(|w| play.fortress_unit_order.iter().position(|u| *u == w.0));
     for (unit, _, most) in wanted.into_iter().filter(|w| w.1) {
         let (u, home) = (&f.units[unit], unit.training_building());
         let busy = u.training.finish.is_some_and(|t| !timer_done(t, now))
@@ -409,5 +417,37 @@ mod tests {
         );
         cfg.play.fortress_units = false;
         assert!(matches!(step(&gs, &cfg), Decision::Nothing(_)));
+    }
+
+    #[test]
+    fn levels_and_the_order_of_units_are_limits() {
+        let (mut gs, mut cfg) = (built(), cfg());
+        (cfg.play.silver_reserve, cfg.play.fortress_collect) = (0, false);
+        cfg.play.fortress_gems = false;
+        let first = cfg.play.fortress_order[0];
+        let build = |f_type| Command::FortressBuild { f_type };
+        assert_eq!(command(step(&gs, &cfg)), build(first));
+        let f = gs.fortress.as_mut().unwrap();
+        f.buildings[first].level = 2;
+        cfg.play.fortress_max[first] = 2;
+        assert_ne!(command(step(&gs, &cfg)), build(first));
+        cfg.play.fortress_max[first] = 3;
+        assert_eq!(command(step(&gs, &cfg)), build(first));
+
+        cfg.play.fortress_build = false;
+        let f = gs.fortress.as_mut().unwrap();
+        for unit in [FortressUnitType::Archer, FortressUnitType::Magician] {
+            f.buildings[unit.training_building()].level = 1;
+            let u = &mut f.units[unit];
+            (u.limit, u.count, u.in_training) = (1, 0, 0);
+            u.training.cost = cost(10);
+        }
+        let unit = |gs: &GameState, cfg: &Config| match command(step(gs, cfg)) {
+            Command::FortressBuildUnit { unit, .. } => unit,
+            c => panic!("{c:?}"),
+        };
+        assert_eq!(unit(&gs, &cfg), FortressUnitType::Archer);
+        cfg.play.fortress_unit_order.swap(0, 1);
+        assert_eq!(unit(&gs, &cfg), FortressUnitType::Magician);
     }
 }

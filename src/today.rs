@@ -25,6 +25,8 @@ pub struct Today {
     pub done: BTreeMap<String, u32>,
     /// How often the bot paid for which thing with mushrooms.
     pub paid: BTreeMap<String, u32>,
+    /// The last sacrifice in the arena manager. Not only for today.
+    pub idle_reset: Option<DateTime<Local>>,
 }
 
 pub const ARENA: &str = "arena";
@@ -43,6 +45,7 @@ impl Today {
         if self.date != date {
             *self = Self {
                 date,
+                idle_reset: self.idle_reset,
                 ..Self::default()
             };
         }

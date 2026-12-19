@@ -184,11 +184,11 @@ fn host(s: &Player) -> String {
 fn headline(host: &str, gs: &GameState) -> String {
     let c = &gs.character;
     format!(
-        "{} @ {host} | class {:?} | level {} | silver {} | mushrooms {} | main {:?}",
+        "{} @ {host} | class {:?} | level {} | {} | mushrooms {} | main {:?}",
         c.name,
         c.class,
         c.level,
-        c.silver,
+        bot::gold(c.silver),
         c.mushrooms,
         profiles::profile(c.class).main
     )
@@ -369,6 +369,7 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
         match arg.as_str() {
             "--max-actions" => limits.max_actions = Some(value.parse()?),
             "--max-minutes" => limits.max_minutes = Some(value.parse()?),
+            "--target" => limits.target = Some(value.clone()),
             "--only" => {
                 limits.only = Some(
                     serde_json::from_value(serde_json::json!(value))
@@ -396,6 +397,8 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
 
 fn main() -> Result<()> {
     startup::console();
+    #[cfg(all(windows, target_env = "gnu", feature = "window"))]
+    webview2::protect();
     env_logger::init();
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("sf-bot {}", startup::version());
@@ -411,18 +414,20 @@ fn main() -> Result<()> {
     })
 }
 
+/// The commands are boxed. Otherwise all of them lie on the stack side by side,
+/// which was too much for the 1 MB that Windows gives the main thread.
 async fn start() -> Result<()> {
     home::enter()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cfg = Config::load()?;
     match args.first().map(String::as_str) {
         // A double click starts the program without arguments.
-        None | Some("--browser") => gui::serve(None, true).await,
-        Some("--self-test") => gui::self_test().await,
-        Some("check") => check(&cfg).await,
-        Some("explore") => explore(&cfg, &args[1..]).await,
-        Some("plan") => plan(&cfg).await,
-        Some("dungeon") => dungeon(&cfg).await,
+        None | Some("--browser") => Box::pin(gui::serve(None, true)).await,
+        Some("--self-test") => Box::pin(gui::self_test()).await,
+        Some("check") => Box::pin(check(&cfg)).await,
+        Some("explore") => Box::pin(explore(&cfg, &args[1..])).await,
+        Some("plan") => Box::pin(plan(&cfg)).await,
+        Some("dungeon") => Box::pin(dungeon(&cfg)).await,
         Some("password") => match &args[1..] {
             [account] => {
                 creds::ask_and_store(account)?;
@@ -439,11 +444,11 @@ async fn start() -> Result<()> {
                 [flag, port] if flag == "--port" => Some(port.parse()?),
                 _ => bail!("usage: gui [--port N]"),
             };
-            gui::serve(port, false).await
+            Box::pin(gui::serve(port, false)).await
         }
         Some("run") => {
             let (limits, character) = parse_run(&args[1..])?;
-            run(&cfg, limits, character).await
+            Box::pin(run(&cfg, limits, character)).await
         }
         Some("daemon") => {
             let names = args[1..]
@@ -451,7 +456,7 @@ async fn start() -> Result<()> {
                 .take_while(|a| !a.starts_with("--"))
                 .count();
             let (limits, _) = parse_run(&args[1 + names..])?;
-            daemon::run(&args[1..=names], limits).await
+            Box::pin(daemon::run(&args[1..=names], limits)).await
         }
         Some(other) => bail!(
             "unknown command {other}. Available: \
