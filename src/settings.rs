@@ -355,7 +355,7 @@ impl Default for Settings {
             dungeon_pause_to: 470,
             item_constitution: 70,
             item_luck: 35,
-            item_armor: 30,
+            item_armor: 10,
             fortress: false,
             fortress_collect: true,
             fortress_collect_pct: 50,

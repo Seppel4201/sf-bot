@@ -51,6 +51,14 @@ pub fn should_drink(c: &Character, potion: &Potion, play: &Settings, now: DateTi
     }
 }
 
+/// Whether `new` should replace `old`. Armor grows much faster with the level
+/// than attributes, so an item without the main attribute never replaces one
+/// that has it, whatever the scores say.
+fn better(new: &Item, old: &Item, class: Class, play: &Settings) -> bool {
+    let has_main = |i: &Item| i.attributes[profile(class).main] > 0;
+    (has_main(new) || !has_main(old)) && score(new, class, play) > score(old, class, play)
+}
+
 /// Whether a backpack item is better than the worn one.
 pub fn is_upgrade(c: &Character, item: &Item, play: &Settings) -> bool {
     let Some(slot) = item.typ.equipment_slot() else {
@@ -58,10 +66,8 @@ pub fn is_upgrade(c: &Character, item: &Item, play: &Settings) -> bool {
     };
     let usable =
         item.can_be_equipped_by(c.class) && (!item.typ.is_shield() || c.class.can_wear_shield());
-    let old = c.equipment.0[slot]
-        .as_ref()
-        .map(|i| score(i, c.class, play));
-    usable && old.is_none_or(|old| score(item, c.class, play) > old)
+    let old = c.equipment.0[slot].as_ref();
+    usable && old.is_none_or(|old| better(item, old, c.class, play))
 }
 
 /// Never sold, sacrificed or thrown into a cauldron.
@@ -87,7 +93,7 @@ fn helps_companion(gs: &GameState, item: &Item, play: &Settings) -> bool {
         // Without the tower there are companions with level 0.
         x.level > 0
             && item.can_be_equipped_by(class)
-            && worn.is_none_or(|w| score(item, class, play) > score(w, class, play))
+            && worn.is_none_or(|w| better(item, w, class, play))
     })
 }
 
@@ -202,6 +208,28 @@ mod tests {
         i.attributes[AttributeType::Luck] = 10;
         i.attributes[AttributeType::Strength] = 99;
         assert!((score(&i, Class::PlagueDoctor, &Settings::default()) - 28.5).abs() < 1e-9);
+    }
+
+    /// Seen live: gloves with much armor but without the main attribute would
+    /// have replaced epic ones.
+    #[test]
+    fn armor_does_not_replace_the_main_attribute() {
+        let play = Settings::default();
+        let mut gs = state();
+        let mut gloves = weapon(&gs, 0, 0);
+        gloves.typ = ItemType::Gloves;
+        // The class of the copied weapon may not fit gloves.
+        gloves.class = None;
+        gloves.gem_slot = None;
+        gloves.attributes = Default::default();
+        let mut worn = gloves.clone();
+        worn.type_specific_val = 692;
+        worn.attributes[profile(gs.character.class).main] = 127;
+        gloves.type_specific_val = 2057;
+        gs.character.equipment.0[EquipmentSlot::Gloves] = Some(worn);
+        assert!(!is_upgrade(&gs.character, &gloves, &play));
+        gloves.attributes[profile(gs.character.class).main] = 127;
+        assert!(is_upgrade(&gs.character, &gloves, &play));
     }
 
     #[test]
