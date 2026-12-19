@@ -81,6 +81,96 @@ impl MinSize {
     }
 }
 
+/// What the bot does with one kind of potion.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PotionRule {
+    pub drink: bool,
+    pub drink_from: MinSize,
+    /// A larger one may take the place of a smaller one.
+    pub replace: bool,
+    pub buy: bool,
+    pub buy_from: MinSize,
+    /// 0 = no limit.
+    pub max_price: u64,
+    /// One costs at most this share of the silver.
+    pub max_share: u8,
+    /// This many are bought ahead.
+    pub stock: u8,
+    /// Sell what the bot would not drink.
+    pub sell: bool,
+}
+
+impl PotionRule {
+    fn new(on: bool) -> Self {
+        Self {
+            drink: on,
+            drink_from: MinSize::Small,
+            replace: true,
+            buy: on,
+            buy_from: MinSize::Small,
+            max_price: 0,
+            max_share: 50,
+            stock: 0,
+            sell: false,
+        }
+    }
+}
+
+impl Default for PotionRule {
+    fn default() -> Self {
+        Self::new(false)
+    }
+}
+
+/// By what a potion is for the class, so a copy fits every class.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Potions {
+    pub main: PotionRule,
+    pub constitution: PotionRule,
+    pub life: PotionRule,
+    pub luck: PotionRule,
+    /// The main attributes of other classes, see `Settings::attributes`.
+    pub side1: PotionRule,
+    pub side2: PotionRule,
+}
+
+impl Default for Potions {
+    fn default() -> Self {
+        let [on, off] = [true, false].map(PotionRule::new);
+        Self {
+            main: on.clone(),
+            constitution: on.clone(),
+            life: on,
+            luck: off.clone(),
+            side1: off.clone(),
+            side2: off,
+        }
+    }
+}
+
+impl Potions {
+    /// In the order in which they are worth a place.
+    pub fn by_type(&self, class: Class) -> [(PotionType, &PotionRule); 6] {
+        let [main, constitution, luck, side1, side2] = Settings::attributes(class).map(Into::into);
+        [
+            (main, &self.main),
+            (constitution, &self.constitution),
+            (PotionType::EternalLife, &self.life),
+            (luck, &self.luck),
+            (side1, &self.side1),
+            (side2, &self.side2),
+        ]
+    }
+    pub fn rule(&self, class: Class, typ: PotionType) -> &PotionRule {
+        let all = self.by_type(class);
+        all.into_iter()
+            .find(|(t, _)| *t == typ)
+            .map_or(&self.side2, |(_, rule)| rule)
+    }
+}
+
 /// Which arena enemy comes first among those with a good chance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -329,21 +419,7 @@ pub struct Settings {
     pub train_constitution_min: u16,
     /// No more luck from this value on.
     pub train_luck_max: u32,
-    pub potion_main: bool,
-    pub potion_constitution: bool,
-    pub potion_luck: bool,
-    pub potion_side1: bool,
-    pub potion_side2: bool,
-    pub potion_life: bool,
-    pub potion_min_size: MinSize,
-    /// A larger one may take the place of a smaller one of the same kind.
-    pub potion_replace: bool,
-    /// Buy this many of each wanted kind ahead.
-    pub potion_stock: u8,
-    /// 0 = no limit.
-    pub potion_max_price: u64,
-    /// Sell the kinds that are switched off.
-    pub potion_sell: bool,
+    pub potions: Potions,
     /// Fight only above this simulated chance, in percent.
     pub arena_min_chance: u8,
     pub dungeon_min_chance: u8,
@@ -389,6 +465,8 @@ pub struct Settings {
     pub shop_magic: bool,
     /// One offer costs at most this share of the silver.
     pub buy_max_share: u8,
+    /// For gear, 0 = no limit.
+    pub buy_max_price: u64,
     /// New gear must be this many percent better.
     pub buy_min_gain: u8,
     pub fortress: bool,
@@ -567,12 +645,23 @@ fn migrate(settings: &mut toml::Table) {
     for (new, old) in [
         ("protect_legendary", "protect_epics"),
         ("shadow_min_chance", "dungeon_min_chance"),
-        // Until now luck was on and eternal life was never touched.
-        ("potion_life", "drink_potions"),
     ] {
         if let Some(value) = settings.get(old).cloned() {
             settings.entry(new).or_insert(value);
         }
+    }
+    // One switch per attribute meant drinking and buying.
+    let kinds =
+        ["main", "constitution", "luck"].map(|k| (k, settings.remove(&format!("potion_{k}"))));
+    if kinds.iter().any(|(_, on)| on.is_some()) && !settings.contains_key("potions") {
+        let mut potions = toml::Table::new();
+        for (kind, on) in kinds {
+            let rule = PotionRule::new(on.and_then(|v| v.as_bool()).unwrap_or(kind != "luck"));
+            if let Ok(rule) = toml::Value::try_from(rule) {
+                potions.insert(kind.into(), rule);
+            }
+        }
+        settings.insert("potions".into(), potions.into());
     }
     // Someone who chose a fixed amount gets exactly that.
     let fixed = settings
@@ -653,17 +742,7 @@ impl Default for Settings {
             train_max_price: 0,
             train_constitution_min: 0,
             train_luck_max: 0,
-            potion_main: true,
-            potion_constitution: true,
-            potion_luck: false,
-            potion_side1: false,
-            potion_side2: false,
-            potion_life: true,
-            potion_min_size: MinSize::Small,
-            potion_replace: true,
-            potion_stock: 0,
-            potion_max_price: 0,
-            potion_sell: false,
+            potions: Potions::default(),
             arena_min_chance: 50,
             dungeon_min_chance: 30,
             scrapbook: true,
@@ -694,6 +773,7 @@ impl Default for Settings {
             shop_weapon: true,
             shop_magic: true,
             buy_max_share: 50,
+            buy_max_price: 0,
             buy_min_gain: 5,
             fortress: true,
             fortress_collect: true,
@@ -838,7 +918,13 @@ impl Settings {
             self.hell_attack_fixed > 0 && (1..=15).contains(&self.hellevator_treat_price),
             "plains start at 1 and a treat may cost 1-15 key cards"
         );
-        ensure!(self.potion_stock <= 10, "the potion stock must be 0-10");
+        for (_, rule) in self.potions.by_type(Class::Warrior) {
+            ensure!(rule.stock <= 10, "the potion stock must be 0-10");
+            ensure!(
+                (1..=100).contains(&rule.max_share),
+                "the price share of a potion must be 1-100"
+            );
+        }
         ensure!(
             self.train_constitution_min <= 300,
             "the constitution must be 0-300 percent of the main attribute"
@@ -914,25 +1000,6 @@ impl Settings {
             _ => [Strength, Dexterity],
         };
         [main, Constitution, Luck, a, b]
-    }
-
-    /// Wanted potions in priority order.
-    pub fn potions(&self, class: Class) -> Vec<PotionType> {
-        if !self.drink_potions {
-            return Vec::new();
-        }
-        let [main, constitution, luck, side1, side2] = Self::attributes(class).map(Into::into);
-        [
-            (self.potion_main, main),
-            (self.potion_constitution, constitution),
-            (self.potion_life, PotionType::EternalLife),
-            (self.potion_luck, luck),
-            (self.potion_side1, side1),
-            (self.potion_side2, side2),
-        ]
-        .into_iter()
-        .filter_map(|(on, a)| on.then_some(a))
-        .collect()
     }
 
     /// Whether this character plays at this hour.
@@ -1108,11 +1175,16 @@ pub mod tests {
         for class in CLASSES {
             let s = Settings::builtin(class);
             s.check().unwrap();
-            assert_eq!(
-                s.potions(class)[0],
-                class.main_attribute().into(),
-                "{class:?}"
-            );
+            let on: Vec<_> = s
+                .potions
+                .by_type(class)
+                .into_iter()
+                .filter(|(_, r)| r.drink && r.buy)
+                .map(|(t, _)| t)
+                .collect();
+            let main = PotionType::from(class.main_attribute());
+            let want = [main, PotionType::Constitution, PotionType::EternalLife];
+            assert_eq!(on, want, "{class:?}");
             let mut all = Settings::attributes(class).to_vec();
             all.dedup();
             assert_eq!(all.len(), 5);
@@ -1174,20 +1246,15 @@ pub mod tests {
 
     #[test]
     fn copied_settings_adapt_to_the_class() {
-        let s = Settings {
-            potion_life: false,
-            potion_side1: true,
-            ..Settings::builtin(Class::Warrior)
-        };
+        let mut s = Settings::builtin(Class::Warrior);
+        s.potions.main.stock = 3;
+        s.potions.side1.drink = true;
+        let of = |class, typ| s.potions.rule(class, typ);
         use PotionType::*;
-        assert_eq!(
-            s.potions(Class::Warrior),
-            [Strength, Constitution, Dexterity]
-        );
-        assert_eq!(
-            s.potions(Class::Mage),
-            [Intelligence, Constitution, Strength]
-        );
+        assert_eq!(of(Class::Warrior, Strength).stock, 3);
+        assert_eq!(of(Class::Mage, Intelligence).stock, 3);
+        assert!(of(Class::Warrior, Dexterity).drink && of(Class::Mage, Strength).drink);
+        assert!(!of(Class::Mage, Dexterity).drink && of(Class::Mage, EternalLife).drink);
     }
 
     #[test]
@@ -1200,14 +1267,20 @@ pub mod tests {
     #[test]
     fn renamed_settings_of_old_files_keep_their_meaning() {
         let mut file: toml::Table = "guild_battles = false\nprotect_epics = false\n\
-            dungeon_min_chance = 80\ndrink_potions = false"
+            dungeon_min_chance = 80\npotion_main = false\npotion_luck = true"
             .parse()
             .unwrap();
         migrate(&mut file);
         let s: Settings = file.try_into().unwrap();
         s.check().unwrap();
         assert!(!s.guild_defence && !s.guild_attack && !s.protect_legendary);
-        assert!(s.shadow_min_chance == 80 && !s.potion_life);
+        let p = &s.potions;
+        assert!(s.shadow_min_chance == 80 && !p.main.drink && !p.main.buy);
+        assert!(p.luck.drink && p.constitution.buy && p.life.drink && !p.side1.drink);
+        // A file of today stays what it is.
+        let mut now = toml::Table::try_from(&s).unwrap();
+        migrate(&mut now);
+        assert_eq!(now.try_into::<Settings>().unwrap(), s);
     }
 
     /// Files from before an area existed must still load.
@@ -1256,7 +1329,10 @@ pub mod tests {
             r#"{"buy_max_share": 0}"#,
             r#"{"never_sell": ["Pocket"]}"#,
             r#"{"dungeon_order": ["tower"]}"#,
-            r#"{"potion_min_size": "huge"}"#,
+            r#"{"potions": {"main": {"drink_from": "huge"}}}"#,
+            r#"{"potions": {"luck": {"stock": 11}}}"#,
+            r#"{"potions": {"luck": {"max_share": 0}}}"#,
+            r#"{"potions": {"beer": {}}}"#,
             r#"{"guard_hours": 0}"#,
             r#"{"guard_hours": 11}"#,
             r#"{"silver_reserve": "much"}"#,

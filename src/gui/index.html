@@ -62,6 +62,7 @@ input:invalid{border-color:var(--bad)}
 .sort{list-style:none;margin:0;padding:0}.sort li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:3px 0}
 .btn.small{min-height:30px;padding:2px 10px;font-size:13px}
 .mushbox{border:2px solid var(--bad);border-radius:8px;padding:4px 16px 8px;margin:22px 0}.mushbox h3{margin-top:12px;color:var(--bad)}
+.kind{border-bottom:1px solid var(--line)}.kind summary{cursor:pointer;padding:12px 0}.kind summary small{margin-left:10px;color:var(--dim)}.kind[open]{padding-bottom:14px}.kind>.row{margin-left:18px}.kind>p{margin:0 0 4px 18px}
 .several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
 .save{position:sticky;bottom:-48px;background:var(--bg);padding:12px 0;align-items:center}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
@@ -305,17 +306,13 @@ never_sell:['Nie verkaufen','Alles für diese Plätze bleibt im Rucksack','set',
 keep_for:['Für Begleiter aufheben','Items, die für sie besser sind als ihre jetzigen. Anlegen musst du sie selbst.','set',{Warrior:'Bert (Krieger)',Mage:'Mark (Magier)',Scout:'Kunigunde (Kundschafterin)'}],
 buy_items:['Im Laden kaufen','Nur Angebote ohne Pilzpreis, die mehr bringen als Training','bool'],
 buy_gear:['Ausrüstung kaufen','Nur wenn der Bot Items auch anlegen darf','bool'],
-buy_potions:['Tränke kaufen','Nur die Sorten, die auf der Seite Tränke an sind','bool'],
+buy_potions:['Tränke kaufen','Im Zauberladen, nur für Silber. Welche, steht bei den Sorten auf der Seite „Tränke“.','bool'],
 shop_weapon:['Im Waffenladen','','bool'],shop_magic:['Im Zauberladen','','bool'],
-buy_max_share:['Ein Kauf kostet höchstens','Anteil am Silber, das gerade da ist','pct',{min:1,max:100}],
+buy_max_share:['Ausrüstung kostet höchstens','Anteil am Silber, das gerade da ist','pct',{min:1,max:100}],
+buy_max_price:['Höchstpreis für Ausrüstung (Silber)','0 heißt ohne Limit','int',{min:0,max:1e12}],
 buy_min_gain:['Ausrüstung nur, wenn besser um mindestens','','pct',PCT],
 drink_potions:['Tränke trinken','Höchstens drei wirken gleichzeitig. Ersetzt nie einen stärkeren.','bool'],
-potion_main:['','','bool'],potion_constitution:['Ausdauer','','bool'],potion_life:['Ewiges Leben','Mehr Lebenspunkte','bool'],potion_luck:['Glück','','bool'],potion_side1:['','Bringt deiner Klasse wenig','bool'],potion_side2:['','Bringt deiner Klasse wenig','bool'],
-potion_min_size:['Kleinste Größe','Kleinere rührt der Bot nicht an','sel',{small:'Klein',medium:'Mittel',large:'Groß'}],
-potion_replace:['Kleineren Trank ersetzen','Ein größerer derselben Sorte darf einen kleineren verdrängen','bool'],
-potion_stock:['Vorrat im Rucksack','So viele pro Sorte kauft der Bot im Voraus','int',{min:0,max:10}],
-potion_max_price:['Höchstpreis pro Trank (Silber)','0 heißt ohne Limit. Für Pilze kauft der Bot nie Tränke.','int',{min:0,max:1e12}],
-potion_sell:['Andere Tränke verkaufen','Alle Sorten und Größen, die hier aus sind. Sonst bleiben sie liegen.','bool'],
+potions:['Welche Sorten?','','potions'],
 gems:['Edelsteine verwalten','Setzt Steine in leere Sockel, volle fasst er nie an','bool'],
 extract_gems:['Seltene Steine retten','Der Schmied holt sie aus ersetzten Items. Das Item geht dabei kaputt, epische bleiben unberührt. Ab Level 90.','bool'],
 dismantle_items:['Überflüssige Items zerlegen','Beim Schmied, bringt Metall und Splitter statt Silber. Nur Items, die der Bot sonst verkaufen würde. Ab Level 90.','bool'],
@@ -445,8 +442,8 @@ tower:{title:'Turm',area:'Dungeons',keys:['tower','tower_min_chance']},
 portal:{title:'Portal',area:'Dungeons',keys:['portal']},
 stats:{title:'Werte und Training',area:'Training',keys:['training','#Verteilung','train_main','train_constitution','train_luck','~train_side1','~train_side2',...SILVER,'#Grenzen','~train_max_price','~train_constitution_min','~train_luck_max']},
 gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_side1','~item_side2']},
-shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','~shop_weapon','~shop_magic','#Preis und Nutzen','~buy_min_gain','~buy_max_share','~potion_max_price',...SILVER]},
-potions:{title:'Tränke',area:'Items',keys:['drink_potions','#Welche Sorten?','potion_main','potion_constitution','potion_life','potion_luck','potion_side1','potion_side2','#Größe, Kauf und Vorrat','potion_min_size','~potion_replace','buy_potions','~potion_max_price','~potion_stock','potion_sell']},
+shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','shop_weapon','shop_magic','#Preis und Nutzen','buy_min_gain','buy_max_share','~buy_max_price',...SILVER]},
+potions:{title:'Tränke',area:'Items',keys:['drink_potions','buy_potions','#Welche Sorten?','potions']},
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
 mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best','~mount_renew_hours']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
@@ -477,21 +474,37 @@ const untested=k=>S.experimental.includes(k)&&h('i',{className:'exp'},'Experimen
 const preview=key=>{const box=h('p',{className:'note',id:'preview'},'Lade …');
   fetch(`/api/preview?character=${encodeURIComponent(S.id)}&area=${key}`,{headers:HEAD}).then(async r=>{if(!r.ok)throw Error(await r.text());const p=await r.json();box.replaceChildren(h('b',{},KIND[p.kind],': '),be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):''))}).catch(e=>box.textContent=be(e.message));
   return[h('h3',{},'Vorschau'),h('p',{className:'dim'},'Das würde der Bot hier als Nächstes tun, wenn nur dieser Bereich an ist. Berechnet aus dem gespeicherten Stand, gesendet wird nichts.'),box]};
+// One box per kind of potion. The names of the kinds depend on the class.
+const SIZE={small:'Klein',medium:'Mittel',large:'Groß'};
+const RULE={
+drink:['Trinken','','bool'],drink_from:['Trinken ab Größe','Kleinere bleiben liegen','sel',SIZE],replace:['Kleineren ersetzen','Ein größerer darf einen kleineren derselben Sorte verdrängen','bool'],
+buy:['Kaufen','Nur, was der Bot auch trinken darf','bool'],buy_from:['Kaufen ab Größe','','sel',SIZE],max_price:['Höchstpreis (Silber)','0 heißt ohne Limit','int',{min:0,max:1e12}],max_share:['Höchstens so viel vom Silber','Anteil am Silber, das gerade da ist','pct',{min:1,max:100}],
+stock:['Vorrat im Rucksack','So viele kauft der Bot im Voraus','int',{min:0,max:10}],sell:['Verkaufen, was er nicht trinkt','Sonst bleiben gefundene Tränke liegen','bool']};
+const KINDS=[['main','Deine Klasse kämpft damit'],['constitution','Mehr Lebenspunkte'],['life','Mehr Lebenspunkte, wirkt neben Ausdauer'],['luck','Mehr kritische Treffer'],['side1','Bringt deiner Klasse wenig'],['side2','Bringt deiner Klasse wenig']];
+function potionRules(start,off,changed,cls){
+  const m=mainOf(cls),side=['Strength','Dexterity','Intelligence'].filter(a=>a!==m),name={main:ATTR[m],constitution:'Ausdauer',life:'Ewiges Leben',luck:'Glück',side1:ATTR[side[0]],side2:ATTR[side[1]]};
+  const all=KINDS.map(([kind,why])=>{
+    const f=form(Object.keys(RULE),start[kind],off,RULE,'',kind+'_',changed),line=h('small',{});
+    const tell=()=>{const v=f.read();line.textContent=tr(v.drink?v.buy?'trinken und kaufen':'nur trinken, nicht kaufen':v.sell?'wird verkauft':'aus')};tell();
+    const box=h('details',{className:'kind',id:'kind_'+kind,oninput:tell},h('summary',{},h('b',{},name[kind]),line),h('p',{className:'dim'},why),f.rows);
+    return[kind,f,tell,box]});
+  return{el:h('div',{},all.map(x=>x[3])),get:()=>Object.fromEntries(all.map(([k,f])=>[k,f.read()])),set:v=>{for(const[k,f,tell]of all){f.fill(v[k]);tell()}},ok:()=>all.every(([,f,,box])=>{if(!f.ok(true)){box.open=true;return f.ok()}return true})}}
 // Some of several, as a list of small switches.
 function several(key,names,start,off,changed){
   const boxes=Object.entries(names).map(([x,n])=>[x,h('input',{type:'checkbox',id:`set_${key}_${x}`,checked:start.includes(x),disabled:off,oninput:changed}),n]);
   return{el:h('div',{className:'several',id:'set_'+key},boxes.map(([x,b,n])=>h('label',{},b,h('span',{},n)))),get:()=>boxes.filter(b=>b[1].checked).map(b=>b[0]),set:v=>{for(const[x,b]of boxes)b.checked=v.includes(x)}}}
 // Builds the rows for some settings. read() gives the values back.
-function form(list,values,off,fields=FIELD,cls=''){
+function form(list,values,off,fields=FIELD,cls='',pre='',told){
   const f={},sum=h('p',{className:'dim',role:'status'}),keys=[],usual=cls&&S.presets[cls].builtin;
-  const changed=()=>{dirty=true;const n=document.getElementById('unsaved');if(n)n.hidden=false;total()};
+  const changed=()=>{dirty=true;const n=document.getElementById('unsaved');if(n)n.hidden=false;if(told)told();total()};
   // What differs from the preset is always visible.
   const same=k=>!usual||JSON.stringify(values[k])===JSON.stringify(usual[k]);
   const lastSplit=SPLIT.filter(k=>list.some(x=>x.endsWith(k))).pop();
   const rows=list.map((mark,i)=>{
     if(mark[0]==='#'){let n=i+1,some=false;for(;list[n]&&list[n][0]!=='#';n++)some=some||list[n][0]!=='~'||!same(list[n].slice(1));return h('h4',{className:some?'':'adv'},mark.slice(1))}
     const adv=mark[0]==='~',k=adv?mark.slice(1):mark;keys.push(k);const hide=adv&&same(k)?' adv':'';
-    const[t0,d,kind,o={}]=fields[k],t=titleOf(k,t0,cls),v=values[k],on={oninput:changed,id:'set_'+k,disabled:!!off};
+    const[t0,d,kind,o={}]=fields[k],t=titleOf(k,t0,cls),v=values[k],on={oninput:changed,id:'set_'+pre+k,disabled:!!off};
+    if(kind==='potions'){f[k]=potionRules(v,!!off,changed,cls);return f[k].el}
     if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
     let el,show=null;
     if(kind==='bool')el=h('input',{...on,type:'checkbox',checked:v,role:'switch'});
@@ -506,7 +519,7 @@ function form(list,values,off,fields=FIELD,cls=''){
   return{rows,read:()=>Object.fromEntries(keys.map(k=>[k,f[k].get()])),
     fill:v=>{for(const k of keys)f[k].set(v[k]);changed()},
     // False if something is out of range. The browser shows where.
-    ok:()=>{const bad=keys.find(k=>f[k].el&&!f[k].el.reportValidity());if(bad)return false;if(total()!==undefined&&total()!==100){say('Die Verteilung muss zusammen 100 % ergeben.');return false}return true}}}
+    ok:quiet=>{const bad=keys.find(k=>f[k].ok?!f[k].ok():f[k].el&&f[k].el[quiet===true?'checkValidity':'reportValidity']&&!f[k].el[quiet===true?'checkValidity':'reportValidity']());if(bad)return false;if(total()!==undefined&&total()!==100){say('Die Verteilung muss zusammen 100 % ergeben.');return false}return true}}}
 const button=(id,text,onclick,cls,off,label)=>h('button',{id,type:'button',className:'btn '+(cls||''),disabled:!!off,onclick,'aria-label':label},text);
 const saved=async(path,body,text)=>{if(await send(path,body)){dirty=false;say(text);await load(true)}};
 const halted=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Zum Ändern erst stoppen.');

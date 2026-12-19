@@ -47,6 +47,8 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
     let main = profile(c.class).main;
     let point_price = training::cost(c.attribute_times_bought[main]) as f64;
 
+    let dear = |i: &Item| play.buy_max_price > 0 && u64::from(i.price) > play.buy_max_price;
+
     let best = gs
         .shops
         .iter()
@@ -56,15 +58,10 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
         })
         .flat_map(|(_, s)| s.iter())
         .filter(|(_, i)| i.mushroom_price == 0 && i.price > 0 && u64::from(i.price) <= budget)
-        .filter(|(_, i)| u128::from(i.price) <= share)
         .filter_map(|(pos, i)| {
             let value = match &i.typ {
                 ItemType::Potion(p)
-                    if potions && {
-                        let max = play.potion_max_price;
-                        (max == 0 || u64::from(i.price) <= max)
-                            && items::wants_potion(c, p, play, now)
-                    } =>
+                    if potions && items::wants_potion(c, p, i.price.into(), play, now) =>
                 {
                     // A potion boosts the attribute for days, rate it as if
                     // half of the bonus were permanent.
@@ -79,7 +76,7 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
                     f64::from(c.attribute_basis[basis]).max(least) * p.size.effect() * 0.5
                 }
                 ItemType::Potion(_) => 0.0,
-                _ if gear => gain(gs, i, &cfg.play),
+                _ if gear && u128::from(i.price) <= share && !dear(i) => gain(gs, i, play),
                 _ => 0.0,
             };
             let per_silver = value / f64::from(i.price);

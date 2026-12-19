@@ -3,6 +3,28 @@
 // its language is already the chosen one.
 const LANG=localStorage.getItem('lang')||((navigator.language||'').startsWith('de')?'de':'en');
 const EN={
+'Trinken':'Drink',
+'Trinken ab Größe':'Drink from size',
+'Kleinere bleiben liegen':'Smaller ones just stay',
+'Kleineren ersetzen':'Replace a smaller one',
+'Ein größerer darf einen kleineren derselben Sorte verdrängen':'A larger one may push out a smaller one of the same kind',
+'Kaufen':'Buy',
+'Nur, was der Bot auch trinken darf':'Only what the bot may also drink',
+'Kaufen ab Größe':'Buy from size',
+'Höchstpreis (Silber)':'Highest price (silver)',
+'Höchstens so viel vom Silber':'At most this much of the silver',
+'So viele kauft der Bot im Voraus':'The bot buys this many ahead',
+'Verkaufen, was er nicht trinkt':'Sell what it does not drink',
+'Sonst bleiben gefundene Tränke liegen':'Otherwise potions that were found just stay',
+'Deine Klasse kämpft damit':'Your class fights with it',
+'Mehr Lebenspunkte, wirkt neben Ausdauer':'More hit points, works next to constitution',
+'Mehr kritische Treffer':'More critical hits',
+'trinken und kaufen':'drink and buy',
+'nur trinken, nicht kaufen':'only drink, do not buy',
+'wird verkauft':'is sold',
+'Ausrüstung kostet höchstens':'Gear costs at most',
+'Höchstpreis für Ausrüstung (Silber)':'Highest price for gear (silver)',
+'Im Zauberladen, nur für Silber. Welche, steht bei den Sorten auf der Seite „Tränke“.':'In the magic shop, only for silver. Which ones is set per kind on the page “Potions”.',
 'Höllenangriff der Gilde':'Hell Attack of the guild',
 'Meldet dich einmal am Tag für 5 Schlüsselkarten an, sobald du 50 Etagen geschafft hast. Bis dahin hält der Bot 5 Karten zurück.':'Signs you up once a day for 5 key cards as soon as you have done 50 floors. The bot holds 5 cards back for it.',
 'Für welche Ebene?':'For which plain?',
@@ -377,6 +399,7 @@ Dummy1:'Nebensache 1',Dummy2:'Nebensache 2',Dummy3:'Nebensache 3',ToiletPaper:'K
 DummyBounty:'Kopfgeld Nebensachen',ToiletPaperBounty:'Kopfgeld Klopapier',DragonBounty:'Kopfgeld Drache',BurntCampfireBounty:'Kopfgeld Lagerfeuer',UnicornBounty:'Kopfgeld Einhorn',WinnerPodiumBounty:'Kopfgeld Siegertreppchen',RevealingCoupleBounty:'Kopfgeld Pärchen',BrokenSwordBounty:'Kopfgeld Schwert',BaloonBounty:'Kopfgeld Luftballons',FrogBounty:'Kopfgeld Froschkönig',KlausBounty:'Kopfgeld Klaus',MermanBounty:'Kopfgeld Wassermann',BarkeeperBounty:'Kopfgeld Wirt',StanBounty:'Kopfgeld Stan',LoveBirdBounty:'Kopfgeld Turteltauben',
 Witch:'Hexe',Toilet:'Arkane Toilette',Hellevator:'Hellevator',WorldBoss:'Weltboss',Pets:'Haustiere',Guild:'Gilde',Fortress:'Festung',Underworld:'Unterwelt',LaborersQuarters:'Arbeiterquartier',WoodcuttersHut:'Holzfällerhütte',Quarry:'Steinbruch',GemMine:'Edelsteinmine',Academy:'Akademie',ArcheryGuild:'Bogenschützengilde',Barracks:'Kaserne',MagesTower:'Magierturm',Treasury:'Schatzkammer',Smithy:'Schmiede',Wall:'Mauer',HeartOfDarkness:'Herz der Finsternis',Gate:'Tor der Unterwelt',GoldPit:'Goldgrube',SoulExtractor:'Seelenextraktor',GoblinPit:'Goblingrube',TortureChamber:'Folterkammer',GladiatorTrainer:'Gladiatorentrainer',TrollBlock:'Trollblock',Adventuromatic:'Zeitmaschine',Keeper:'Hüter',Shadow:'Schatten',Light:'Licht',Earth:'Erde',Fire:'Feuer',Water:'Wasser',Soldier:'Soldaten',Magician:'Magier',Archer:'Bogenschützen',Goblin:'Goblins',Troll:'Trolle',Experience:'Erfahrung',ThirstForAdventure:'Abenteuerlust',Seat:'Sitzplätze',PopcornStand:'Popcornstand',ParkingLot:'Parkplatz',Trap:'Falle',Drinks:'Getränke',DeadlyTrap:'Tödliche Falle',VIPSeat:'VIP-Plätze',Snacks:'Snacks',StrayingMonsters:'Streunende Monster',SwordOfVengeance:'Schwert der Vergeltung',MariosBeard:'Marios Bart',ManyFeetBoots:'Tausendfüßler-Stiefel',ShadowOfTheCowboy:'Schatten des Cowboys',AdventurersArchaeologicalAura:'Aura des Abenteurers',ThirstyWanderer:'Durstiger Wanderer',UnholyAcquisitiveness:'Unheilige Habgier',TheGraveRobbersPrayer:'Gebet des Grabräubers',RobberBaronRitual:'Ritual des Raubritters',Top:'oberer Teil',Middle:'mittlerer Teil',Bottom:'unterer Teil',Motor:'Motor',Thread:'Sehne',AimingDevice:'Zielvorrichtung',Bowl:'Schale'};
 const DE={
+'the price share of a potion must be 1-100':'der Preisanteil eines Tranks muss 1 bis 100 sein','the potion stock must be 0-10':'der Vorrat an Tränken muss 0 bis 10 sein',
 'plains start at 1 and a treat may cost 1-15 key cards':'Ebenen beginnen bei 1, eine Leckerei darf 1 bis 15 Karten kosten',
 'the actions for today are used up':'die Aktionen für heute sind verbraucht','The actions of this character for today are used up':'Die Aktionen dieses Charakters für heute sind verbraucht','no city guard at this hour':'zu dieser Uhrzeit keine Stadtwache','every attribute is at its limit':'jedes Attribut ist an seiner Grenze','no arena enemy is wanted or could be looked up':'kein passender Arena-Gegner gefunden','hours must be 0-23':'Uhrzeiten gehen von 0 bis 23','a sorted list must name everything once':'eine sortierte Liste muss alles genau einmal enthalten','fill levels, hit points and the price share must be 1-100':'Füllstände, Lebenspunkte und Preisanteil müssen 1 bis 100 sein','arena fights must be 0-100':'Arena-Kämpfe müssen 0 bis 100 sein',
 'the mushroom budget could not be written down':'das Pilz-Budget ließ sich nicht aufschreiben','the mushroom budget must be 0-1000 a day':'das Pilz-Budget muss 0 bis 1000 am Tag sein','mushroom actions must be 0-100 a day':'Pilz-Aktionen gehen von 0 bis 100 am Tag','paid wheel spins must be 0-20':'bezahlte Drehungen gehen von 0 bis 20','finishing a building may cost 1-100 mushrooms':'ein Bau darf 1 bis 100 Pilze kosten',

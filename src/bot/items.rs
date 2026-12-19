@@ -41,30 +41,43 @@ pub fn score(item: &Item, class: Class, play: &Settings) -> f64 {
     s
 }
 
-pub fn is_wanted(c: &Character, potion: &Potion, play: &Settings) -> bool {
-    play.potion_min_size.accepts(potion.size) && play.potions(c.class).contains(&potion.typ)
+fn drinkable(c: &Character, potion: &Potion, play: &Settings) -> bool {
+    let rule = play.potions.rule(c.class, potion.typ);
+    play.drink_potions && rule.drink && rule.drink_from.accepts(potion.size)
 }
 
-/// A potion the user switched off, if those are to be sold.
+/// A potion the bot would never drink, if the user wants those sold.
 pub fn is_spare_potion(c: &Character, item: &Item, play: &Settings) -> bool {
     matches!(&item.typ, ItemType::Potion(p)
-        if play.potion_sell && play.drink_potions && !is_wanted(c, p, play))
+        if play.drink_potions
+            && play.potions.rule(c.class, p.typ).sell
+            && !drinkable(c, p, play))
 }
 
-/// Worth buying: to drink it now, or for the stock.
-pub fn wants_potion(c: &Character, potion: &Potion, play: &Settings, now: DateTime<Local>) -> bool {
+/// Worth buying at this price: to drink it now, or for the stock.
+pub fn wants_potion(
+    c: &Character,
+    potion: &Potion,
+    price: u64,
+    play: &Settings,
+    now: DateTime<Local>,
+) -> bool {
+    let rule = play.potions.rule(c.class, potion.typ);
+    let dear = (rule.max_price > 0 && price > rule.max_price)
+        || u128::from(price) * 100 > u128::from(c.silver) * u128::from(rule.max_share);
+    if !rule.buy || dear || !rule.buy_from.accepts(potion.size) || !drinkable(c, potion, play) {
+        return false;
+    }
     let stock = c.inventory.iter().filter(|(_, i)| {
         i.is_some_and(|i| {
-            matches!(&i.typ, ItemType::Potion(p)
-                if p.typ == potion.typ && is_wanted(c, p, play))
+            matches!(&i.typ, ItemType::Potion(p) if p.typ == potion.typ && drinkable(c, p, play))
         })
     });
-    should_drink(c, potion, play, now)
-        || (is_wanted(c, potion, play) && stock.count() < usize::from(play.potion_stock))
+    should_drink(c, potion, play, now) || stock.count() < usize::from(rule.stock)
 }
 
 pub fn should_drink(c: &Character, potion: &Potion, play: &Settings, now: DateTime<Local>) -> bool {
-    if !is_wanted(c, potion, play) {
+    if !drinkable(c, potion, play) {
         return false;
     }
     let active: Vec<_> = c
@@ -75,7 +88,7 @@ pub fn should_drink(c: &Character, potion: &Potion, play: &Settings, now: DateTi
         .collect();
     match active.iter().find(|p| p.typ == potion.typ) {
         // Only ever replace a weaker one.
-        Some(old) => play.potion_replace && old.size < potion.size,
+        Some(old) => play.potions.rule(c.class, potion.typ).replace && old.size < potion.size,
         None => active.len() < 3,
     }
 }
@@ -359,6 +372,7 @@ mod tests {
         let small = potion(PotionType::Dexterity, PotionSize::Small);
         let large = potion(PotionType::Dexterity, PotionSize::Large);
         let mut play = Settings::default();
+        use crate::settings::MinSize;
         let c = &gs.character;
         assert!(should_drink(c, &small, &play, now));
         assert!(should_drink(
@@ -367,26 +381,39 @@ mod tests {
             &play,
             now
         ));
-        play.potion_min_size = crate::settings::MinSize::Large;
+        play.potions.main.drink_from = MinSize::Large;
         assert!(!should_drink(c, &small, &play, now) && should_drink(c, &large, &play, now));
 
         // One is active, so more are only for the stock.
         gs.character.active_potions[0] = Some(large);
-        assert!(!wants_potion(&gs.character, &large, &play, now));
-        play.potion_stock = 1;
-        assert!(wants_potion(&gs.character, &large, &play, now));
+        assert!(!wants_potion(&gs.character, &large, 10, &play, now));
+        play.potions.main.stock = 1;
+        assert!(wants_potion(&gs.character, &large, 10, &play, now));
+        // Price and size only limit buying.
+        play.potions.main.max_price = 9;
+        assert!(!wants_potion(&gs.character, &large, 10, &play, now));
+        play.potions.main.max_price = 0;
+        play.potions.main.max_share = 1;
+        gs.character.silver = 900;
+        assert!(!wants_potion(&gs.character, &large, 10, &play, now));
+        gs.character.silver = 1000;
+        assert!(wants_potion(&gs.character, &large, 10, &play, now));
+        play.potions.main.buy = false;
+        assert!(!wants_potion(&gs.character, &large, 10, &play, now));
+        play.potions.main.buy = true;
         let mut item = weapon(&gs, 1, 2);
         item.typ = ItemType::Potion(large);
         gs.character.inventory.backpack.fill(None);
         gs.character.inventory.backpack[0] = Some(item.clone());
-        assert!(!wants_potion(&gs.character, &large, &play, now));
+        assert!(!wants_potion(&gs.character, &large, 10, &play, now));
 
         // Wanted ones are never sold, the others only with the switch.
-        play.potion_sell = true;
+        play.potions.main.sell = true;
+        play.potions.side1.sell = true;
         assert!(!is_spare_potion(&gs.character, &item, &play));
         item.typ = ItemType::Potion(potion(PotionType::Strength, PotionSize::Large));
         assert!(is_spare_potion(&gs.character, &item, &play));
-        play.potion_sell = false;
+        play.potions.side1.sell = false;
         assert!(!is_spare_potion(&gs.character, &item, &play));
     }
 
