@@ -1,9 +1,10 @@
 //! Quests, expeditions and the city guard.
-use super::{act, arena, is_night, nothing, Decision, Memory, Module};
+use super::{act, arena, is_night, night_left, nothing, Decision, Memory, Module};
 use crate::{
     config::Config,
     mushrooms::Spend,
-    settings::{Goal, Loot, Settings},
+    settings::{Goal, Loot, PathPart, QuestRule, Settings},
+    today,
 };
 use chrono::{DateTime, Duration, Local, Timelike};
 use sf_api::{
@@ -21,8 +22,21 @@ use sf_api::{
 /// Taken from another bot (Dejwwik/SFgame_bot), no official source found.
 const GUARD_LEVEL: u16 = 12;
 
-fn glass_pays(gs: &GameState, cfg: &Config, until: DateTime<Local>, now: DateTime<Local>) -> bool {
+fn glass_pays(
+    gs: &GameState,
+    cfg: &Config,
+    mem: &Memory,
+    until: DateTime<Local>,
+    now: DateTime<Local>,
+) -> bool {
+    let here = match gs.tavern.current_action {
+        CurrentAction::Quest { .. } => cfg.play.glass_quests,
+        _ => cfg.play.glass_expeditions,
+    };
+    let most = cfg.play.glass_per_day;
     cfg.play.use_glasses
+        && here
+        && (most == 0 || mem.today.times(today::GLASS) < most)
         && gs.tavern.quicksand_glasses > cfg.play.glass_reserve
         && (until - now).num_seconds() > i64::from(cfg.play.glass_min_secs)
 }
@@ -62,7 +76,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         CurrentAction::Quest { busy_until, .. } => {
             if busy_until <= now {
                 act("Finish the quest", Command::FinishQuest { skip: None })
-            } else if glass_pays(gs, cfg, busy_until, now) {
+            } else if glass_pays(gs, cfg, mem, busy_until, now) {
                 act(
                     "Finish the quest with an hourglass",
                     Command::FinishQuest {
@@ -81,7 +95,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             }
         }
         CurrentAction::Expedition => match gs.tavern.expeditions.active() {
-            Some(e) => expedition_step(gs, cfg, e, now),
+            Some(e) => expedition_step(gs, cfg, mem, e, now),
             None if gs.tavern.is_idle() => idle(gs, cfg, mem, now),
             // Seen live: after the last timer the server still calls us busy,
             // although sf-api says nothing has to be sent.
@@ -91,7 +105,13 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     }
 }
 
-fn expedition_step(gs: &GameState, cfg: &Config, e: &Expedition, now: DateTime<Local>) -> Decision {
+fn expedition_step(
+    gs: &GameState,
+    cfg: &Config,
+    mem: &Memory,
+    e: &Expedition,
+    now: DateTime<Local>,
+) -> Decision {
     match e.current_stage() {
         ExpeditionStage::Boss(b) => act(
             format!("Fight expedition boss {}", b.id),
@@ -116,7 +136,12 @@ fn expedition_step(gs: &GameState, cfg: &Config, e: &Expedition, now: DateTime<L
             None => Decision::Halt("expedition offers no rewards".into()),
         },
         ExpeditionStage::Encounters(list) => {
-            match best_encounter(&list, e, cfg.play.goal) {
+            let pick = if cfg.play.expedition_by_list {
+                listed_encounter(&list, e, &cfg.play.expedition_path)
+            } else {
+                best_encounter(&list, e, cfg.play.goal)
+            };
+            match pick {
                 Some(pos) => {
                     act(
                         {
@@ -137,7 +162,7 @@ fn expedition_step(gs: &GameState, cfg: &Config, e: &Expedition, now: DateTime<L
             }
         }
         ExpeditionStage::Waiting { busy_until, .. } => {
-            if glass_pays(gs, cfg, busy_until, now) {
+            if glass_pays(gs, cfg, mem, busy_until, now) {
                 act(
                     "Skip the expedition wait with an hourglass",
                     Command::ExpeditionSkipWait {
@@ -243,6 +268,31 @@ pub fn best_encounter(list: &[ExpeditionEncounter], e: &Expedition, goal: Goal) 
         .max_by(|a, b| value(&list[*a]).total_cmp(&value(&list[*b])))
 }
 
+/// The first kind of the list that is on the way. Within a kind the most
+/// heroism wins.
+fn listed_encounter(
+    list: &[ExpeditionEncounter],
+    e: &Expedition,
+    path: &[PathPart],
+) -> Option<usize> {
+    let held = |t: ExpeditionThing| e.items.iter().flatten().any(|i| *i == t);
+    let fits = |o: &ExpeditionEncounter, part: &PathPart| match part {
+        PathPart::Target => o.typ == e.target_thing && e.target_current < e.target_amount,
+        PathPart::Bounty => o.typ.is_bounty_for().is_some() && !held(o.typ),
+        PathPart::Chest => match o.typ {
+            ExpeditionThing::Suitcase => held(ExpeditionThing::Key),
+            ExpeditionThing::Key => !held(ExpeditionThing::Key),
+            _ => false,
+        },
+        PathPart::Heroism => true,
+    };
+    path.iter().find_map(|part| {
+        (0..list.len())
+            .filter(|i| list[*i].typ != ExpeditionThing::Unknown && fits(&list[*i], part))
+            .max_by_key(|i| list[*i].heroism)
+    })
+}
+
 /// Both offers give the same total reward (official FAQ, article 237), so the
 /// cheaper one is better for every goal. Eggs and daily tasks come first.
 pub fn best_expedition(list: &[AvailableExpedition], thirst: u32) -> Option<usize> {
@@ -256,7 +306,18 @@ pub fn best_expedition(list: &[AvailableExpedition], thirst: u32) -> Option<usiz
         })
 }
 
-pub fn best_quest(quests: &[Quest; 3], thirst: u32, free_slot: bool, goal: Goal) -> Option<usize> {
+pub fn best_quest(
+    quests: &[Quest; 3],
+    thirst: u32,
+    free_slot: bool,
+    rule: QuestRule,
+    goal: Goal,
+) -> Option<usize> {
+    let goal = match rule {
+        QuestRule::Xp => Goal::Xp,
+        QuestRule::Gold => Goal::Gold,
+        QuestRule::Goal | QuestRule::Short => goal,
+    };
     // Gain per second of thirst.
     let xp = |i: usize| f64::from(quests[i].base_experience) / f64::from(quests[i].base_length);
     let gold = |i: usize| f64::from(quests[i].base_silver) / f64::from(quests[i].base_length);
@@ -267,6 +328,9 @@ pub fn best_quest(quests: &[Quest; 3], thirst: u32, free_slot: bool, goal: Goal)
             q.base_length > 0 && q.base_length <= thirst && (q.item.is_none() || free_slot)
         })
         .collect();
+    if rule == QuestRule::Short {
+        return possible.into_iter().min_by_key(|i| quests[*i].base_length);
+    }
     let best = |f: &dyn Fn(usize) -> f64| {
         possible
             .iter()
@@ -294,8 +358,7 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
         if !(cfg.play.guard && cfg.play.guard_night) {
             return nothing("night break");
         }
-        let left = (cfg.sleep_to_hour + 24 - now.hour()) % 24;
-        let hours = left.clamp(1, 10) as u8;
+        let hours = night_left(cfg, now).clamp(1, 10) as u8;
         return act(
             format!("City guard for the night, {hours} h"),
             Command::StartWork { hours },
@@ -322,7 +385,13 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
             }
         }
         AvailableTasks::Quests(quests) => {
-            if let Some(quest_pos) = best_quest(quests, thirst, free_slot, cfg.play.goal) {
+            if let Some(quest_pos) = best_quest(
+                quests,
+                thirst,
+                free_slot,
+                cfg.play.quest_rule,
+                cfg.play.goal,
+            ) {
                 let q = &quests[quest_pos];
                 return act(
                     format!(
@@ -348,6 +417,9 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
     }
     if !cfg.play.guard {
         return nothing("nothing to start, the city guard is switched off");
+    }
+    if !cfg.play.may_guard(now.hour()) {
+        return nothing("no city guard at this hour");
     }
     // Working blocks the arena, so finish the XP fights first.
     if cfg.play.arena && !mem.disabled.contains(&Module::Arena) {
@@ -405,14 +477,63 @@ mod tests {
     fn quest_choice_respects_priority_thirst_and_backpack() {
         let q = state().tavern.quests;
         use Goal::*;
-        assert_eq!(best_quest(&q, 6000, true, Xp), Some(1));
-        assert_eq!(best_quest(&q, 6000, true, Gold), Some(2));
+        assert_eq!(best_quest(&q, 6000, true, QuestRule::Goal, Xp), Some(1));
+        assert_eq!(best_quest(&q, 6000, true, QuestRule::Goal, Gold), Some(2));
         // Quest 3 has by far the most silver per second, quest 1 is good in both.
-        assert_eq!(best_quest(&q, 6000, true, Balanced), Some(2));
-        assert_eq!(best_quest(&q, 6000, false, Balanced), Some(0));
+        assert_eq!(
+            best_quest(&q, 6000, true, QuestRule::Goal, Balanced),
+            Some(2)
+        );
+        assert_eq!(
+            best_quest(&q, 6000, false, QuestRule::Goal, Balanced),
+            Some(0)
+        );
         // Quest 3 drops an item.
-        assert_eq!(best_quest(&q, 6000, false, Gold), Some(0));
-        assert_eq!(best_quest(&q, 10, true, Xp), None);
+        assert_eq!(best_quest(&q, 6000, false, QuestRule::Goal, Gold), Some(0));
+        assert_eq!(best_quest(&q, 10, true, QuestRule::Goal, Xp), None);
+        // The rule of the quests wins over the goal.
+        assert_eq!(best_quest(&q, 6000, true, QuestRule::Gold, Xp), Some(2));
+        assert_eq!(best_quest(&q, 6000, true, QuestRule::Short, Gold), Some(1));
+    }
+
+    #[test]
+    fn the_list_decides_the_way_if_the_user_wants_that() {
+        use ExpeditionThing::*;
+        let e = |typ, heroism| ExpeditionEncounter { typ, heroism };
+        let mut trip = Expedition::default();
+        trip.target_thing = Dragon;
+        trip.target_amount = 1;
+        let list = [e(Key, 0), e(Dragon, 1), e(Socks, 5), e(DummyBounty, 0)];
+        let pick = |trip: &Expedition, path: &[PathPart]| listed_encounter(&list, trip, path);
+        use PathPart::*;
+        assert_eq!(pick(&trip, &[Target, Heroism]), Some(1));
+        assert_eq!(pick(&trip, &[Chest, Target]), Some(0));
+        assert_eq!(pick(&trip, &[PathPart::Bounty, Target]), Some(3));
+        assert_eq!(pick(&trip, &[Heroism, Target]), Some(2));
+        trip.target_current = 1;
+        trip.items[0] = Some(Key);
+        assert_eq!(pick(&trip, &[Target, Chest, Heroism]), Some(2));
+    }
+
+    #[test]
+    fn hourglasses_have_a_limit_per_day() {
+        let (mut gs, mut cfg, mut mem, now) = (state(), cfg(), Memory::default(), Local::now());
+        let end = now + Duration::minutes(5);
+        gs.tavern.quicksand_glasses = 9;
+        gs.tavern.current_action = CurrentAction::Quest {
+            quest_idx: 0,
+            busy_until: end,
+        };
+        assert!(glass_pays(&gs, &cfg, &mem, end, now));
+        cfg.play.glass_per_day = 1;
+        mem.today.note(&Command::FinishQuest {
+            skip: Some(TimeSkip::Glass),
+        });
+        assert!(!glass_pays(&gs, &cfg, &mem, end, now));
+        cfg.play.glass_per_day = 2;
+        assert!(glass_pays(&gs, &cfg, &mem, end, now));
+        cfg.play.glass_quests = false;
+        assert!(!glass_pays(&gs, &cfg, &mem, end, now));
     }
 
     #[test]
@@ -574,11 +695,11 @@ mod tests {
         let (mut gs, mut cfg, now) = (state(), cfg(), Local::now());
         gs.tavern.quicksand_glasses = 5;
         let until = now + Duration::seconds(300);
-        assert!(glass_pays(&gs, &cfg, until, now));
+        assert!(glass_pays(&gs, &cfg, &Memory::default(), until, now));
         cfg.play.glass_reserve = 5;
-        assert!(!glass_pays(&gs, &cfg, until, now));
+        assert!(!glass_pays(&gs, &cfg, &Memory::default(), until, now));
         cfg.play.glass_reserve = 4;
         cfg.play.glass_min_secs = 300;
-        assert!(!glass_pays(&gs, &cfg, until, now));
+        assert!(!glass_pays(&gs, &cfg, &Memory::default(), until, now));
     }
 }

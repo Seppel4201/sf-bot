@@ -26,18 +26,20 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     if matches!(me.guild_rank, GuildRank::Invited) {
         return nothing("not in a guild, the bot never joins one");
     }
-    if play.guild_battles {
+    if play.guild_defence || play.guild_attack {
         use BattlesJoined::*;
         let soon = |b: &Option<sf_api::gamestate::guild::PlanedBattle>| {
             b.as_ref().is_some_and(|b| b.date > now)
         };
-        if soon(&g.defending)
+        if play.guild_defence
+            && soon(&g.defending)
             && !matches!(me.battles_joined, Some(Defense | Both))
             && !mem.refused(&Command::GuildJoinDefense)
         {
             return act("Join the guild defence", Command::GuildJoinDefense);
         }
-        if soon(&g.attacking)
+        if play.guild_attack
+            && soon(&g.attacking)
             && !matches!(me.battles_joined, Some(Attack | Both))
             && !mem.refused(&Command::GuildJoinAttack)
         {

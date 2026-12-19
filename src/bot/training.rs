@@ -1,6 +1,6 @@
 //! Buys the attribute that is furthest below its target share.
 use super::{act, nothing, Decision};
-use crate::config::Config;
+use crate::{config::Config, settings::Settings};
 use sf_api::{
     command::{AttributeType, Command},
     gamestate::GameState,
@@ -31,21 +31,39 @@ pub fn cost(n: u32) -> u64 {
 pub fn decide(gs: &GameState, cfg: &Config) -> Decision {
     let c = &gs.character;
     let p = &cfg.play;
-    let wanted = [
-        (c.class.main_attribute(), p.train_main),
-        (AttributeType::Constitution, p.train_constitution),
-        (AttributeType::Luck, p.train_luck),
+    let names = Settings::attributes(c.class);
+    let shares = [
+        p.train_main,
+        p.train_constitution,
+        p.train_luck,
+        p.train_side1,
+        p.train_side2,
     ];
-    let total: u32 = wanted.iter().map(|(a, _)| c.attribute_basis[*a]).sum();
+    let wanted = names.into_iter().zip(shares).filter(|w| w.1 > 0);
+    let total: u32 = wanted.clone().map(|(a, _)| c.attribute_basis[a]).sum();
     let gap = |(a, share): &(AttributeType, u8)| {
         f32::from(*share) / 100.0 - c.attribute_basis[*a] as f32 / total.max(1) as f32
     };
-    let Some((attribute, _)) = wanted
-        .into_iter()
-        .filter(|w| w.1 > 0)
-        .max_by(|a, b| gap(a).total_cmp(&gap(b)))
-    else {
-        return nothing("no attribute");
+    let allowed = |a: AttributeType| {
+        let dear = p.train_max_price > 0 && cost(c.attribute_times_bought[a]) > p.train_max_price;
+        let lucky = a == AttributeType::Luck
+            && p.train_luck_max > 0
+            && c.attribute_basis[a] >= p.train_luck_max;
+        !dear && !lucky
+    };
+    let con = AttributeType::Constitution;
+    let weak = u64::from(c.attribute_basis[con]) * 100
+        < u64::from(c.attribute_basis[names[0]]) * u64::from(p.train_constitution_min);
+    let next = if weak && allowed(con) {
+        Some(con)
+    } else {
+        wanted
+            .filter(|w| allowed(w.0))
+            .max_by(|a, b| gap(a).total_cmp(&gap(b)))
+            .map(|w| w.0)
+    };
+    let Some(attribute) = next else {
+        return nothing("every attribute is at its limit");
     };
     let price = cost(c.attribute_times_bought[attribute]);
     if c.silver < price + p.silver_reserve {
@@ -115,5 +133,49 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn limits_for_price_luck_and_constitution() {
+        let gs = state();
+        let trained = |change: fn(&mut Settings)| {
+            let mut cfg = cfg();
+            change(&mut cfg.play);
+            match decide(&gs, &cfg) {
+                Decision::Do(a) => match a.command {
+                    Command::IncreaseAttribute { attribute, .. } => Some(attribute),
+                    _ => None,
+                },
+                _ => None,
+            }
+        };
+        use AttributeType::*;
+        assert_eq!(trained(|_| ()), Some(Dexterity));
+        assert_eq!(trained(|p| p.train_max_price = 24), None);
+        assert_eq!(
+            trained(|p| p.train_constitution_min = 300),
+            Some(Constitution)
+        );
+        assert_eq!(
+            trained(|p| (p.train_main, p.train_constitution, p.train_luck) = (0, 0, 100)),
+            Some(Luck)
+        );
+        assert_eq!(
+            trained(|p| {
+                (p.train_main, p.train_constitution, p.train_luck) = (0, 0, 100);
+                p.train_luck_max = 1;
+            }),
+            None
+        );
+        // A plague doctor fights with dexterity, so strength is the first other one.
+        assert_eq!(
+            trained(|p| (
+                p.train_main,
+                p.train_constitution,
+                p.train_luck,
+                p.train_side1
+            ) = (0, 0, 0, 100)),
+            Some(Strength)
+        );
     }
 }

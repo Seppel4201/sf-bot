@@ -62,6 +62,7 @@ input:invalid{border-color:var(--bad)}
 .sort{list-style:none;margin:0;padding:0}.sort li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:3px 0}
 .btn.small{min-height:30px;padding:2px 10px;font-size:13px}
 .mushbox{border:2px solid var(--bad);border-radius:8px;padding:4px 16px 8px;margin:22px 0}.mushbox h3{margin-top:12px;color:var(--bad)}
+.several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
 .save{position:sticky;bottom:-48px;background:var(--bg);padding:12px 0;align-items:center}
 .tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
 .tools label{font-size:13px;color:var(--dim)}.tools input{display:block;width:130px}
@@ -260,6 +261,7 @@ const FEATURES=[
 
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
 const PCT={min:0,max:100};
+const GEM={best:'Der wertvollste',main:'Hauptattribut',constitution:'Ausdauer',luck:'Glück'};
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
 autoplay:['Beim Autostart mitspielen','Nur wichtig, wenn du den Bot mit den Vorlagen aus dem Ordner „autostart“ startest','bool'],
@@ -267,40 +269,74 @@ order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
 use_glasses:['Sanduhren nutzen','Überspringt Wartezeiten von Quests und Expeditionen','bool'],
 glass_min_secs:['Sanduhr erst ab (Sekunden)','Kürzere Wartezeiten wartet der Bot ab','int',{min:0,max:3600}],
 glass_reserve:['Sanduhren aufheben','So viele bleiben immer übrig','int',{min:0,max:100000}],
+glass_per_day:['Sanduhren am Tag','0 heißt ohne Limit','int',{min:0,max:1000}],
+glass_quests:['Sanduhren für Quests','','bool'],glass_expeditions:['Sanduhren für Expeditionen','','bool'],
+quest_rule:['Welche Quest?','','sel',{goal:'Wie das Ziel des Charakters',xp:'Meiste Erfahrung pro Minute',gold:'Meistes Silber pro Minute',short:'Die kürzeste'}],
 quests:['Quests spielen','Ist das aus, rührt der Bot auch eine laufende Quest nicht an','bool'],
 expeditions:['Expeditionen spielen','Ist das aus, rührt der Bot auch eine laufende Expedition nicht an','bool'],
 expedition_loot:['Belohnung zur Halbzeit','Der Bot nimmt das Oberste, das angeboten wird','order',{legendary_gem:'Legendärer Edelstein',mushrooms:'Pilze',egg:'Ei',goal:'Erfahrung oder Silber, je nach Ziel'}],
+expedition_by_list:['Weg selbst festlegen','Sonst rechnet der Bot aus, welcher Weg am meisten bringt','bool'],
+expedition_path:['Was zuerst?','Gilt nur, wenn du den Weg selbst festlegst','order',{target:'Ziel der Expedition',bounty:'Kopfgeld',chest:'Schlüssel und Koffer',heroism:'Meistes Heldentum'}],
 guard:['Stadtwache','Arbeitet, wenn die Abenteuerlust verbraucht ist. Ab Level 12.','bool'],
 guard_hours:['Schicht am Tag (Stunden)','','int',{min:1,max:10}],
 guard_night:['Nachtschicht','In der Nachtpause bis zum Morgen arbeiten, höchstens 10 Stunden','bool'],
+guard_from:['Tagsüber erst ab (Uhr)','','int',{min:0,max:23}],guard_to:['Tagsüber nur bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
+play_from:['Spielt ab (Uhr)','Nur für diesen Charakter, zusätzlich zur Nachtpause','int',{min:0,max:23}],play_to:['Spielt bis (Uhr)','Gleiche Zeit heißt immer','int',{min:0,max:23}],
+max_steps:['Aktionen am Tag','Danach macht dieser Charakter bis morgen Pause. 0 heißt ohne Limit.','int',{min:0,max:100000}],
 training:['Training','Kauft Attributpunkte für Silber','bool'],
-train_main:['Hauptattribut','','pct',PCT],train_constitution:['Ausdauer','','pct',PCT],train_luck:['Glück','','pct',PCT],
+train_main:['','','pct',PCT],train_constitution:['Ausdauer','','pct',PCT],train_luck:['Glück','','pct',PCT],train_side1:['','Hilft deiner Klasse nur bei der Abwehr','pct',PCT],train_side2:['','Hilft deiner Klasse nur bei der Abwehr','pct',PCT],
+train_max_price:['Höchstpreis pro Punkt (Silber)','Was teurer ist, lässt der Bot aus. 0 heißt ohne Limit.','int',{min:0,max:1e12}],
+train_constitution_min:['Ausdauer mindestens (% vom Hauptattribut)','Liegt sie darunter, kommt sie zuerst dran. 0 heißt aus.','int',{min:0,max:300}],
+train_luck_max:['Glück höchstens bis','0 heißt ohne Limit','int',{min:0,max:1e6}],
 silver_reserve_pct:['Silber-Reserve (Anteil)','So viel vom höchsten Silberstand des Tages bleibt liegen. 50 % heißt: höchstens die Hälfte wird ausgegeben. 0 % gibt alles aus.','pct',PCT],
 silver_reserve:['Silber-Reserve (fester Betrag)','Bleibt auch liegen. Es gilt immer der größere der beiden Werte.','int',{min:0,max:1e12}],
 items:['Rucksack verwalten','Schalter für Anlegen, Verkaufen und Trinken','bool'],
 equip_items:['Bessere Items anlegen','','bool'],
 sell_items:['Schlechtere Items verkaufen','Getragene Items und solche mit legendärem Stein verkauft der Bot nie','bool'],
-protect_epics:['Epische und legendäre Items schützen','Nie verkaufen, opfern oder in den Kessel werfen','bool'],protect_gems:['Items mit Edelstein schützen','Dasselbe für jedes Item, in dem ein Stein steckt. Kann den Rucksack füllen.','bool'],
+protect_legendary:['Legendäre Items schützen','','bool'],protect_enchanted:['Verzauberte Items schützen','','bool'],
+protect_epics:['Epische Items schützen','Nie verkaufen, opfern oder in den Kessel werfen','bool'],protect_gems:['Items mit Edelstein schützen','Dasselbe für jedes Item, in dem ein Stein steckt. Kann den Rucksack füllen.','bool'],
 item_constitution:['Wert von Ausdauer','Im Vergleich zu einem Punkt Hauptattribut','pct',PCT],item_luck:['Wert von Glück','','pct',PCT],item_armor:['Wert von Rüstung','','pct',PCT],
+item_damage:['Wert von Waffenschaden','100 % heißt doppelter mittlerer Schaden','pct',PCT],item_side1:['','','pct',PCT],item_side2:['','','pct',PCT],
+equip_skip:['Diese Plätze nie anfassen','Hier wechselst nur du','set',SLOT],
+equip_min_gain:['Nur anlegen, wenn besser um mindestens','','pct',PCT],
+equip_over_gem:['Auch Items mit seltenem Stein ersetzen','Das alte Item kommt in den Rucksack und wird nie verkauft','bool'],
+never_sell:['Nie verkaufen','Alles für diese Plätze bleibt im Rucksack','set',SLOT],
+keep_for:['Für Begleiter aufheben','Items, die für sie besser sind als ihre jetzigen. Anlegen musst du sie selbst.','set',{Warrior:'Bert (Krieger)',Mage:'Mark (Magier)',Scout:'Kunigunde (Kundschafterin)'}],
 buy_items:['Im Laden kaufen','Nur Angebote ohne Pilzpreis, die mehr bringen als Training','bool'],
 buy_gear:['Ausrüstung kaufen','Nur wenn der Bot Items auch anlegen darf','bool'],
 buy_potions:['Tränke kaufen','Nur die Sorten, die auf der Seite Tränke an sind','bool'],
-drink_potions:['Tränke trinken','Ersetzt nie einen stärkeren Trank','bool'],
-potion_main:['Trank für das Hauptattribut','','bool'],potion_constitution:['Trank für Ausdauer','','bool'],potion_luck:['Trank für Glück','','bool'],
+shop_weapon:['Im Waffenladen','','bool'],shop_magic:['Im Zauberladen','','bool'],
+buy_max_share:['Ein Kauf kostet höchstens','Anteil am Silber, das gerade da ist','pct',{min:1,max:100}],
+buy_min_gain:['Ausrüstung nur, wenn besser um mindestens','','pct',PCT],
+drink_potions:['Tränke trinken','Höchstens drei wirken gleichzeitig. Ersetzt nie einen stärkeren.','bool'],
+potion_main:['','','bool'],potion_constitution:['Ausdauer','','bool'],potion_life:['Ewiges Leben','Mehr Lebenspunkte','bool'],potion_luck:['Glück','','bool'],potion_side1:['','Bringt deiner Klasse wenig','bool'],potion_side2:['','Bringt deiner Klasse wenig','bool'],
+potion_min_size:['Kleinste Größe','Kleinere rührt der Bot nicht an','sel',{small:'Klein',medium:'Mittel',large:'Groß'}],
+potion_replace:['Kleineren Trank ersetzen','Ein größerer derselben Sorte darf einen kleineren verdrängen','bool'],
+potion_stock:['Vorrat im Rucksack','So viele pro Sorte kauft der Bot im Voraus','int',{min:0,max:10}],
+potion_max_price:['Höchstpreis pro Trank (Silber)','0 heißt ohne Limit. Für Pilze kauft der Bot nie Tränke.','int',{min:0,max:1e12}],
+potion_sell:['Andere Tränke verkaufen','Alle Sorten und Größen, die hier aus sind. Sonst bleiben sie liegen.','bool'],
 gems:['Edelsteine verwalten','Setzt Steine in leere Sockel, volle fasst er nie an','bool'],
 extract_gems:['Seltene Steine retten','Der Schmied holt sie aus ersetzten Items. Das Item geht dabei kaputt, epische bleiben unberührt. Ab Level 90.','bool'],
 dismantle_items:['Überflüssige Items zerlegen','Beim Schmied, bringt Metall und Splitter statt Silber. Nur Items, die der Bot sonst verkaufen würde. Ab Level 90.','bool'],
 add_sockets:['Sockel hinzufügen','Für neue Items, wenn ein Stein wartet. Kostet Metall und Splitter.','bool'],
+gem_weapon:['Stein für die Waffe','','sel',GEM],gem_rest:['Stein für alle anderen Plätze','Legendäre Steine passen immer','sel',GEM],
 mount:['Reittier mieten','Verlängert, sobald das alte abgelaufen ist','bool'],
 mount_best:['Bestes Reittier für Silber','Reicht das Silber nicht, nimmt der Bot die Kuh','sel',{cow:'Kuh',horse:'Pferd'}],
+mount_renew_hours:['Vorher verlängern (Stunden)','0 heißt erst, wenn es abgelaufen ist','int',{min:0,max:336}],
 arena:['Arena','Kämpft, sobald der freie Kampf bereit ist','bool'],
-arena_fights:['Kämpfe am Tag','Nur die ersten zehn geben Erfahrung','int',{min:0,max:10}],
+arena_fights:['Kämpfe am Tag','Nur die ersten zehn geben Erfahrung','int',{min:0,max:100}],
+arena_target:['Welcher Gegner?','','sel',{safe:'Der mit der besten Siegchance',honor:'Der mit der meisten Ehre'}],
+arena_spare_guild:['Eigene Gilde verschonen','Greift keine Mitglieder deiner Gilde an','bool'],
 arena_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 scrapbook:['Sammelalbum füllen','In der Arena Gegner mit fehlenden Items bevorzugen. Ab Level 10.','bool'],
 scrapbook_min_chance:['Bevorzugen ab Siegchance','Darunter zählt nur die Siegchance','pct',PCT],
 dungeons:['Dungeons','','bool'],dungeons_light:['Lichtwelt','','bool'],dungeons_shadow:['Schattenwelt','','bool'],
 dungeon_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
-dungeon_pause:['Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine Dungeons und kein Turm, danach alle auf einmal. Anleitungen aus der Community raten zu einem Start bei 360 bis 390 und einem Ende bei 450 bis 480. Das dauert über ein Jahr.','bool'],
+shadow_min_chance:['Schattenwelt ab Siegchance','','pct',PCT],
+dungeon_by_list:['Reihenfolge selbst festlegen','Sonst nimmt der Bot den Kampf mit der besten Siegchance','bool'],
+dungeon_order:['Was zuerst?','Gilt nur, wenn du die Reihenfolge selbst festlegst','order',{light:'Lichtwelt',shadow:'Schattenwelt',tower:'Turm'}],
+dungeon_pause_shadow:['Pause gilt auch für die Schattenwelt','','bool'],dungeon_pause_tower:['Pause gilt auch für den Turm','','bool'],
+dungeon_pause:['Dungeon-Pause','Taktik zum Leveln: in diesem Levelbereich keine Dungeons, danach alle auf einmal. Anleitungen aus der Community raten zu einem Start bei 360 bis 390 und einem Ende bei 450 bis 480. Das dauert über ein Jahr.','bool'],
 dungeon_pause_from:['Pause ab Level','','int',{min:1,max:1000}],dungeon_pause_to:['Pause bis Level','','int',{min:1,max:1000}],
 tower:['Turm','Teilt sich den freien Kampf mit den Dungeons','bool'],tower_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 portal:['Portal','Ein freier Kampf am Tag','bool'],
@@ -315,6 +351,8 @@ fortress_units:['Verteidiger ausbilden','Bogenschützen und Magier','bool'],
 fortress_soldiers:['Soldaten ausbilden','Soldaten greifen nur an, deshalb ist das zu Beginn aus','bool'],
 fortress_unit_upgrades:['Einheiten verbessern','Braucht die Schmiede der Festung','bool'],
 fortress_save:['Für das nächste Gebäude sparen','Mine, Einheiten und Halle lassen Holz, Stein und Silber dafür übrig','bool'],
+fortress_keep_wood:['Holz aufheben','So viel bleibt immer übrig','int',{min:0,max:1e9}],fortress_keep_stone:['Stein aufheben','So viel bleibt immer übrig','int',{min:0,max:1e9}],
+fortress_archers:['Bogenschützen höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],fortress_magicians:['Magier höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],fortress_soldiers_max:['Soldaten höchstens','0 heißt so viele wie möglich','int',{min:0,max:65535}],
 fortress_hall:['Halle der Ritter ausbauen','Nur mit Gilde. Kostet dieselben Rohstoffe wie die Gebäude.','bool'],
 underworld:['Unterwelt','Sammeln, bauen und Helden anlocken. Braucht Turm und Edelsteinmine.','bool'],
 underworld_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
@@ -324,21 +362,25 @@ underworld_order:['Baureihenfolge','Kein Gebäude kann höher sein als das Herz 
 underworld_save:['Für das nächste Gebäude sparen','Einheiten lassen Seelen und Silber dafür übrig','bool'],
 underworld_units:['Einheiten verbessern','Solange ein Gebäude im Bau ist, damit die Gebäude zuerst Seelen bekommen','bool'],
 underworld_lure:['Helden anlocken','Bis zu fünf am Tag. Nur der Vorschlag des Spiels und nur, wenn er nicht stärker als deine beste Einheit ist.','bool'],
+underworld_lures:['Helden am Tag','','int',{min:0,max:5}],underworld_keep_souls:['Seelen aufheben','So viele bleiben immer übrig','int',{min:0,max:1e9}],
+underworld_unit_order:['Welche Einheit zuerst?','','order',{Keeper:'Hüter',Troll:'Trolle',Goblin:'Goblins'}],
 pets:['Haustiere','Ab Level 75','bool'],
-pets_feed:['Füttern','Bis zu drei Früchte am Tag pro Tier','bool'],
+pets_feed:['Füttern','','bool'],pets_fruits:['Früchte am Tag pro Tier','','int',{min:1,max:3}],
+pets_order:['Welches Element zuerst?','Wer oben steht, wird zuerst gefüttert','order',ELEM],
 pets_focus:['Wer bekommt die Früchte?','','sel',{strongest:'Das stärkste Tier',even:'Alle gleichmäßig'}],
 pets_explore:['Habitate erkunden','Schickt das Tier mit der besten Siegchance','bool'],
 pets_min_chance:['Erkunden ab Siegchance','','pct',PCT],
 pets_arena:['Haustier-Kämpfe','Einer am Tag pro Element. Die Siegchance lässt sich nicht berechnen.','bool'],
 guild:['Gilde','Macht nur mit. Der Bot tritt nie einer Gilde bei, schreibt nichts und startet keine Angriffe.','bool'],
-guild_battles:['Bei Gildenkämpfen anmelden','Verteidigung, Angriff und Raubzug, wenn sie schon geplant sind','bool'],
+guild_defence:['Zur Verteidigung anmelden','Wenn die Gilde angegriffen wird','bool'],guild_attack:['Zu Angriff und Raubzug anmelden','Nur, wenn die Gilde ihn schon geplant hat','bool'],
 guild_portal:['Gildenportal','Ein Kampf am Tag, ab Level 99','bool'],
 guild_hydra:['Hydra','Nur mit freiem Kampf','bool'],
 witch:['Hexe','Ab Level 66','bool'],
 witch_cauldron:['Kessel füllen','Nur mit Items, die der Bot sonst verkaufen würde','bool'],
 witch_enchant:['Items verzaubern','Kostet Silber, die Reserve bleibt','bool'],
 witch_epic_only:['Nur epische und legendäre verzaubern','Beim Wechsel des Items geht die Verzauberung verloren','bool'],
-toilet:['Arkane Toilette','Opfert täglich ein Item, das der Bot sonst verkaufen würde, und spült, wenn sie voll ist. Ab Level 100.','bool'],
+witch_max_price:['Höchstpreis pro Zauber (Silber)','0 heißt ohne Limit','int',{min:0,max:1e12}],
+toilet:['Arkane Toilette','Ab Level 100','bool'],toilet_drop:['Items opfern','Nur Items, die der Bot sonst verkaufen würde','bool'],toilet_flush:['Spülen, wenn sie voll ist','Bringt ein Item und braucht einen freien Platz im Rucksack','bool'],
 idle:['Arena-Manager','Ab Level 105','bool'],
 idle_upgrades:['Käufe pro Stunde','Dort gibt es immer etwas zu kaufen, das Limit hält den Bot davon ab, nur das zu tun','int',{min:0,max:60}],
 idle_sacrifice:['Opfern für Runen','Setzt den Arena-Manager zurück und bringt Runen. Deshalb ist es aus, bis du es selbst einschaltest.','bool'],
@@ -382,33 +424,40 @@ underworld_finishes:N('Unterwelt: Bau sofort beenden','1 Pilz je angefangene 10 
 finish_max:['Sofort beenden höchstens für (Pilze)','Teurere Bauten wartet der Bot ab','int',{min:1,max:100}],
 mount:['Reittier für Pilze','Tiger: 1 Pilz und 1.000 Silber. Drache: 25 Pilze.','sel',{no:'Keins, nur für Silber',tiger:'Tiger',dragon:'Drache'}]};
 // The control pages: area, main switch, more settings, mushroom settings.
+// A # starts a section, a ~ marks what only the detailed view shows.
+const SILVER=['#Silber-Reserve','silver_reserve_pct','~silver_reserve'];
+const GLASS=['~glass_min_secs','~glass_per_day','~glass_reserve'];
 const PAGE_OF={
-quests:{title:'Quests',area:'Tavern',keys:['quests','goal','use_glasses','glass_min_secs','glass_reserve']},
-expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','expedition_loot','use_glasses','glass_min_secs','glass_reserve']},
-guard:{title:'Stadtwache',area:'Tavern',keys:['guard','guard_hours','guard_night']},
-arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance']},
+quests:{title:'Quests',area:'Tavern',keys:['quests','goal','~quest_rule','#Sanduhren','use_glasses','~glass_quests',...GLASS]},
+expeditions:{title:'Expeditionen',area:'Tavern',keys:['expeditions','goal','expedition_loot','~expedition_by_list','~expedition_path','#Sanduhren','use_glasses','~glass_expeditions',...GLASS]},
+guard:{title:'Stadtwache',area:'Tavern',keys:['guard','guard_hours','guard_night','~guard_from','~guard_to']},
+arena:{title:'Arena',area:'Arena',keys:['arena','arena_fights','arena_min_chance','~arena_target','~arena_spare_guild']},
 scrapbook:{title:'Sammelalbum',area:'Arena',keys:['scrapbook','scrapbook_min_chance']},
-dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','dungeons_shadow','dungeon_min_chance','dungeon_pause','dungeon_pause_from','dungeon_pause_to']},
+dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','dungeon_min_chance','dungeons_shadow','shadow_min_chance','~dungeon_by_list','~dungeon_order','#Dungeon-Pause','dungeon_pause','~dungeon_pause_from','~dungeon_pause_to','~dungeon_pause_shadow','~dungeon_pause_tower']},
 tower:{title:'Turm',area:'Dungeons',keys:['tower','tower_min_chance']},
 portal:{title:'Portal',area:'Dungeons',keys:['portal']},
-stats:{title:'Werte und Training',area:'Training',keys:['training','train_main','train_constitution','train_luck','silver_reserve_pct','silver_reserve']},
-gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','protect_epics','protect_gems','item_constitution','item_luck','item_armor']},
-shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','silver_reserve_pct','silver_reserve']},
-potions:{title:'Tränke',area:'Items',keys:['drink_potions','potion_main','potion_constitution','potion_luck']},
-gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items']},
-mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best']},
+stats:{title:'Werte und Training',area:'Training',keys:['training','#Verteilung','train_main','train_constitution','train_luck','~train_side1','~train_side2',...SILVER,'#Grenzen','~train_max_price','~train_constitution_min','~train_luck_max']},
+gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_side1','~item_side2']},
+shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','~shop_weapon','~shop_magic','#Preis und Nutzen','~buy_min_gain','~buy_max_share','~potion_max_price',...SILVER]},
+potions:{title:'Tränke',area:'Items',keys:['drink_potions','#Welche Sorten?','potion_main','potion_constitution','potion_life','potion_luck','potion_side1','potion_side2','#Größe, Kauf und Vorrat','potion_min_size','~potion_replace','buy_potions','~potion_max_price','~potion_stock','potion_sell']},
+gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
+mount:{title:'Reittier',area:'Mount',keys:['mount','mount_best','~mount_renew_hours']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','hellevator_reserve']},
-worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','world_boss_reserve']},
-fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','fortress_collect_pct','fortress_build','fortress_order','fortress_gems','fortress_units','fortress_soldiers','fortress_unit_upgrades','fortress_hall','fortress_save','silver_reserve_pct','silver_reserve']},
-underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','underworld_collect_pct','underworld_thirst','underworld_build','underworld_order','underworld_units','underworld_save','underworld_lure','silver_reserve_pct','silver_reserve']},
-pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_feed','pets_focus','pets_explore','pets_min_chance','pets_arena']},
-guild:{title:'Gilde',area:'Guild',keys:['guild','guild_battles','guild_portal','guild_hydra']},
-witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','silver_reserve_pct','silver_reserve']},
-toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet']},
-idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_upgrades','idle_sacrifice','idle_sacrifice_pct']}};
-const SPLIT=['train_main','train_constitution','train_luck'];
+worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','~world_boss_reserve']},
+fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','fortress_unit_upgrades',...SILVER]},
+underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','#Gebäude','underworld_build','underworld_order','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
+pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_order']},
+guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','guild_portal','guild_hydra']},
+witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_max_price',...SILVER]},
+toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet','toilet_drop','toilet_flush']},
+idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_upgrades','idle_sacrifice','~idle_sacrifice_pct']}};
+const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~max_steps'];
+// The attribute a class fights with, and the two it does not need. As in settings.rs.
+const mainOf=c=>/^(Warrior|BattleMage|Berserker|Paladin|BloodWeaver)$/.test(c)?'Strength':/^(Scout|Assassin|DemonHunter|PlagueDoctor)$/.test(c)?'Dexterity':'Intelligence';
+const titleOf=(k,t,cls)=>{const m=mainOf(cls),side=['Strength','Dexterity','Intelligence'].filter(a=>a!==m);return/_main$/.test(k)?[ATTR[m],' ','(Hauptattribut)']:/_side[12]$/.test(k)?ATTR[side[k.slice(-1)-1]]:t};
+const SPLIT=['train_main','train_constitution','train_luck','train_side1','train_side2'];
 // A list to sort with buttons, works with the keyboard too.
 function sorter(key,names,start,off,changed){
   const box=h('ol',{className:'sort',id:'set_'+key});let now=start;
@@ -421,20 +470,30 @@ const untested=k=>S.experimental.includes(k)&&h('i',{className:'exp'},'Experimen
 const preview=key=>{const box=h('p',{className:'note',id:'preview'},'Lade …');
   fetch(`/api/preview?character=${encodeURIComponent(S.id)}&area=${key}`,{headers:HEAD}).then(async r=>{if(!r.ok)throw Error(await r.text());const p=await r.json();box.replaceChildren(h('b',{},KIND[p.kind],': '),be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):''))}).catch(e=>box.textContent=be(e.message));
   return[h('h3',{},'Vorschau'),h('p',{className:'dim'},'Das würde der Bot hier als Nächstes tun, wenn nur dieser Bereich an ist. Berechnet aus dem gespeicherten Stand, gesendet wird nichts.'),box]};
+// Some of several, as a list of small switches.
+function several(key,names,start,off,changed){
+  const boxes=Object.entries(names).map(([x,n])=>[x,h('input',{type:'checkbox',id:`set_${key}_${x}`,checked:start.includes(x),disabled:off,oninput:changed}),n]);
+  return{el:h('div',{className:'several',id:'set_'+key},boxes.map(([x,b,n])=>h('label',{},b,h('span',{},n)))),get:()=>boxes.filter(b=>b[1].checked).map(b=>b[0]),set:v=>{for(const[x,b]of boxes)b.checked=v.includes(x)}}}
 // Builds the rows for some settings. read() gives the values back.
-function form(keys,values,off,fields=FIELD){
-  const f={},sum=h('p',{className:'dim',role:'status'});
+function form(list,values,off,fields=FIELD,cls=''){
+  const f={},sum=h('p',{className:'dim',role:'status'}),keys=[],usual=cls&&S.presets[cls].builtin;
   const changed=()=>{dirty=true;const n=document.getElementById('unsaved');if(n)n.hidden=false;total()};
-  const rows=keys.map((k,i)=>{const[t,d,kind,o={}]=fields[k],v=values[k],on={oninput:changed,id:'set_'+k,disabled:!!off};
-    if(kind==='order'){const s=sorter(k,o,v,off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'},h('span',{},t,d&&h('small',{},d)),s.el)}
+  // What differs from the preset is always visible.
+  const same=k=>!usual||JSON.stringify(values[k])===JSON.stringify(usual[k]);
+  const lastSplit=SPLIT.filter(k=>list.some(x=>x.endsWith(k))).pop();
+  const rows=list.map((mark,i)=>{
+    if(mark[0]==='#'){let n=i+1,some=false;for(;list[n]&&list[n][0]!=='#';n++)some=some||list[n][0]!=='~'||!same(list[n].slice(1));return h('h4',{className:some?'':'adv'},mark.slice(1))}
+    const adv=mark[0]==='~',k=adv?mark.slice(1):mark;keys.push(k);const hide=adv&&same(k)?' adv':'';
+    const[t0,d,kind,o={}]=fields[k],t=titleOf(k,t0,cls),v=values[k],on={oninput:changed,id:'set_'+k,disabled:!!off};
+    if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
     let el,show=null;
-    if(kind==='bool'||kind==='mush')el=h('input',{...on,type:'checkbox',checked:v,role:'switch'});
+    if(kind==='bool')el=h('input',{...on,type:'checkbox',checked:v,role:'switch'});
     else if(kind==='sel')el=h('select',on,Object.entries(o).map(([x,n])=>h('option',{value:x,selected:v===x},n)));
     else if(kind==='pct'){const out=h('output',{},v+' %');el=h('input',{...on,type:'range',...o,step:1,value:v,oninput:()=>{out.textContent=el.value+' %';changed()}});show=h('div',{className:'slide'},el,out);f[k]={get:()=>Number(el.value),set:x=>{el.value=x;out.textContent=x+' %'}}}
     else el=h('input',{...on,type:kind==='int'?'number':'text',...(kind==='int'?{...o,step:1,required:true}:{}),value:v});
     f[k]=f[k]||(el.type==='checkbox'?{get:()=>el.checked,set:x=>el.checked=x}:kind==='int'?{get:()=>Number(el.value),set:x=>el.value=x,el}:{get:()=>el.value,set:x=>el.value=x});
-    const line=h('label',{className:'row'+(kind==='mush'?' mush':'')+(i===0&&kind==='bool'?' main':'')},h('span',{},t,untested(k),d&&h('small',{},d)),show||el);
-    return k==='train_luck'?[line,sum]:line});
+    const line=h('label',{className:'row'+hide+(i===0&&kind==='bool'?' main':'')},h('span',{},t,untested(k),d&&h('small',{},d)),show||el);
+    return k===lastSplit?[line,sum]:line});
   const total=()=>{if(!f.train_luck)return;const n=SPLIT.reduce((a,k)=>a+f[k].get(),0);sum.textContent=tr(`Verteilung zusammen: ${n} %`+(n===100?'':' – muss 100 % ergeben'));sum.className=n===100?'ok':'bad';return n};
   total();
   return{rows,read:()=>Object.fromEntries(keys.map(k=>[k,f[k].get()])),
@@ -465,7 +524,7 @@ function mushrooms(){
      saved('mushrooms',{id:c.id,changes:out},'Gespeichert.')},'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
 // A page with switch, settings, buttons and below that what is going on.
 const controlPage=(id,info)=>()=>{
-  const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings);
+  const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings,false,FIELD,c.class);
   return[h('h2',{},p.title,untested(p.keys[0])),live_(),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),f.rows,
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!f.ok())return;
@@ -508,7 +567,7 @@ const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
 const quick=(id,text,on)=>button(id,text,async()=>{const c=me();if(await ask(on?`Bei ${c.name} alle Bereiche einschalten?`:`Bei ${c.name} alle Bereiche ausschalten?`))saved('characters',{ids:[c.id],settings:Object.fromEntries(S.areas.map(k=>[k,on]))},'Gespeichert.')});
 const offNow=()=>S.areas.filter(k=>!me().settings[k]);
 function play(){
-  const c=me(),cls=CLASS[c.class]||c.class,f=form(['goal','autoplay','order'],c.settings),others=S.characters.filter(x=>x.id!==c.id);
+  const c=me(),cls=CLASS[c.class]||c.class,f=form(PLAY,c.settings,false,FIELD,c.class),others=S.characters.filter(x=>x.id!==c.id);
   const from=h('select',{id:'from'},others.map(x=>h('option',{value:x.id},label(x))));
   const to=others.map(x=>h('input',{type:'checkbox',id:'to_'+x.id,value:x.id,oninput:()=>dirty=true}));
   return[h('h2',{},'Ziel und Reihenfolge'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Alles Weitere stellst du auf der Seite des jeweiligen Bereichs ein.'),live_(),
@@ -523,7 +582,7 @@ function play(){
 let presetClass=null;
 function presets(){
   const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],used=new Set();
-  const parts=[['Ziel und Reihenfolge',['goal','autoplay','order']],...Object.values(PAGE_OF).map(x=>[x.title,x.keys])].map(([t,keys])=>[t,keys.filter(x=>!used.has(x)&&used.add(x))]).map(([t,keys])=>[t,form(keys,presetOf(k))]);
+  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,x.keys])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
   return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
    h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:async e=>{if(dirty&&!await ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
    parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(([,f])=>f.ok())&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
@@ -551,7 +610,7 @@ overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),h('h2
 log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 300 Zeilen aus logs/bot.log.'),logBox(300)],
 plan:()=>[h('h2',{},'Nächste Schritte'),h('p',{className:'dim'},`Berechnet aus dem gespeicherten Stand von ${when(S.saved)}, ohne Login. Oben steht, was zuerst drankommt.`),table(['Bereich','Status','Plan'],S.plan.map(p=>[MOD[p.module]||p.module,KIND[p.kind],be(p.text)+(p.until?tr(` (bis ${when(p.until)})`):'')]))],
 settings,accounts,play,presets,mushrooms,
-stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[ATTR[a]+(a===p.main?' (Hauptattribut)':''),num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),num(p.costs[a])+' Silber']))]}),
+stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[a===p.main?[tr(ATTR[a]),' ','(Hauptattribut)'].map(x=>h('span',{},x)):ATTR[a],num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),num(p.costs[a])+' Silber']))]}),
 gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),num(i.price)]),'Der Rucksack ist leer.')]),
 gems:controlPage('gems',()=>{const legend=[...loose().map(i=>typ(i)[1]),...Object.values(C().equipment).filter(i=>i&&i.gem_slot&&i.gem_slot.Filled).map(i=>i.gem_slot.Filled)].filter(g=>g.typ==='Legendary').length;return[facts([['Legendäre Steine',num(legend)],['Im Rucksack',num(loose().length)]]),
  h('h3',{},'Sockel'),table(['Platz','Item','Stein'],gemRows()),h('h3',{},'Steine im Rucksack'),table(['Stein'],loose().map(i=>[itemName(i)]),'Keine Steine im Rucksack.'),

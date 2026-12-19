@@ -16,14 +16,14 @@ use sf_api::{
 };
 use std::cmp::Reverse;
 
-/// Official FAQ, article 45.
-const FRUITS_PER_PET: u16 = 3;
-
 fn feed(pets: &Pets, play: &Settings, mem: &Memory) -> Option<Decision> {
     let total_fruit_count = pets.habitats.values().map(|h| u32::from(h.fruits)).sum();
-    for (element, h) in &pets.habitats {
+    for element in play.pets_order.iter().copied() {
+        let h = &pets.habitats[element];
         let hungry = h.pets.iter().filter(|p| {
-            p.level > 0 && p.level < pets.max_pet_level && p.fruits_today < FRUITS_PER_PET
+            p.level > 0
+                && p.level < pets.max_pet_level
+                && p.fruits_today < u16::from(play.pets_fruits)
         });
         let pet = match play.pets_focus {
             // Later pets of a habitat have better base values.
@@ -182,7 +182,7 @@ mod tests {
         cfg.play.pets_focus = PetFocus::Even;
         assert_eq!(command(&gs, &cfg), feed(61));
         for p in &mut gs.pets.as_mut().unwrap().habitats[HabitatType::Fire].pets {
-            p.fruits_today = FRUITS_PER_PET;
+            p.fruits_today = 3;
         }
         assert_eq!(command(&gs, &cfg), None);
     }

@@ -3,25 +3,33 @@ use super::{act, gems, nothing, Decision};
 use crate::{profiles::profile, settings::Settings};
 use chrono::{DateTime, Local};
 use sf_api::{
-    command::{AttributeType, Command},
+    command::Command,
     gamestate::{
         character::{Character, Class},
         dungeons::CompanionClass,
-        items::{GemSlot, Item, ItemType, PlayerItemPosition, Potion, PotionType},
+        items::{GemSlot, Item, ItemType, PlayerItemPosition, Potion},
         GameState,
     },
 };
 
 pub fn score(item: &Item, class: Class, play: &Settings) -> f64 {
-    let main = profile(class).main;
     let weight = |percent: u8| f64::from(percent) / 100.0;
-    let mut s = f64::from(item.attributes[main])
-        + f64::from(item.attributes[AttributeType::Constitution]) * weight(play.item_constitution)
-        + f64::from(item.attributes[AttributeType::Luck]) * weight(play.item_luck)
-        + f64::from(item.armor()) * weight(play.item_armor);
+    let weights = [
+        100,
+        play.item_constitution,
+        play.item_luck,
+        play.item_side1,
+        play.item_side2,
+    ];
+    let mut s: f64 = Settings::attributes(class)
+        .into_iter()
+        .zip(weights)
+        .map(|(a, w)| f64::from(item.attributes[a]) * weight(w))
+        .sum();
+    s += f64::from(item.armor()) * weight(play.item_armor);
     match item.typ {
         ItemType::Weapon { min_dmg, max_dmg } => {
-            s += f64::from(min_dmg + max_dmg) / 2.0 * 2.0;
+            s += f64::from(min_dmg + max_dmg) * weight(play.item_damage);
         }
         ItemType::Shield { block_chance } => s += f64::from(block_chance) * 0.3,
         _ => {}
@@ -33,9 +41,30 @@ pub fn score(item: &Item, class: Class, play: &Settings) -> f64 {
     s
 }
 
+pub fn is_wanted(c: &Character, potion: &Potion, play: &Settings) -> bool {
+    play.potion_min_size.accepts(potion.size) && play.potions(c.class).contains(&potion.typ)
+}
+
+/// A potion the user switched off, if those are to be sold.
+pub fn is_spare_potion(c: &Character, item: &Item, play: &Settings) -> bool {
+    matches!(&item.typ, ItemType::Potion(p)
+        if play.potion_sell && play.drink_potions && !is_wanted(c, p, play))
+}
+
+/// Worth buying: to drink it now, or for the stock.
+pub fn wants_potion(c: &Character, potion: &Potion, play: &Settings, now: DateTime<Local>) -> bool {
+    let stock = c.inventory.iter().filter(|(_, i)| {
+        i.is_some_and(|i| {
+            matches!(&i.typ, ItemType::Potion(p)
+                if p.typ == potion.typ && is_wanted(c, p, play))
+        })
+    });
+    should_drink(c, potion, play, now)
+        || (is_wanted(c, potion, play) && stock.count() < usize::from(play.potion_stock))
+}
+
 pub fn should_drink(c: &Character, potion: &Potion, play: &Settings, now: DateTime<Local>) -> bool {
-    let wanted = play.potions(c.class);
-    if !wanted.iter().any(|a| PotionType::from(*a) == potion.typ) {
+    if !is_wanted(c, potion, play) {
         return false;
     }
     let active: Vec<_> = c
@@ -46,7 +75,7 @@ pub fn should_drink(c: &Character, potion: &Potion, play: &Settings, now: DateTi
         .collect();
     match active.iter().find(|p| p.typ == potion.typ) {
         // Only ever replace a weaker one.
-        Some(old) => old.size < potion.size,
+        Some(old) => play.potion_replace && old.size < potion.size,
         None => active.len() < 3,
     }
 }
@@ -70,9 +99,28 @@ pub fn is_upgrade(c: &Character, item: &Item, play: &Settings) -> bool {
     usable && old.is_none_or(|old| better(item, old, c.class, play))
 }
 
+/// Whether the bot may put it on now. An upgrade that has to stay off is still
+/// kept, the user decides.
+pub fn should_equip(c: &Character, item: &Item, play: &Settings) -> bool {
+    let Some(slot) = item.typ.equipment_slot() else {
+        return false;
+    };
+    if !is_upgrade(c, item, play) || play.equip_skip.contains(&slot) {
+        return false;
+    }
+    c.equipment.0[slot].as_ref().is_none_or(|old| {
+        let least = score(old, c.class, play) * (1.0 + f64::from(play.equip_min_gain) / 100.0);
+        score(item, c.class, play) > least
+            && (play.equip_over_gem || !gems::holds_precious_gem(old))
+    })
+}
 /// Never sold, sacrificed or thrown into a cauldron.
 pub fn is_protected(item: &Item, play: &Settings) -> bool {
-    (play.protect_epics && (item.is_epic() || item.is_legendary()))
+    let kept = |slot| play.never_sell.contains(&slot);
+    (play.protect_epics && item.is_epic() && !item.is_legendary())
+        || (play.protect_legendary && item.is_legendary())
+        || (play.protect_enchanted && item.enchantment.is_some())
+        || item.typ.equipment_slot().is_some_and(kept)
         || (play.protect_gems && matches!(item.gem_slot, Some(GemSlot::Filled(_))))
         || gems::holds_precious_gem(item)
 }
@@ -91,7 +139,8 @@ fn helps_companion(gs: &GameState, item: &Item, play: &Settings) -> bool {
         };
         let worn = x.equipment.0[slot].as_ref();
         // Without the tower there are companions with level 0.
-        x.level > 0
+        play.keep_for.contains(&who)
+            && x.level > 0
             && item.can_be_equipped_by(class)
             && worn.is_none_or(|w| better(item, w, class, play))
     })
@@ -139,6 +188,15 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
                     },
                 );
             }
+            if play.sell_items && is_spare_potion(c, item, play) {
+                return act(
+                    format!("Sell the {:?} {:?} potion", p.size, p.typ),
+                    Command::SellShop {
+                        item_pos: pos.into(),
+                        item_ident: item.command_ident(),
+                    },
+                );
+            }
             continue;
         }
         // Keys, glasses, gems, the scrapbook and unknown things stay.
@@ -149,10 +207,7 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
         let old = c.equipment.0[slot]
             .as_ref()
             .map(|i| score(i, c.class, play));
-        if is_upgrade(c, item, play) {
-            if !play.equip_items {
-                continue;
-            }
+        if play.equip_items && should_equip(c, item, play) {
             return act(
                 format!("Equip {slot:?}, score {new:.1} over {old:?}"),
                 Command::Equip {
@@ -182,7 +237,10 @@ pub fn decide(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Decision
 mod tests {
     use super::super::tests::state;
     use super::*;
-    use sf_api::gamestate::items::{EquipmentSlot, PotionSize};
+    use sf_api::{
+        command::AttributeType,
+        gamestate::items::{EquipmentSlot, PotionSize, PotionType},
+    };
 
     fn weapon(gs: &GameState, min_dmg: u32, max_dmg: u32) -> Item {
         let mut i = gs.character.equipment.0[EquipmentSlot::Weapon]
@@ -288,5 +346,81 @@ mod tests {
         item.typ = ItemType::Potion(potion(PotionType::Strength, PotionSize::Large));
         gs.character.inventory.backpack[0] = Some(item);
         assert_eq!(command(&gs), None);
+    }
+
+    #[test]
+    fn potions_obey_size_stock_and_the_sell_switch() {
+        let (mut gs, now) = (state(), Local::now());
+        let potion = |typ, size| Potion {
+            typ,
+            size,
+            expires: None,
+        };
+        let small = potion(PotionType::Dexterity, PotionSize::Small);
+        let large = potion(PotionType::Dexterity, PotionSize::Large);
+        let mut play = Settings::default();
+        let c = &gs.character;
+        assert!(should_drink(c, &small, &play, now));
+        assert!(should_drink(
+            c,
+            &potion(PotionType::EternalLife, PotionSize::Large),
+            &play,
+            now
+        ));
+        play.potion_min_size = crate::settings::MinSize::Large;
+        assert!(!should_drink(c, &small, &play, now) && should_drink(c, &large, &play, now));
+
+        // One is active, so more are only for the stock.
+        gs.character.active_potions[0] = Some(large);
+        assert!(!wants_potion(&gs.character, &large, &play, now));
+        play.potion_stock = 1;
+        assert!(wants_potion(&gs.character, &large, &play, now));
+        let mut item = weapon(&gs, 1, 2);
+        item.typ = ItemType::Potion(large);
+        gs.character.inventory.backpack.fill(None);
+        gs.character.inventory.backpack[0] = Some(item.clone());
+        assert!(!wants_potion(&gs.character, &large, &play, now));
+
+        // Wanted ones are never sold, the others only with the switch.
+        play.potion_sell = true;
+        assert!(!is_spare_potion(&gs.character, &item, &play));
+        item.typ = ItemType::Potion(potion(PotionType::Strength, PotionSize::Large));
+        assert!(is_spare_potion(&gs.character, &item, &play));
+        play.potion_sell = false;
+        assert!(!is_spare_potion(&gs.character, &item, &play));
+    }
+
+    #[test]
+    fn places_gain_and_gems_can_keep_an_item_on() {
+        use sf_api::gamestate::items::{Gem, GemType};
+        let mut gs = state();
+        let new = weapon(&gs, 50, 60);
+        let mut play = Settings::default();
+        assert!(should_equip(&gs.character, &new, &play));
+        play.equip_skip = vec![EquipmentSlot::Weapon];
+        assert!(!should_equip(&gs.character, &new, &play));
+        // It stays an upgrade, so nobody sells it.
+        assert!(!is_junk(&gs, &new, &play));
+        play.equip_skip.clear();
+        gs.character.equipment.0[EquipmentSlot::Weapon] = Some(weapon(&gs, 48, 58));
+        play.equip_min_gain = 20;
+        assert!(!should_equip(&gs.character, &new, &play));
+        play.equip_min_gain = 0;
+        assert!(should_equip(&gs.character, &new, &play));
+        let mut precious = weapon(&gs, 1, 2);
+        precious.gem_slot = Some(GemSlot::Filled(Gem {
+            typ: GemType::Legendary,
+            value: 1,
+        }));
+        gs.character.equipment.0[EquipmentSlot::Weapon] = Some(precious);
+        assert!(!should_equip(&gs.character, &new, &play));
+        play.equip_over_gem = true;
+        assert!(should_equip(&gs.character, &new, &play));
+
+        let mut junk = weapon(&gs, 0, 1);
+        junk.gem_slot = None;
+        assert!(!is_protected(&junk, &play));
+        play.never_sell = vec![EquipmentSlot::Weapon];
+        assert!(is_protected(&junk, &play));
     }
 }

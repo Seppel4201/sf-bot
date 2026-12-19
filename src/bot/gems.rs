@@ -2,7 +2,11 @@
 //! precious ones. Filled sockets are never touched, a new gem destroys the old
 //! one (official FAQ, article 31). The blacksmith part is not live-tested.
 use super::{act, items, nothing, Decision, Memory};
-use crate::{config::Config, profiles::profile, settings::Settings};
+use crate::{
+    config::Config,
+    profiles::profile,
+    settings::{GemWish, Settings},
+};
 use sf_api::{
     command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
@@ -126,7 +130,7 @@ fn extract_for_mushrooms(gs: &GameState, cfg: &Config, mem: &Memory) -> Option<D
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
     let play = &cfg.play;
     let c = &gs.character;
-    let best = c
+    let loose: Vec<_> = c
         .inventory
         .iter()
         .filter_map(|(pos, item)| {
@@ -137,7 +141,8 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
             Some((score(&gem, c.class, play), pos, item, gem))
         })
         .filter(|(value, ..)| *value > 0.0)
-        .max_by(|a, b| a.0.total_cmp(&b.0));
+        .collect();
+    let best = loose.iter().max_by(|a, b| a.0.total_cmp(&b.0));
     if let Some(d) = blacksmith(gs, play, best.is_some()) {
         // Without enough metal the server refuses, and mushrooms can help.
         match d {
@@ -148,15 +153,15 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
     if let Some(d) = extract_for_mushrooms(gs, cfg, mem) {
         return d;
     }
-    let Some((_, pos, item, gem)) = best else {
+    if best.is_none() {
         return nothing("no useful gem in the backpack");
-    };
+    }
     // Otherwise the gem would go into an item that is about to be replaced.
     if play.items
         && play.equip_items
         && c.inventory
             .iter()
-            .any(|(_, i)| i.is_some_and(|i| items::is_upgrade(c, i, play)))
+            .any(|(_, i)| i.is_some_and(|i| items::should_equip(c, i, play)))
     {
         return nothing("better items come first");
     }
@@ -166,25 +171,47 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
             .is_some_and(|i| i.gem_slot == Some(GemSlot::Empty))
     };
     // A gem counts twice in the weapon, so fill that one first.
-    let slot = if empty(EquipmentSlot::Weapon) {
-        Some(EquipmentSlot::Weapon)
-    } else {
-        c.equipment
-            .0
+    let slots = std::iter::once(EquipmentSlot::Weapon)
+        .chain(c.equipment.0.iter().map(|(slot, _)| slot))
+        .filter(|s| empty(*s));
+    for to_slot in slots {
+        let wish = match to_slot {
+            EquipmentSlot::Weapon => play.gem_weapon,
+            _ => play.gem_rest,
+        };
+        let fitting = loose
             .iter()
-            .map(|(slot, _)| slot)
-            .find(|s| empty(*s))
+            .filter(|(.., gem)| suits(gem, wish, c.class))
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, pos, item, gem)) = fitting {
+            return act(
+                format!("Put {:?} gem ({}) into {to_slot:?}", gem.typ, gem.value),
+                Command::Equip {
+                    from_pos: (*pos).into(),
+                    to_slot,
+                    item_ident: item.command_ident(),
+                },
+            );
+        }
+    }
+    nothing("no empty socket for the gem")
+}
+
+/// Legendary and all-attribute gems contain every wish.
+fn suits(gem: &Gem, wish: GemWish, class: Class) -> bool {
+    let attribute = match gem.typ {
+        GemType::Legendary | GemType::All => return true,
+        GemType::Strength => AttributeType::Strength,
+        GemType::Dexterity => AttributeType::Dexterity,
+        GemType::Intelligence => AttributeType::Intelligence,
+        GemType::Constitution => AttributeType::Constitution,
+        GemType::Luck => AttributeType::Luck,
     };
-    match slot {
-        Some(to_slot) => act(
-            format!("Put {:?} gem ({}) into {to_slot:?}", gem.typ, gem.value),
-            Command::Equip {
-                from_pos: pos.into(),
-                to_slot,
-                item_ident: item.command_ident(),
-            },
-        ),
-        None => nothing("no empty socket for the gem"),
+    match wish {
+        GemWish::Best => true,
+        GemWish::Main => attribute == profile(class).main,
+        GemWish::Constitution => attribute == AttributeType::Constitution,
+        GemWish::Luck => attribute == AttributeType::Luck,
     }
 }
 

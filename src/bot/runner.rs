@@ -113,6 +113,13 @@ pub struct Pause {
     pub actions: u32,
 }
 
+pub fn tomorrow(now: chrono::DateTime<Local>) -> chrono::DateTime<Local> {
+    let next = now.date_naive() + chrono::Duration::days(1);
+    next.and_hms_opt(0, 1, 0)
+        .and_then(|t| t.and_local_timezone(Local).earliest())
+        .unwrap_or(now + chrono::Duration::days(1))
+}
+
 /// For the GUI: what a running bot waits for.
 fn announce(until: chrono::DateTime<Local>, why: &str) {
     if !cfg!(test) {
@@ -560,6 +567,16 @@ pub async fn run_with<G: Game>(
         if mem.today != before {
             s.keep_today(&mem.today);
         }
+        let most = cfg.play.max_steps;
+        if most > 0 && mem.today.steps >= most {
+            log("The actions of this character for today are used up");
+            return Ok(Pause {
+                until: Some(tomorrow(now)),
+                why: "the actions for today are used up".into(),
+                actions,
+                more: false,
+            });
+        }
         let cfg = &cfg.for_now(&mem.today, gs);
         let mut idle = Vec::new();
         let (module, decision) = match limits.only {
@@ -639,6 +656,7 @@ pub async fn run_with<G: Game>(
                         }
                         if !is_lookup(&command) {
                             mem.today.count(&who, &gs.character);
+                            mem.today.note(&command);
                             s.keep_today(&mem.today);
                         }
                         compare_training_cost(&command, &old, &new);

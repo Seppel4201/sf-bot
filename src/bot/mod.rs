@@ -167,13 +167,24 @@ pub fn blocks_fights(gs: &GameState) -> bool {
     )
 }
 
-pub fn is_night(cfg: &Config, now: DateTime<Local>) -> bool {
-    let (from, to, h) = (cfg.sleep_from_hour, cfg.sleep_to_hour, now.hour());
-    if from <= to {
-        (from..to).contains(&h)
+fn is_break(cfg: &Config, hour: u32) -> bool {
+    let (from, to) = (cfg.sleep_from_hour, cfg.sleep_to_hour);
+    let night = if from <= to {
+        (from..to).contains(&hour)
     } else {
-        h >= from || h < to
-    }
+        hour >= from || hour < to
+    };
+    night || !cfg.play.is_awake(hour)
+}
+/// The night break of all characters, or outside the hours of this one.
+pub fn is_night(cfg: &Config, now: DateTime<Local>) -> bool {
+    is_break(cfg, now.hour())
+}
+/// Full hours until the break ends.
+pub fn night_left(cfg: &Config, now: DateTime<Local>) -> u32 {
+    (1..24)
+        .find(|h| !is_break(cfg, (now.hour() + h) % 24))
+        .unwrap_or(24)
 }
 
 pub fn decide(
@@ -220,7 +231,7 @@ pub fn decide(
         Module::Shop => shop::decide(gs, cfg, now),
         Module::Training => training::decide(gs, cfg),
         Module::Gems => gems::decide(gs, cfg, mem),
-        Module::Mount => mount::decide(gs, cfg, now),
+        Module::Mount => mount::decide(gs, cfg, mem, now),
         Module::Arena => arena::decide(gs, cfg, mem, now),
         Module::Dungeons => dungeons::decide(gs, cfg, mem, now),
         Module::Tavern => tavern::decide(gs, cfg, mem, now),
@@ -393,9 +404,9 @@ pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
     };
     match cmd {
         // An item that is not in the backpack is worn, so it stays.
-        C::SellShop { item_pos, .. }
-        | C::ToiletDrop { item_pos }
-        | C::WitchDropCauldron { item_pos } => {
+        C::SellShop { item_pos, .. } => find(*item_pos)
+            .is_some_and(|i| items::is_junk(gs, i, play) || items::is_spare_potion(c, i, play)),
+        C::ToiletDrop { item_pos } | C::WitchDropCauldron { item_pos } => {
             find(*item_pos).is_some_and(|i| items::is_junk(gs, i, play))
         }
         C::Blacksmith {
@@ -418,7 +429,7 @@ pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
             ItemType::Gem(_) => c.equipment.0[*to_slot]
                 .as_ref()
                 .is_some_and(|w| w.gem_slot == Some(GemSlot::Empty)),
-            _ => items::is_upgrade(c, i, play),
+            _ => items::should_equip(c, i, play),
         }),
         _ => true,
     }

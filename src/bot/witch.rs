@@ -40,7 +40,8 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
         }
     }
     let silver = c.silver.saturating_sub(play.silver_reserve);
-    if play.witch_enchant && w.enchantment_price <= silver {
+    let dear = play.witch_max_price > 0 && w.enchantment_price > play.witch_max_price;
+    if play.witch_enchant && !dear && w.enchantment_price <= silver {
         for e in ENCHANTMENTS {
             let (Some(enchantment), Some(item)) =
                 (w.enchantments[e], &c.equipment.0[e.equipment_slot()])
@@ -76,13 +77,14 @@ pub fn toilet(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
         }
         return act("Open the toilet door", Command::ToiletOpen);
     }
-    if t.mana_total > 0
+    if cfg.play.toilet_flush
+        && t.mana_total > 0
         && t.mana_currently >= t.mana_total
         && gs.character.inventory.free_slot().is_some()
     {
         return act("Flush the toilet", Command::ToiletFlush);
     }
-    if t.sacrifices_left > 0 {
+    if cfg.play.toilet_drop && t.sacrifices_left > 0 {
         let next = items::junk(gs, &cfg.play)
             .into_iter()
             .map(|(item_pos, item)| (Command::ToiletDrop { item_pos }, item))

@@ -1,16 +1,23 @@
 //! Rents the best mount for silver, or one for mushrooms if that is allowed. Comes before shopping and
 //! training, because shorter quests mean more quests a day.
-use super::{act, nothing, Decision};
-use crate::{config::Config, settings::SilverMount};
-use chrono::{DateTime, Local};
+use super::{act, nothing, Decision, Memory};
+use crate::{config::Config, settings::SilverMount, today::MOUNT};
+use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
     gamestate::{character::Mount, GameState},
 };
 
-pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let c = &gs.character;
-    if c.mount.is_some() && c.mount_end.is_none_or(|t| t > now) {
+    if let Some(mount) = c.mount.filter(|_| c.mount_end.is_none_or(|t| t > now)) {
+        let early = Duration::hours(cfg.play.mount_renew_hours.into());
+        let soon = c.mount_end.is_some_and(|t| t - early <= now);
+        let cost = mount.cost();
+        // Once a day, in case the server does not add the time.
+        if soon && cost.mushrooms == 0 && c.silver >= cost.silver && mem.today.times(MOUNT) == 0 {
+            return act(format!("Rent {mount:?} again"), Command::BuyMount { mount });
+        }
         return nothing("mount is active");
     }
     let paid = [Mount::Dragon, Mount::Tiger].into_iter().find(|m| {
@@ -41,7 +48,7 @@ mod tests {
         let mut gs = state();
         let mut pick = |silver| {
             gs.character.silver = silver;
-            match decide(&gs, &cfg(), Local::now()) {
+            match decide(&gs, &cfg(), &Memory::default(), Local::now()) {
                 Decision::Do(a) => Some(a.command),
                 _ => None,
             }
@@ -55,5 +62,22 @@ mod tests {
                 mount: Mount::Horse
             })
         );
+    }
+
+    #[test]
+    fn rents_again_before_the_end_only_once_a_day() {
+        let (mut gs, mut cfg, mut mem, now) = (state(), cfg(), Memory::default(), Local::now());
+        gs.character.silver = 5_000;
+        gs.character.mount = Some(Mount::Horse);
+        gs.character.mount_end = Some(now + Duration::hours(5));
+        let idle =
+            |cfg: &Config, mem: &Memory| matches!(decide(&gs, cfg, mem, now), Decision::Nothing(_));
+        assert!(idle(&cfg, &mem));
+        cfg.play.mount_renew_hours = 6;
+        assert!(!idle(&cfg, &mem));
+        mem.today.note(&Command::BuyMount {
+            mount: Mount::Horse,
+        });
+        assert!(idle(&cfg, &mem));
     }
 }

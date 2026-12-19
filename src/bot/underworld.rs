@@ -11,8 +11,6 @@ use sf_api::{
     gamestate::{underworld::*, GameState},
 };
 
-/// Official FAQ, article 87.
-const LURES_PER_DAY: u16 = 5;
 /// The thirst for adventure must be nearly used up, so nothing gets lost.
 const LOW_THIRST_SECS: u32 = 20 * 60;
 
@@ -82,6 +80,12 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             );
         }
     }
+    // What the user wants to keep is simply not there.
+    let mut left = uw.clone();
+    left.souls_current = left
+        .souls_current
+        .saturating_sub(play.underworld_keep_souls);
+    let uw = &left;
     let heart = uw.buildings[UnderworldBuildingType::HeartOfDarkness].level;
     if play.underworld_build && uw.upgrade_building.is_none() {
         let start = |building| Command::UnderworldUpgradeStart {
@@ -118,7 +122,8 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             rest.souls_current = rest.souls_current.saturating_sub(c.souls);
             silver = silver.saturating_sub(c.silver);
         }
-        for (unit, u) in &uw.units {
+        for unit in play.underworld_unit_order.iter().copied() {
+            let u = &uw.units[unit];
             let command = Command::UnderworldUnitUpgrade { unit };
             if u.count > 0
                 && u.upgrade_next_lvl > u.level
@@ -132,7 +137,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             }
         }
     }
-    if play.underworld_lure && uw.lured_today < LURES_PER_DAY {
+    if play.underworld_lure && uw.lured_today < u16::from(play.underworld_lures) {
         if let Some(d) = lure(gs, uw, mem) {
             return d;
         }
@@ -282,7 +287,7 @@ mod tests {
         mem.lure = Lure::Found;
         assert!(idle(decide(&gs, &cfg, &mem, now)));
         mem.lure = Lure::Start;
-        gs.underworld.as_mut().unwrap().lured_today = LURES_PER_DAY;
+        gs.underworld.as_mut().unwrap().lured_today = 5;
         assert!(idle(decide(&gs, &cfg, &mem, now)));
     }
 }

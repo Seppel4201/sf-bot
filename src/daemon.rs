@@ -4,7 +4,7 @@
 use crate::player::Player;
 use crate::{
     bot::{
-        is_night,
+        is_night, night_left,
         runner::{self, Limits},
         Memory,
     },
@@ -55,10 +55,12 @@ fn next_visit(
 ) -> DateTime<Local> {
     let latest = now + Duration::minutes(i64::from(cfg.daemon_check_minutes));
     let mut t = match wait {
+        // Nothing more today, so there is nothing to look at either.
+        Some(t) if t == runner::tomorrow(now) => t,
         Some(t) => t.min(latest),
         None if is_night(cfg, now) => {
             // The guard has started its shift, the rest waits for the morning.
-            let hours = (cfg.sleep_to_hour + 24 - now.hour()) % 24;
+            let hours = night_left(cfg, now);
             let past = Duration::minutes(i64::from(now.minute()));
             now + Duration::hours(i64::from(hours)) - past
         }
@@ -89,7 +91,8 @@ fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
             (chosen && k.id.contains(&cfg.server)).then_some((k.id, file.account))
         })
         .collect();
-    list.sort();
+    // Named ones keep the order they were given in.
+    list.sort_by_key(|(id, _)| (only.iter().position(|o| o == id), id.clone()));
     list
 }
 
@@ -213,7 +216,9 @@ async fn play(only: &[String], mut actions_left: Option<u32>) -> Result<()> {
                     // The others first, then go on here.
                     now + Duration::seconds(5)
                 } else {
-                    next_visit(wait.until, &cfg, now, jitter())
+                    // With the hours of this character.
+                    let cfg = turn.seen.as_ref().unwrap_or(&cfg);
+                    next_visit(wait.until, cfg, now, jitter())
                 });
                 turn.why = wait.why;
                 if let Some(left) = &mut actions_left {

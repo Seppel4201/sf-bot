@@ -4,9 +4,9 @@ use super::{act, items, nothing, training, Decision};
 use crate::{config::Config, mushrooms::Spend, profiles::profile, settings::Settings};
 use chrono::{DateTime, Local};
 use sf_api::{
-    command::{Command, ShopType},
+    command::{AttributeType, Command, ShopType},
     gamestate::{
-        items::{Item, ItemType},
+        items::{Item, ItemType, PotionType},
         GameState,
     },
 };
@@ -23,7 +23,12 @@ fn gain(gs: &GameState, item: &Item, play: &Settings) -> f64 {
     let old = c.equipment.0[slot]
         .as_ref()
         .map_or(0.0, |i| items::score(i, c.class, play));
-    items::score(item, c.class, play) - old
+    let gain = items::score(item, c.class, play) - old;
+    if gain > old * f64::from(play.buy_min_gain) / 100.0 {
+        gain
+    } else {
+        0.0
+    }
 }
 
 pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
@@ -36,6 +41,7 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
         return nothing("backpack is full");
     };
     let budget = c.silver.saturating_sub(cfg.play.silver_reserve);
+    let share = u128::from(c.silver) * u128::from(play.buy_max_share) / 100;
     // One more main attribute point costs this much, so an item has to give
     // more weighted points per silver.
     let main = profile(c.class).main;
@@ -43,15 +49,34 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
 
     let best = gs
         .shops
-        .values()
-        .flat_map(|s| s.iter())
+        .iter()
+        .filter(|(shop, _)| match shop {
+            ShopType::Weapon => play.shop_weapon,
+            ShopType::Magic => play.shop_magic,
+        })
+        .flat_map(|(_, s)| s.iter())
         .filter(|(_, i)| i.mushroom_price == 0 && i.price > 0 && u64::from(i.price) <= budget)
+        .filter(|(_, i)| u128::from(i.price) <= share)
         .filter_map(|(pos, i)| {
             let value = match &i.typ {
-                ItemType::Potion(p) if potions && items::should_drink(c, p, &cfg.play, now) => {
+                ItemType::Potion(p)
+                    if potions && {
+                        let max = play.potion_max_price;
+                        (max == 0 || u64::from(i.price) <= max)
+                            && items::wants_potion(c, p, play, now)
+                    } =>
+                {
                     // A potion boosts the attribute for days, rate it as if
                     // half of the bonus were permanent.
-                    f64::from(c.attribute_basis[main]) * p.size.effect() * 0.5
+                    // Whoever switches a kind on wants it, so none counts for less
+                    // than a third of the main attribute.
+                    let con = AttributeType::Constitution;
+                    let basis = Settings::attributes(c.class)
+                        .into_iter()
+                        .find(|a| PotionType::from(*a) == p.typ)
+                        .unwrap_or(con);
+                    let least = f64::from(c.attribute_basis[main]) / 3.0;
+                    f64::from(c.attribute_basis[basis]).max(least) * p.size.effect() * 0.5
                 }
                 ItemType::Potion(_) => 0.0,
                 _ if gear => gain(gs, i, &cfg.play),
@@ -73,8 +98,13 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
         None => {
             // Both shops in turn, the one with the gear first.
             let shop = match (gear, potions) {
-                (true, _) if cfg.purse.used(Spend::Shop) % 2 == 0 || !potions => ShopType::Weapon,
+                (true, _)
+                    if play.shop_weapon && (cfg.purse.used(Spend::Shop) % 2 == 0 || !potions) =>
+                {
+                    ShopType::Weapon
+                }
                 (false, false) => return nothing("no offer beats training"),
+                _ if !play.shop_magic => return nothing("no offer beats training"),
                 _ => ShopType::Magic,
             };
             let command = Command::RefreshShop { shop };

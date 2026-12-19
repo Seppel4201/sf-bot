@@ -3,7 +3,10 @@
 use crate::{mushrooms::Spend, settings::Settings};
 use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
-use sf_api::gamestate::{character::Character, GameState};
+use sf_api::{
+    command::{Command, TimeSkip},
+    gamestate::{character::Character, GameState},
+};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
@@ -18,9 +21,15 @@ pub struct Today {
     pub silver_spent: u64,
     pub mushrooms_found: u32,
     pub mushrooms_spent: u32,
+    /// How often the bot did something that has a limit per day.
+    pub done: BTreeMap<String, u32>,
     /// How often the bot paid for which thing with mushrooms.
     pub paid: BTreeMap<String, u32>,
 }
+
+pub const ARENA: &str = "arena";
+pub const MOUNT: &str = "mount";
+pub const GLASS: &str = "glass";
 
 fn path(id: &str) -> PathBuf {
     PathBuf::from("logs/today").join(format!("{id}.json"))
@@ -52,6 +61,26 @@ impl Today {
         self.mushrooms_found += new.mushrooms.saturating_sub(old.mushrooms);
         let spent = old.mushrooms.saturating_sub(new.mushrooms);
         self.mushrooms_spent = self.mushrooms_spent.saturating_add(spent);
+    }
+
+    /// For limits per day that the game itself does not count.
+    pub fn note(&mut self, cmd: &Command) {
+        use Command as C;
+        let what = match cmd {
+            C::Fight { .. } => ARENA,
+            C::BuyMount { .. } => MOUNT,
+            C::FinishQuest {
+                skip: Some(TimeSkip::Glass),
+            }
+            | C::ExpeditionSkipWait {
+                typ: TimeSkip::Glass,
+            } => GLASS,
+            _ => return,
+        };
+        *self.done.entry(what.into()).or_default() += 1;
+    }
+    pub fn times(&self, what: &str) -> u32 {
+        self.done.get(what).copied().unwrap_or(0)
     }
 
     /// This much silver stays. The share counts from the most silver of the day,

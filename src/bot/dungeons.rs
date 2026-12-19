@@ -1,6 +1,10 @@
 //! Normal dungeons and the player portal.
 use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
-use crate::{config::Config, mushrooms::Spend, settings::Settings};
+use crate::{
+    config::Config,
+    mushrooms::Spend,
+    settings::{DungeonKind, Settings},
+};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -10,13 +14,25 @@ use sf_api::{
     },
     simulate::{simulate_battle, Fighter, PlayerFighterSquad},
 };
+use std::cmp::Reverse;
+
+fn kind(d: Dungeon) -> DungeonKind {
+    match d {
+        Dungeon::Light(LightDungeon::Tower) => DungeonKind::Tower,
+        Dungeon::Light(_) => DungeonKind::Light,
+        Dungeon::Shadow(_) => DungeonKind::Shadow,
+    }
+}
 
 fn open_dungeons(gs: &GameState, play: &Settings) -> Vec<Dungeon> {
     let is_open = |p: &DungeonProgress| matches!(p, DungeonProgress::Open { .. });
-    let wanted = |d: &Dungeon| match d {
-        Dungeon::Light(LightDungeon::Tower) => play.tower,
-        Dungeon::Light(_) => play.dungeons && play.dungeons_light,
-        Dungeon::Shadow(_) => play.dungeons && play.dungeons_shadow,
+    let paused = is_paused(gs.character.level, play);
+    let wanted = |d: &Dungeon| match kind(*d) {
+        DungeonKind::Tower => play.tower && !(paused && play.dungeon_pause_tower),
+        DungeonKind::Light => play.dungeons && play.dungeons_light && !paused,
+        DungeonKind::Shadow => {
+            play.dungeons && play.dungeons_shadow && !(paused && play.dungeon_pause_shadow)
+        }
     };
     let light = gs.dungeons.light.iter().filter(|(_, p)| is_open(p));
     let shadow = gs.dungeons.shadow.iter().filter(|(_, p)| is_open(p));
@@ -59,13 +75,13 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     if !cfg.play.dungeons && !cfg.play.tower {
         return nothing("switched off in the settings");
     }
-    if is_paused(gs.character.level, &cfg.play) {
+    let open = open_dungeons(gs, &cfg.play);
+    if open.is_empty() && is_paused(gs.character.level, &cfg.play) {
         return nothing(format!(
             "dungeon pause until level {}",
             cfg.play.dungeon_pause_to
         ));
     }
-    let open = open_dungeons(gs, &cfg.play);
     if open.is_empty() {
         return nothing("no wanted dungeon is open");
     }
@@ -112,15 +128,25 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                 &alone
             };
             let chance = simulate_battle(us, &[Fighter::from(enemy)], 1000, false);
-            let wanted = match d {
-                Dungeon::Light(LightDungeon::Tower) => cfg.play.tower_min_chance,
-                _ => cfg.play.dungeon_min_chance,
+            let wanted = match kind(d) {
+                DungeonKind::Tower => cfg.play.tower_min_chance,
+                DungeonKind::Light => cfg.play.dungeon_min_chance,
+                DungeonKind::Shadow => cfg.play.shadow_min_chance,
             };
             let good = chance.win_ratio * 100.0 >= f64::from(wanted);
             Some((chance.win_ratio, d, enemy.name, fight(gs, d, pay)?, good))
         })
         // Each kind has its own limit, so the ones above it come first.
-        .max_by(|a, b| a.4.cmp(&b.4).then(a.0.total_cmp(&b.0)));
+        .max_by(|a, b| {
+            let place = |d: Dungeon| {
+                let list = &cfg.play.dungeon_order;
+                let at = list.iter().position(|k| *k == kind(d));
+                Reverse(at.filter(|_| cfg.play.dungeon_by_list))
+            };
+            a.4.cmp(&b.4)
+                .then(place(a.1).cmp(&place(b.1)))
+                .then(a.0.total_cmp(&b.0))
+        });
     match best {
         Some((chance, dungeon, name, command, true)) => act(
             format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),

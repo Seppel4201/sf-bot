@@ -969,7 +969,8 @@ mod tests {
         for key in keys.iter().filter(|k| *k != "accounts") {
             let field = ["['", "N('"].map(|start| format!("{key}:{start}"));
             assert!(field.iter().any(|f| PAGE.contains(f)), "{key} has no field");
-            assert!(PAGE.contains(&format!("'{key}'")), "{key} is on no page");
+            let used = ["'", "'~"].map(|start| format!("{start}{key}'"));
+            assert!(used.iter().any(|f| PAGE.contains(f)), "{key} is on no page");
         }
     }
 

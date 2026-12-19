@@ -1,6 +1,11 @@
 //! Up to ten XP fights a day against the weakest of the three enemies.
 use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
-use crate::{config::Config, mushrooms::Spend, settings::Settings};
+use crate::{
+    config::Config,
+    mushrooms::Spend,
+    settings::{ArenaTarget, Settings},
+    today,
+};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -25,9 +30,9 @@ fn missing_items(book: &ScrapBook, worn: &Equipment) -> usize {
         .count()
 }
 
-/// Picks the enemy from (chance, missing items). The safest one, unless
-/// another good one fills the scrapbook.
-fn choose(list: &[(f64, usize)], play: &Settings) -> Option<usize> {
+/// Picks the enemy from (chance, missing items, honor). The safest one, unless
+/// another good one fills the scrapbook or brings more honor.
+fn choose(list: &[(f64, usize, u32)], play: &Settings) -> Option<usize> {
     let limit = f64::from(play.scrapbook_min_chance) / 100.0;
     let missing = |i: usize| {
         if play.scrapbook && list[i].0 >= limit {
@@ -36,16 +41,34 @@ fn choose(list: &[(f64, usize)], play: &Settings) -> Option<usize> {
             0
         }
     };
+    let honor = |i: usize| {
+        let good = list[i].0 * 100.0 >= f64::from(play.arena_min_chance);
+        match play.arena_target {
+            ArenaTarget::Honor if good => list[i].2,
+            _ => 0,
+        }
+    };
     (0..list.len()).max_by(|a, b| {
         missing(*a)
             .cmp(&missing(*b))
+            .then(honor(*a).cmp(&honor(*b)))
             .then(list[*a].0.total_cmp(&list[*b].0))
     })
 }
 
+fn same_guild(gs: &GameState, theirs: Option<&str>) -> bool {
+    let ours = gs.guild.as_ref().map(|g| g.name.as_str());
+    theirs.is_some() && theirs == ours
+}
+
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let arena = &gs.arena;
-    if arena.fights_for_xp >= cfg.play.arena_fights {
+    // The game counts only up to ten.
+    let done = mem
+        .today
+        .times(today::ARENA)
+        .max(arena.fights_for_xp.into());
+    if done >= cfg.play.arena_fights.into() {
         return nothing("all fights for today are done");
     }
     if blocks_fights(gs) {
@@ -89,6 +112,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     let enemies: Vec<_> = ids
         .iter()
         .filter_map(|id| gs.lookup.lookup_pid(*id))
+        .filter(|p| !(cfg.play.arena_spare_guild && same_guild(gs, p.guild.as_deref())))
         .map(|p| {
             let enemy = [Fighter::from(&UpgradeableFighter::from_other(p))];
             (simulate_battle(&me, &enemy, 1000, true).win_ratio, p)
@@ -98,7 +122,11 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         .iter()
         .map(|(chance, p)| {
             let book = gs.character.scrapbook.as_ref();
-            (*chance, book.map_or(0, |b| missing_items(b, &p.equipment)))
+            (
+                *chance,
+                book.map_or(0, |b| missing_items(b, &p.equipment)),
+                p.honor,
+            )
         })
         .collect();
     let best = choose(&rated, &cfg.play).map(|i| (rated[i].0, rated[i].1, enemies[i].1));
@@ -116,7 +144,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             },
         ),
         Some((chance, ..)) => nothing(format!("best arena chance is only {:.0}%", chance * 100.0)),
-        None => nothing("no arena enemy could be looked up"),
+        None => nothing("no arena enemy is wanted or could be looked up"),
     }
 }
 
@@ -129,12 +157,16 @@ mod tests {
     #[test]
     fn the_scrapbook_decides_only_between_good_chances() {
         let mut play = Settings::all_on();
-        let list = [(0.99, 1), (0.80, 4), (0.60, 9)];
+        let list = [(0.99, 1, 10), (0.80, 4, 30), (0.60, 9, 20)];
         assert_eq!(choose(&list, &play), Some(1));
         play.scrapbook = false;
         assert_eq!(choose(&list, &play), Some(0));
+        play.arena_target = ArenaTarget::Honor;
+        assert_eq!(choose(&list, &play), Some(1));
+        play.arena_min_chance = 90;
+        assert_eq!(choose(&list, &play), Some(0));
         play.scrapbook = true;
-        assert_eq!(choose(&[(0.4, 9), (0.5, 0)], &play), Some(1));
+        assert_eq!(choose(&[(0.4, 9, 0), (0.5, 0, 0)], &play), Some(1));
         assert_eq!(choose(&[], &play), None);
 
         let worn = &state().character.equipment;

@@ -156,6 +156,16 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             return d;
         }
     }
+    // What the user wants to keep is simply not there.
+    let mut left = f.clone();
+    for (r, keep) in [
+        (FortressResourceType::Wood, play.fortress_keep_wood),
+        (FortressResourceType::Stone, play.fortress_keep_stone),
+    ] {
+        let x = &mut left.resources[r].current;
+        *x = x.saturating_sub(keep);
+    }
+    let f = &left;
     if play.fortress_build {
         let next = play.fortress_order.iter().copied().find(|b| {
             has_price(&f.buildings[*b].upgrade_cost)
@@ -215,16 +225,33 @@ fn units(
 ) -> Option<Decision> {
     // Archers and mages defend, soldiers only attack.
     let wanted = [
-        (FortressUnitType::Archer, play.fortress_units),
-        (FortressUnitType::Magician, play.fortress_units),
-        (FortressUnitType::Soldier, play.fortress_soldiers),
+        (
+            FortressUnitType::Archer,
+            play.fortress_units,
+            play.fortress_archers,
+        ),
+        (
+            FortressUnitType::Magician,
+            play.fortress_units,
+            play.fortress_magicians,
+        ),
+        (
+            FortressUnitType::Soldier,
+            play.fortress_soldiers,
+            play.fortress_soldiers_max,
+        ),
     ];
-    for (unit, _) in wanted.into_iter().filter(|w| w.1) {
+    for (unit, _, most) in wanted.into_iter().filter(|w| w.1) {
         let (u, home) = (&f.units[unit], unit.training_building());
         let busy = u.training.finish.is_some_and(|t| !timer_done(t, now))
             || f.building_upgrade.target == Some(home);
         // The limit in the state can be old, sf-api works it out on login.
-        let free = u.limit.saturating_sub(u.count + u.in_training);
+        let limit = if most == 0 {
+            u.limit
+        } else {
+            u.limit.min(most)
+        };
+        let free = limit.saturating_sub(u.count + u.in_training);
         let cost = &u.training.cost;
         if busy || free == 0 || f.buildings[home].level == 0 || !has_price(cost) {
             continue;
@@ -236,7 +263,7 @@ fn units(
         }
     }
     if play.fortress_unit_upgrades && f.buildings[FortressBuildingType::Smithy].level > 0 {
-        for (unit, _) in wanted.into_iter().filter(|w| w.1) {
+        for (unit, ..) in wanted.into_iter().filter(|w| w.1) {
             let u = &f.units[unit];
             let command = Command::FortressUpgradeUnit { unit };
             if u.count > 0
