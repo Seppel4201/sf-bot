@@ -5,3 +5,4 @@ config.toml
 /logs
 /characters
 /dist
+.DS_Store

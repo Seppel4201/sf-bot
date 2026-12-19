@@ -403,7 +403,7 @@ async fn start() -> Result<()> {
     let cfg = Config::load()?;
     match args.first().map(String::as_str) {
         // A double click starts the program without arguments.
-        None => gui::serve(None, true).await,
+        None | Some("--browser") => gui::serve(None, true).await,
         Some("check") => check(&cfg).await,
         Some("explore") => explore(&cfg, &args[1..]).await,
         Some("plan") => plan(&cfg).await,
