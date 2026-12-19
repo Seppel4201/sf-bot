@@ -1,7 +1,7 @@
-//! Rents the best mount for silver, or one for mushrooms if that is allowed. Comes before shopping and
-//! training, because shorter quests mean more quests a day.
+//! Rents the chosen mount, or the next one below that gold and mushrooms are
+//! enough for. Comes before shopping and training, because shorter quests mean more quests a day.
 use super::{act, gold, nothing, Decision, Memory};
-use crate::{config::Config, settings::SilverMount, today::MOUNT};
+use crate::{config::Config, settings::Ride, today::MOUNT};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -20,22 +20,37 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         }
         return nothing("mount is active");
     }
-    let paid = [Mount::Dragon, Mount::Tiger].into_iter().find(|m| {
-        let command = Command::BuyMount { mount: *m };
-        c.silver >= m.cost().silver && cfg.purse.allows(&command)
-    });
-    let mount = if paid.is_some() {
-        paid
-    } else {
-        [Mount::Horse, Mount::Cow]
-            .into_iter()
-            .filter(|m| *m != Mount::Horse || cfg.play.mount_best == SilverMount::Horse)
-            .find(|m| c.silver >= m.cost().silver)
+    let chain = chain(cfg.play.mount_best);
+    let affordable = |m: &Mount| {
+        let cost = m.cost();
+        let mushrooms = cost.mushrooms == 0 || cfg.purse.covers(cost.mushrooms.into());
+        c.silver >= cost.silver && mushrooms
     };
-    match mount {
-        Some(mount) => act(format!("Rent {mount:?}"), Command::BuyMount { mount }),
-        None => nothing(format!("{} is not enough for a mount", gold(c.silver))),
-    }
+    let Some(mount) = chain.iter().copied().find(affordable) else {
+        return nothing(format!("{} is not enough for a mount", gold(c.silver)));
+    };
+    let (wish, cost) = (chain[0], chain[0].cost());
+    let text = if mount == wish {
+        format!("Rent {mount:?}")
+    } else if c.silver < cost.silver {
+        let (price, have) = (gold(cost.silver), gold(c.silver));
+        format!("Rent {mount:?}, because {wish:?} costs {price} and {have} are there")
+    } else {
+        let (price, free) = (cost.mushrooms, cfg.purse.free());
+        format!("Rent {mount:?}, because {wish:?} costs {price} mushrooms and {free} may be spent")
+    };
+    act(text, Command::BuyMount { mount })
+}
+
+/// The chosen mount and all below it, the best first.
+pub fn chain(best: Ride) -> &'static [Mount] {
+    const ALL: [Mount; 4] = [Mount::Dragon, Mount::Tiger, Mount::Horse, Mount::Cow];
+    &ALL[match best {
+        Ride::Dragon => 0,
+        Ride::Tiger => 1,
+        Ride::Horse => 2,
+        Ride::Cow => 3,
+    }..]
 }
 
 #[cfg(test)]
@@ -61,6 +76,48 @@ mod tests {
             Some(Command::BuyMount {
                 mount: Mount::Horse
             })
+        );
+    }
+
+    #[test]
+    fn takes_the_next_mount_below_if_something_is_missing() {
+        let rent = |best, silver, mushrooms, keep| {
+            let (mut gs, mut cfg) = (state(), cfg());
+            (gs.character.silver, gs.character.mushrooms) = (silver, mushrooms);
+            (cfg.play.mount_best, cfg.mushrooms.keep) = (best, keep);
+            let cfg = cfg.for_now(&Default::default(), &gs);
+            match decide(&gs, &cfg, &Memory::default(), Local::now()) {
+                Decision::Do(a) => {
+                    assert!(super::super::is_allowed(&a.command, &cfg));
+                    let Command::BuyMount { mount } = a.command else {
+                        panic!()
+                    };
+                    Some((mount, a.text))
+                }
+                _ => None,
+            }
+        };
+        let mount =
+            |best, silver, mushrooms, keep| rent(best, silver, mushrooms, keep).map(|r| r.0);
+        assert_eq!(mount(Ride::Dragon, 5_000, 25, 0), Some(Mount::Dragon));
+        assert_eq!(mount(Ride::Dragon, 5_000, 24, 0), Some(Mount::Tiger));
+        assert_eq!(mount(Ride::Dragon, 5_000, 0, 0), Some(Mount::Horse));
+        assert_eq!(mount(Ride::Dragon, 100, 0, 0), Some(Mount::Cow));
+        assert_eq!(mount(Ride::Dragon, 99, 0, 0), None);
+        // The dragon costs no gold, the tiger costs both.
+        assert_eq!(mount(Ride::Dragon, 0, 25, 0), Some(Mount::Dragon));
+        assert_eq!(mount(Ride::Tiger, 999, 9, 0), Some(Mount::Horse));
+        // The floor stays, and nobody gets more than was chosen.
+        assert_eq!(mount(Ride::Dragon, 5_000, 74, 50), Some(Mount::Tiger));
+        assert_eq!(mount(Ride::Dragon, 5_000, 75, 50), Some(Mount::Dragon));
+        assert_eq!(mount(Ride::Horse, 5_000, 900, 0), Some(Mount::Horse));
+        assert_eq!(
+            rent(Ride::Dragon, 5_000, 62, 50).unwrap().1,
+            "Rent Tiger, because Dragon costs 25 mushrooms and 12 may be spent"
+        );
+        assert_eq!(
+            rent(Ride::Tiger, 999, 9, 0).unwrap().1,
+            "Rent Horse, because Tiger costs 10 gold and 9.99 gold are there"
         );
     }
 

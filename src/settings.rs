@@ -52,12 +52,14 @@ impl Loot {
     const ALL: [Loot; 4] = [Loot::LegendaryGem, Loot::Mushrooms, Loot::Egg, Loot::Goal];
 }
 
-/// The best mount to rent for silver.
+/// The mount to rent. If it is too expensive right now, the next one below.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub enum SilverMount {
+pub enum Ride {
     Cow,
     Horse,
+    Tiger,
+    Dragon,
 }
 
 /// What to buy next in the arena manager.
@@ -68,6 +70,32 @@ pub enum IdleStrategy {
     Payback,
     /// The building with the cheapest next milestone.
     Milestones,
+}
+
+/// How fast the players of the server are looked up, always one after the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Speed {
+    Gentle,
+    Normal,
+    Fast,
+}
+impl Speed {
+    /// Look at no more than this many pages and players per hour.
+    pub fn per_hour(self) -> u16 {
+        match self {
+            Speed::Gentle => 60,
+            Speed::Normal => 300,
+            Speed::Fast => 900,
+        }
+    }
+    /// The shortest and longest pause in seconds. Never below the general one.
+    pub fn pause(self, min: u64, max: u64) -> (u64, u64) {
+        match self {
+            Speed::Fast => (min, max.min(min + 1)),
+            _ => (min, max),
+        }
+    }
 }
 
 /// When to start over in the arena manager.
@@ -407,7 +435,7 @@ pub struct Settings {
     pub drink_potions: bool,
     pub gems: bool,
     pub mount: bool,
-    pub mount_best: SilverMount,
+    pub mount_best: Ride,
     /// Rent the same one again this many hours before the end.
     pub mount_renew_hours: u16,
     pub arena: bool,
@@ -455,8 +483,7 @@ pub struct Settings {
     pub scrapbook_min_chance: u8,
     /// Read the Hall of Fame to find players with missing items.
     pub scrapbook_crawl: bool,
-    /// Look at no more than this many pages and players per hour.
-    pub scrapbook_lookups: u16,
+    pub scrapbook_speed: Speed,
     /// Fight these players instead of the three enemies of the arena.
     pub scrapbook_hunt: bool,
     /// Fights per day with them, also after `arena_fights` are done.
@@ -685,6 +712,12 @@ fn migrate(settings: &mut toml::Table) {
             settings.entry(key).or_insert(on.clone());
         }
     }
+    // A number became a choice. Less than the default was meant to be careful.
+    if let Some(n) = settings.remove("scrapbook_lookups") {
+        if n.as_integer().is_some_and(|n| n < 60) {
+            settings.entry("scrapbook_speed").or_insert("gentle".into());
+        }
+    }
     for (new, old) in [
         ("protect_legendary", "protect_epics"),
         ("shadow_min_chance", "dungeon_min_chance"),
@@ -758,7 +791,7 @@ impl Default for Settings {
             drink_potions: true,
             gems: true,
             mount: true,
-            mount_best: SilverMount::Horse,
+            mount_best: Ride::Horse,
             mount_renew_hours: 0,
             arena: true,
             arena_fights: 10,
@@ -791,7 +824,7 @@ impl Default for Settings {
             scrapbook: true,
             scrapbook_min_chance: 75,
             scrapbook_crawl: true,
-            scrapbook_lookups: 60,
+            scrapbook_speed: Speed::Normal,
             scrapbook_hunt: true,
             scrapbook_fights: 30,
             scrapbook_xp_fights: true,
@@ -960,10 +993,6 @@ impl Settings {
         ensure!(
             self.scrapbook_fights <= 100,
             "fights for the scrapbook must be 0-100"
-        );
-        ensure!(
-            (1..=300).contains(&self.scrapbook_lookups),
-            "lookups for the scrapbook must be 1-300 per hour"
         );
         ensure!(
             [self.guard_from, self.guard_to, self.play_from, self.play_to]
@@ -1155,8 +1184,16 @@ impl Store {
 
     pub fn character(&self, id: &str) -> Result<Option<CharacterFile>> {
         let f: Option<CharacterFile> = read(&self.character_path(id), |file| {
+            // Mounts for mushrooms were a choice of their own.
+            let paid = file
+                .get_mut("mushrooms")
+                .and_then(toml::Value::as_table_mut)
+                .and_then(|m| m.remove("mount"));
             if let Some(toml::Value::Table(settings)) = file.get_mut("settings") {
                 migrate(settings);
+                if let Some(mount) = paid.filter(|m| m.as_str() != Some("no")) {
+                    settings.insert("mount_best".into(), mount);
+                }
             }
         })?;
         if let Some(f) = &f {
@@ -1333,13 +1370,15 @@ pub mod tests {
     #[test]
     fn renamed_settings_of_old_files_keep_their_meaning() {
         let mut file: toml::Table = "guild_battles = false\nprotect_epics = false\n\
-            dungeon_min_chance = 80\npotion_main = false\npotion_luck = true"
+            dungeon_min_chance = 80\npotion_main = false\npotion_luck = true\n\
+            scrapbook_lookups = 20"
             .parse()
             .unwrap();
         migrate(&mut file);
         let s: Settings = file.try_into().unwrap();
         s.check().unwrap();
         assert!(!s.guild_defence && !s.guild_attack && !s.protect_legendary);
+        assert_eq!(s.scrapbook_speed, Speed::Gentle);
         let p = &s.potions;
         assert!(s.shadow_min_chance == 80 && !p.main.drink && !p.main.buy);
         assert!(p.luck.drink && p.constitution.buy && p.life.drink && !p.side1.drink);
@@ -1347,6 +1386,22 @@ pub mod tests {
         let mut now = toml::Table::try_from(&s).unwrap();
         migrate(&mut now);
         assert_eq!(now.try_into::<Settings>().unwrap(), s);
+    }
+
+    #[test]
+    fn the_old_choice_of_a_mushroom_mount_is_kept() {
+        let store = temp_store("ride");
+        let path = store.character_path("x");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for (old, want) in [("no", Ride::Cow), ("tiger", Ride::Tiger)] {
+            let file = format!(
+                "account = \"a\"\n[settings]\nmount_best = \"cow\"\n[mushrooms]\nmount = \"{old}\"\n"
+            );
+            fs::write(&path, file).unwrap();
+            let f = store.character("x").unwrap().unwrap();
+            assert_eq!(f.settings.mount_best, want);
+        }
+        fs::remove_dir_all(&store.root).unwrap();
     }
 
     /// Files from before an area existed must still load.
@@ -1404,7 +1459,7 @@ pub mod tests {
             r#"{"silver_reserve": "much"}"#,
             r#"{"dungeon_pause_from": 480}"#,
             r#"{"goal": "fun"}"#,
-            r#"{"mount_best": "dragon"}"#,
+            r#"{"mount_best": "griffin"}"#,
             r#"{"order": ["Arena", "Arena"]}"#,
             r#"{"fortress_order": ["Quarry"]}"#,
             r#"{"idle_upgrades": 61}"#,

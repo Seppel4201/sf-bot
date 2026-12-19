@@ -474,6 +474,24 @@ async fn scrapbook(Query(q): Query<HashMap<String, String>>) -> Answer {
     let host = k.id.split('_').next().unwrap_or_default();
     let cache = bot::scrapbook::Cache::load(host);
     let book = k.gs.character.scrapbook.as_ref();
+    let targets = cache.targets(&k.gs, &play, &Default::default(), true);
+    let limit = f64::from(play.scrapbook_min_chance) / 100.0;
+    let worth =
+        |t: &&bot::scrapbook::Target| t.missing >= bot::scrapbook::GOOD && t.chance >= limit;
+    let (good, need) = (
+        targets.iter().filter(worth).count(),
+        bot::scrapbook::enough(&play),
+    );
+    let (reach, waiting) = cache.in_reach(k.gs.character.level);
+    // What was found so far tells how long the rest takes.
+    let (min, max) = Config::load()
+        .map(|c| (c.min_delay_secs, c.max_delay_secs))
+        .map_err(bad)?;
+    let (min, max) = play.scrapbook_speed.pause(min, max);
+    let secs =
+        (3600.0 / f64::from(play.scrapbook_speed.per_hour())).max((min + max) as f64 / 2.0 + 0.5);
+    let minutes = (good > 0 && good < need && reach >= 20)
+        .then(|| ((need - good) as f64 * reach as f64 / good as f64 * secs / 60.0).ceil());
     let parts: Vec<_> = book
         .map(bot::scrapbook::progress)
         .unwrap_or_default()
@@ -485,9 +503,9 @@ async fn scrapbook(Query(q): Query<HashMap<String, String>>) -> Answer {
     Ok(Json(json!({
         "parts": parts,
         "monsters": book.map(|b| b.monster.len()),
-        "targets": cache.targets(&k.gs, &play, &Default::default(), true),
+        "targets": targets, "good": good, "need": need, "minutes": minutes,
         "players": cache.players.len(),
-        "waiting": cache.queue.iter().filter(|(_, l)| *l <= bot::scrapbook::reach(k.gs.character.level)).count(),
+        "waiting": waiting,
         "pages_done": cache.pages_done,
         "pages": cache.pages(),
         "changed": cache.changed,

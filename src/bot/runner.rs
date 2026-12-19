@@ -453,6 +453,7 @@ fn remember(mem: &mut Memory, cmd: &Command) {
             mem.arena_checked = None;
             mem.scrapbook_old = true;
             mem.hunted.clear();
+            mem.good = None;
             mem.not_again.insert(name.clone());
         }
         Command::UpdateDungeons => mem.dungeons_checked = Some(now),
@@ -473,7 +474,10 @@ fn remember(mem: &mut Memory, cmd: &Command) {
 }
 
 pub async fn pause(cfg: &Config) {
-    let ms = fastrand::u64(cfg.min_delay_secs * 1000..=cfg.max_delay_secs * 1000);
+    pause_for(cfg.min_delay_secs, cfg.max_delay_secs).await;
+}
+async fn pause_for(min: u64, max: u64) {
+    let ms = fastrand::u64(min * 1000..=max * 1000);
     sleep(Duration::from_millis(ms)).await;
 }
 
@@ -534,6 +538,7 @@ pub async fn run_with<G: Game>(
     mem.target = limits.target.clone();
     // Another character of this server may have added something.
     mem.players = None;
+    mem.good = None;
 
     loop {
         if limits.max_actions.is_some_and(|m| actions >= m) {
@@ -614,6 +619,12 @@ pub async fn run_with<G: Game>(
         if mem.players.is_none() && cfg.play.scrapbook && gs.character.level >= scrapbook::LEVEL {
             mem.players = Some(s.players());
         }
+        // Enough good opponents end the search, so count them now and then.
+        if cfg.play.scrapbook && mem.good.is_none_or(|(_, n)| n >= scrapbook::COUNT_EVERY) {
+            if let Some(players) = &mem.players {
+                mem.good = Some((players.good(gs, &cfg.play, &mem.not_again), 0));
+            }
+        }
         let most = cfg.play.max_steps;
         if most > 0 && mem.today.steps >= most {
             log("The actions of this character for today are used up");
@@ -648,6 +659,15 @@ pub async fn run_with<G: Game>(
                 });
             }
         }
+        // The list is big, so not after every player. Nothing is lost before a break.
+        let more = module == Some(Module::Scrapbook) && matches!(decision, Decision::Do(_));
+        let old_enough = |t| now - t >= chrono::Duration::seconds(20);
+        if mem.players_unsaved.is_some_and(|t| !more || old_enough(t)) {
+            if let Some(players) = &mem.players {
+                s.keep_players(players);
+            }
+            mem.players_unsaved = None;
+        }
         match (module, decision) {
             (Some(module), Decision::Do(Action { text, command })) => {
                 if !is_allowed(&command, cfg) {
@@ -677,7 +697,13 @@ pub async fn run_with<G: Game>(
                         bail!("the mushroom budget could not be written down");
                     }
                 }
-                pause(cfg).await;
+                if module == Module::Scrapbook {
+                    let (min, max) = (cfg.min_delay_secs, cfg.max_delay_secs);
+                    let (min, max) = cfg.play.scrapbook_speed.pause(min, max);
+                    pause_for(min, max).await;
+                } else {
+                    pause(cfg).await;
+                }
                 actions += 1;
                 log(&format!("[{actions}] {module:?}: {text}"));
                 last = Some((command.clone(), old.clone()));
@@ -694,7 +720,7 @@ pub async fn run_with<G: Game>(
                         remember(mem, &command);
                         if let Some(players) = &mut mem.players {
                             if players.learn(&command, gs, Local::now()) {
-                                s.keep_players(players);
+                                mem.players_unsaved.get_or_insert(now);
                             }
                         }
                         if command == wheel::look() {
@@ -735,7 +761,7 @@ pub async fn run_with<G: Game>(
                                 if let Some(players) = &mut mem.players {
                                     players.forget(ident);
                                     players.players.remove(ident);
-                                    s.keep_players(players);
+                                    mem.players_unsaved.get_or_insert(now);
                                 }
                                 mem.hunted.insert(ident.clone());
                                 mem.not_again.insert(ident.clone());
@@ -767,6 +793,9 @@ pub async fn run_with<G: Game>(
                     let hour = now - chrono::Duration::hours(1);
                     mem.lookups.retain(|t| *t > hour);
                     mem.lookups.push_back(now);
+                    if let Some((_, n)) = &mut mem.good {
+                        *n += 1;
+                    }
                     s.forget_players();
                     mem.viewed.clear();
                     mem.hunted.clear();

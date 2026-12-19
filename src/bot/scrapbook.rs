@@ -33,8 +33,16 @@ const PER_PAGE: usize = 51;
 const FRESH_DAYS: i64 = 7;
 /// A new round through the whole list starts after this time.
 const ROUND_DAYS: i64 = 14;
-/// So many of the best players get a simulated fight.
-const CANDIDATES: usize = 60;
+/// Nobody needs a longer list of opponents.
+const LIST: usize = 60;
+/// So many of the best players get a simulated fight, to find enough for the list.
+const CANDIDATES: usize = 300;
+/// An opponent is good from this many missing items on.
+pub const GOOD: usize = 3;
+/// Count the good opponents again after so many lookups.
+pub const COUNT_EVERY: usize = 20;
+/// Entries nobody looked at for so long are dropped.
+const KEEP_DAYS: i64 = 60;
 
 /// Groups for the goal and the progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -224,16 +232,25 @@ pub struct Target {
     pub day: NaiveDate,
 }
 
+/// The last page read in one direction and the way to the next.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+struct Side {
+    last: usize,
+    step: usize,
+}
+
+/// The search stops with so many good opponents, two days of fights.
+pub fn enough(play: &Settings) -> usize {
+    (2 * usize::from(play.scrapbook_fights)).clamp(20, LIST)
+}
+
 /// The players of one server. All characters there share it.
 #[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Cache {
-    /// The page the round began with, the last one read and the way to the next.
+    /// The page the round began with, and how far it got down and up from there.
     first: usize,
-    last: usize,
-    step: usize,
-    /// Past the end of the list and on again from the top.
-    wrapped: bool,
+    sides: Option<[Side; 2]>,
     pub pages_done: usize,
     pub players_total: u32,
     round: Option<DateTime<Local>>,
@@ -271,15 +288,15 @@ impl Cache {
     pub fn pages(&self) -> usize {
         (self.players_total as usize).div_ceil(PER_PAGE)
     }
-    /// The next page of this round. None if the whole list is through.
+    /// The next page of this round, outward from the first. The nearer side goes
+    /// first, so a side full of stronger players with its long steps comes last.
+    /// None if the whole list is through.
     fn page(&self) -> Option<usize> {
-        let next = self.last + self.step.max(1);
-        match (next < self.pages(), self.wrapped) {
-            (true, false) => Some(next),
-            (false, false) if self.first > 0 => Some(0),
-            (_, true) if next < self.first => Some(next),
-            _ => None,
-        }
+        let [down, up] = self.sides?;
+        let below = Some(down.last + down.step).filter(|p| *p < self.pages());
+        let above = (up.last > 0).then(|| up.last.saturating_sub(up.step));
+        let sides = [below, above].into_iter().flatten();
+        sides.min_by_key(|p| p.abs_diff(self.first))
     }
 
     /// The next thing to look up for a character of this level and rank.
@@ -289,7 +306,7 @@ impl Cache {
                 ident: name.clone(),
             });
         }
-        if self.round.is_none() {
+        if self.sides.is_none() {
             // The own neighbours first, they are the easiest to beat.
             let page = (rank.max(1) as usize - 1) / PER_PAGE;
             return Some(Command::HallOfFamePage { page });
@@ -310,23 +327,29 @@ impl Cache {
         let day = now.date_naive();
         match cmd {
             Command::HallOfFamePage { page } => {
-                if self.round.is_none() || self.page().is_none() {
+                if self.page().is_none() {
                     (self.first, self.pages_done, self.round) = (*page, 0, Some(now));
-                    self.wrapped = false;
-                } else if *page < self.last {
-                    self.wrapped = true;
+                    let side = Side {
+                        last: *page,
+                        step: 1,
+                    };
+                    self.sides = Some([side; 2]);
+                    self.players
+                        .retain(|_, s| day - s.day < Duration::days(KEEP_DAYS));
                 }
-                (self.last, self.pages_done) = (*page, self.pages_done + 1);
+                self.pages_done += 1;
                 self.players_total = gs.hall_of_fames.players_total;
                 // A big server has a million players, most of them out of reach.
                 // Pages without anyone to beat are passed in longer and longer steps.
                 let most = u32::from(reach(gs.character.level));
                 let some = gs.hall_of_fames.players.iter().any(|p| p.level <= most);
-                self.step = if some {
-                    1
-                } else {
-                    (self.step.max(1) * 2).min(512)
-                };
+                let first = self.first;
+                for (n, side) in self.sides.iter_mut().flatten().enumerate() {
+                    if *page == first || (n == 0) == (*page > first) {
+                        side.last = *page;
+                        side.step = if some { 1 } else { (side.step * 2).min(512) };
+                    }
+                }
                 let waiting: HashSet<_> = self.queue.iter().map(|(n, _)| n.clone()).collect();
                 for p in &gs.hall_of_fames.players {
                     let known = self
@@ -360,6 +383,19 @@ impl Cache {
         self.queue.retain(|(n, _)| n != name);
     }
 
+    /// Known players this character may beat, and how many wait to be looked up.
+    pub fn in_reach(&self, level: u16) -> (usize, usize) {
+        let most = reach(level);
+        let known = self.players.values().filter(|s| s.level <= most).count();
+        let waiting = self.queue.iter().filter(|(_, l)| *l <= most).count();
+        (known, waiting)
+    }
+    /// How many are worth a fight.
+    pub fn good(&self, gs: &GameState, play: &Settings, skip: &HashSet<String>) -> usize {
+        let list = self.targets(gs, play, skip, false);
+        list.iter().filter(|t| t.missing >= GOOD).count()
+    }
+
     /// The best players to fight, most missing items first. Only those with a
     /// good enough chance, unless `all`.
     pub fn targets(
@@ -389,22 +425,28 @@ impl Cache {
         list.sort_by_key(|(n, _, s)| (std::cmp::Reverse(*n), s.level));
         let me = [Fighter::from(&PlayerFighterSquad::new(gs).character)];
         let limit = f64::from(play.scrapbook_min_chance) / 100.0;
-        let mut list: Vec<_> = list
-            .into_iter()
-            .take(CANDIDATES)
-            .map(|(missing, name, s)| Target {
+        let (mut yes, mut no) = (Vec::new(), Vec::new());
+        for (missing, name, s) in list.into_iter().take(CANDIDATES) {
+            let chance = simulate_battle(&me, &[s.fighter()], 200, true).win_ratio;
+            let t = Target {
                 name: name.clone(),
                 level: s.level,
                 class: s.class,
                 missing,
-                chance: simulate_battle(&me, &[s.fighter()], 200, true).win_ratio,
+                chance,
                 day: s.day,
-            })
-            .filter(|t| all || t.chance >= limit)
-            .collect();
+            };
+            if chance >= limit { &mut yes } else { &mut no }.push(t);
+            if yes.len() == LIST {
+                break;
+            }
+        }
         // Who can be beaten comes first, the order stays otherwise.
-        list.sort_by_key(|t| t.chance < limit);
-        list
+        if all {
+            yes.extend(no);
+            yes.truncate(LIST);
+        }
+        yes
     }
 }
 
@@ -428,8 +470,11 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         return nothing("the server wants a break from looking things up");
     }
     let hour = now - Duration::hours(1);
-    if mem.lookups.iter().filter(|t| **t > hour).count() >= play.scrapbook_lookups.into() {
+    if mem.lookups.iter().filter(|t| **t > hour).count() >= play.scrapbook_speed.per_hour().into() {
         return nothing("enough players looked up for this hour");
+    }
+    if mem.good.is_some_and(|(n, _)| n >= enough(play)) {
+        return nothing("enough good opponents are known");
     }
     match cache.next(c.level, c.rank, now) {
         Some(cmd @ Command::HallOfFamePage { page }) => {
@@ -444,6 +489,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
 mod tests {
     use super::super::tests::{cfg, state};
     use super::*;
+    use crate::settings::Speed;
     use sf_api::gamestate::social::HallOfFamePlayer;
 
     fn book() -> ScrapBook {
@@ -525,7 +571,7 @@ mod tests {
         cache.learn(&view, &gs, now);
         gs.hall_of_fames.players = vec![player("weak", 12)];
         cache.players.insert("weak".into(), seen(&gs, 12, vec![]));
-        for page in [3, 0, 1] {
+        for page in [3, 1, 0] {
             let next = Command::HallOfFamePage { page };
             assert_eq!(cache.next(20, 120, now), Some(next.clone()));
             cache.learn(&next, &gs, now);
@@ -554,7 +600,8 @@ mod tests {
             level: 300,
             ..HallOfFamePlayer::default()
         }];
-        assert_eq!([0; 5].map(|_| read(&gs)), [2, 4, 8, 16, 32]);
+        // Nobody above either, and the top is near.
+        assert_eq!([0; 6].map(|_| read(&gs)), [2, 4, 0, 8, 16, 32]);
         // Someone within reach, so every page counts from here on.
         gs.hall_of_fames.players[0].level = 22;
         gs.hall_of_fames.players[0].name = gs.character.name.clone();
@@ -562,12 +609,61 @@ mod tests {
     }
 
     #[test]
+    fn looks_further_on_the_side_with_weaker_players() {
+        let now = Local::now();
+        let (mut gs, _) = ready();
+        gs.hall_of_fames.players_total = 51 * 1000;
+        gs.character.rank = 51 * 100;
+        let mut cache = Cache::default();
+        let mut pages = Vec::new();
+        for _ in 0..9 {
+            let Some(cmd @ Command::HallOfFamePage { page }) = cache.next(20, 5100, now) else {
+                panic!()
+            };
+            // Everyone above is too strong.
+            gs.hall_of_fames.players = vec![HallOfFamePlayer {
+                name: gs.character.name.clone(),
+                level: if page < 99 { 300 } else { 20 },
+                ..HallOfFamePlayer::default()
+            }];
+            cache.learn(&cmd, &gs, now);
+            pages.push(page);
+        }
+        assert_eq!(pages, [99, 100, 98, 101, 102, 96, 103, 104, 105]);
+        // Files of older versions begin a new round and keep what they know.
+        let old = r#"{"first":3,"last":9,"step":1,"round":"2026-12-18T10:00:00+01:00"}"#;
+        let old: Cache = serde_json::from_str(old).unwrap();
+        assert!(old.next(20, 5100, now).is_some());
+    }
+
+    #[test]
+    fn stops_with_enough_good_opponents() {
+        let now = Local::now();
+        let (gs, mut mem) = ready();
+        let cfg = cfg();
+        let need = enough(&cfg.play);
+        let cache = mem.players.as_mut().unwrap();
+        for n in 0..need + 5 {
+            let items = if n < 5 { vec![0] } else { vec![0, 1, 2] };
+            cache.players.insert(format!("p{n}"), seen(&gs, 5, items));
+        }
+        // One missing item is not good enough.
+        let good = cache.good(&gs, &cfg.play, &HashSet::new());
+        assert_eq!(good, need);
+        mem.good = Some((good, 0));
+        assert!(matches!(decide(&gs, &cfg, &mem, now), Decision::Nothing(_)));
+        mem.good = Some((good - 1, 0));
+        assert!(matches!(decide(&gs, &cfg, &mem, now), Decision::Do(_)));
+    }
+
+    #[test]
     fn keeps_to_the_hourly_limit() {
         let now = Local::now();
         let (gs, mut mem) = ready();
         let mut cfg = cfg();
-        cfg.play.scrapbook_lookups = 2;
-        mem.lookups = [now - Duration::minutes(61), now].into();
+        cfg.play.scrapbook_speed = Speed::Gentle;
+        mem.lookups = vec![now; 59].into();
+        mem.lookups.push_front(now - Duration::minutes(61));
         assert!(matches!(decide(&gs, &cfg, &mem, now), Decision::Do(_)));
         mem.lookups.push_back(now);
         assert!(matches!(decide(&gs, &cfg, &mem, now), Decision::Nothing(_)));

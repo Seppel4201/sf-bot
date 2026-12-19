@@ -145,6 +145,10 @@ pub struct Memory {
     /// When the scrapbook looked something up.
     pub lookups: VecDeque<DateTime<Local>>,
     pub no_lookups_until: Option<DateTime<Local>>,
+    /// Good opponents that are known, and the lookups since they were counted.
+    pub good: Option<(usize, usize)>,
+    /// When the list of players was last written, None if there is nothing new.
+    pub players_unsaved: Option<DateTime<Local>>,
     /// Players looked at for a fight since the last one.
     pub hunted: HashSet<String>,
     /// Not again today: already fought, gone or too strong.
@@ -314,6 +318,12 @@ pub fn next_action_with(
 /// cost mushrooms need a switch and must fit into the budget, all others are refused.
 pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
     use Command as C;
+    // The chosen mount or a cheaper one, as long as the floor stays.
+    if let C::BuyMount { mount } = cmd {
+        let wanted = mount::chain(cfg.play.mount_best).contains(mount);
+        let cost = mount.cost().mushrooms;
+        return cost == 0 || wanted && cfg.purse.covers(cost.into());
+    }
     if mushrooms::price(cmd).is_some() {
         return cfg.purse.allows(cmd);
     }
@@ -406,7 +416,6 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
         C::Custom { .. } => wheel::is_free(cmd),
-        C::BuyMount { mount } => mount.cost().mushrooms == 0,
         // The other two actions cost mushrooms.
         C::Blacksmith { action, .. } => matches!(
             action,

@@ -46,7 +46,9 @@ The overview has a tile for each feature: its switch, what it does next, and a c
 its settings and the state. The search on the left (Ctrl+K) finds every setting, also with typing errors.
 The list of finished, partly finished and missing features is under **Feature list**.
 
-- It never spends mushrooms unless you allow it. The page **Mushrooms** has a number per day for each of 15
+- It never spends mushrooms unless you choose so. Tiger and dragon are for mushrooms: choose one on the page
+  **Mount** and the bot rents it every 14 days, or the next one below if gold or mushrooms are not enough.
+- For everything else the page **Mushrooms** has a number per day for each of 14
   actions, a budget per day and an amount that always stays. Everything is at zero at first, asks again, belongs
   to one character and is never copied or part of a preset. If more mushrooms go missing than planned, the bot stops.
 - It never gambles, writes messages, joins guilds or changes your description.
