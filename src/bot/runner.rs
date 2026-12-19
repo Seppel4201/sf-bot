@@ -569,7 +569,7 @@ pub async fn run_with<G: Game>(
         };
         // Looking at enemies and then not fighting needs an explanation.
         for (m, why) in idle {
-            let fights = matches!(m, Module::Arena | Module::Dungeons | Module::Legendary);
+            let fights = matches!(m, Module::Arena | Module::Dungeons);
             if fights && mem.said.get(&m) != Some(&why) {
                 log(&format!("{m:?}: {why}"));
                 mem.said.insert(m, why);

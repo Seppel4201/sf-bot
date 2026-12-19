@@ -512,10 +512,10 @@ const doing=()=>{const a=S.state.tavern.current_action,[k,v]=typeof a==='string'
   return h('p',{className:'note'},h('b',{},'Gerade: '),{Idle:'frei',Expedition:'Expedition',Quest:'Quest',CityGuard:'Stadtwache'}[k]||k,end&&(left>0?` (noch ${num(left)} min)`:' (fertig)'))};
 
 const PAGES={
-overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),S.characters.length>1&&cards(),h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
+overview:()=>{const c=C(),t=S.state.tavern;return[loginResult&&resultBox(),h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
  control(),
  offNow().length>0&&h('p',{className:'note'},h('b',{},`${offNow().length} Bereiche sind aus. `),h('span',{},offNow().map(k=>tr(FIELD[k][0])).join(', ')+'. '),quick('allOn','Alles an',true)),
- todayFacts(),h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Silber',num(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
+ todayFacts(),S.characters.length>1&&[h('h3',{},'Deine Charaktere'),cards()],h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Silber',num(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
  h('h3',{},`Erfahrung ${num(c.experience)} von ${num(c.next_level_xp)}`),meter(c.experience,c.next_level_xp),
  h('h3',{},`Abenteuerlust ${num(Math.round(t.thirst_for_adventure_sec/60))} von 100 Minuten`),meter(t.thirst_for_adventure_sec,6000),
  h('h3',{},'Attribute'),facts(Object.keys(c.attribute_basis).map(a=>[ATTR[a],num(c.attribute_basis[a]+c.attribute_additions[a])])),
