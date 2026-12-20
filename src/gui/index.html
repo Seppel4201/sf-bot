@@ -161,7 +161,7 @@ const shape=()=>S&&JSON.stringify([S.id,!S.state,S.running!=null,S.config,S.logi
 const facts=list=>h('div',{className:'facts'},list.map(([k,v])=>h('div',{},h('strong',{},v),k)));
 const planOf=m=>S.plan.find(p=>p.module===m);
 // What an area waits for, as a thing that happens.
-const WAITS={'arena timer':'Arena-Kampf','arena before city guard':'Arena-Kampf','dungeon timer':'Dungeon-Kampf',quest:'Quest abschließen',expedition:'Expedition fortsetzen','city guard':'Lohn der Stadtwache abholen','next key card':'Schlüsselkarte im Hellevator','hydra timer':'Kampf gegen die Hydra','pet timer':'Kampf der Haustiere','underworld building':'Gebäude der Unterwelt fertig','fortress building':'Gebäude der Festung fertig','gem mine':'Edelstein aus der Mine holen','the catapult fights by itself':'Nachsehen beim Weltboss'};
+const WAITS={'arena timer':'Arena-Kampf','arena before city guard':'Arena-Kampf','dungeon timer':'Dungeon-Kampf',quest:'Quest abschließen',expedition:'Expedition fortsetzen','city guard':'Lohn der Stadtwache abholen','next key card':'Schlüsselkarte im Hellevator','hydra timer':'Kampf gegen die Hydra','pet timer':'Kampf der Haustiere','underworld building':'Gebäude der Unterwelt fertig','fortress building':'Gebäude der Festung fertig','gem mine':'Edelstein aus der Mine holen',academy:'Akademie abholen','time machine':'Zeitmaschine abholen','the catapult fights by itself':'Nachsehen beim Weltboss'};
 const soon_=t=>{const m=Math.ceil((Date.parse(t)-Date.now())/60000);return m<1?'gleich':m<60?`in ${m} Min.`:m<2880?`in ${Math.floor(m/60)} Std. ${m%60} Min.`:`am ${when(t)}`};
 const what_=p=>p.kind==='wait'?[WAITS[p.text]||be(p.text),' ',soon_(p.until)]:p.module==='Scrapbook'?'Spieler fürs Sammelalbum nachschlagen':be(p.text);
 // One sentence per area.
@@ -501,7 +501,7 @@ portal:['Portal','Ein freier Kampf am Tag','bool'],
 rewards:['Belohnungen abholen','','bool'],reward_unlocks:['Neue Bereiche freischalten','','bool'],reward_mail:['Lieferungen im Postfach','Nimmt Gutscheine und Geschenke an. Nachrichten löscht oder beantwortet der Bot nie.','bool'],reward_calendar:['Kalender und Adventskalender','','bool'],reward_wheel:['Gratis-Dreh am Glücksrad','Nur der kostenlose','bool'],reward_daily:['Truhen der Tagesaufgaben','','bool'],reward_event:['Truhen der Event-Aufgaben','','bool'],
 fortress:['Festung','Sammeln, bauen und Einheiten ausbilden. Greift nie andere Festungen an. Ab Level 25.','bool'],
 fortress_collect:['Rohstoffe und Erfahrung einsammeln','','bool'],
-fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
+fortress_academy_hours:['Akademie alle … Stunden abholen','Früher, wenn sie voll ist. 0 heißt: nach Füllstand wie die Rohstoffe.','int',{min:0,max:24}],fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
 fortress_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 fortress_order:['Baureihenfolge','Kein Gebäude kann höher sein als die Festung selbst','order',FORT],
 fortress_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',FORT],
@@ -516,7 +516,7 @@ fortress_unit_order:['Welche Einheit zuerst?','Wichtig, wenn die Rohstoffe nicht
 fortress_hall:['Halle der Ritter ausbauen','Nur mit Gilde. Kostet dieselben Rohstoffe wie die Gebäude.','bool'],
 underworld:['Unterwelt','Sammeln, bauen und Helden anlocken. Braucht Turm und Edelsteinmine.','bool'],
 underworld_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
-underworld_thirst:['Abenteuerlust abholen','Aus der Zeitmaschine, sobald weniger als 20 Minuten übrig sind','bool'],
+underworld_thirst:['Zeitmaschine abholen','Die Abenteuerlust aus der Unterwelt','bool'],underworld_thirst_hours:['Zeitmaschine alle … Stunden abholen','Früher, wenn sie voll ist. 0 heißt: erst, wenn weniger als 20 Minuten Abenteuerlust übrig sind.','int',{min:0,max:24}],
 underworld_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 underworld_order:['Baureihenfolge','Kein Gebäude kann höher sein als das Herz der Finsternis','order',UNDER],
 underworld_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',UNDER],
@@ -621,8 +621,8 @@ rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','re
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_style','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','~hellevator_reserve','#Höllenangriff','hell_attack','hell_attack_plain','~hell_attack_fixed','#Leckereien','hellevator_treats','~hellevator_treat_price','~hellevator_treat_types']},
 worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','~world_boss_reserve']},
-fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','~fortress_max','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','~fortress_unit_order','fortress_unit_upgrades',...SILVER]},
-underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','~underworld_lure_below','#Gebäude','underworld_build','underworld_order','~underworld_max','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
+fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','fortress_academy_hours','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','~fortress_max','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','~fortress_unit_order','fortress_unit_upgrades',...SILVER]},
+underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_thirst_hours','underworld_lure','~underworld_lures','~underworld_lure_below','#Gebäude','underworld_build','underworld_order','~underworld_max','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
 pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_feed_to','~pets_order']},
 guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','guild_portal','guild_hydra']},
 witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_enchants','~witch_max_price',...SILVER]},

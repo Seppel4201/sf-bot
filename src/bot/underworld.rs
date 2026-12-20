@@ -1,21 +1,44 @@
 //! Underworld: collect, build, upgrade units, lure heroes. Not live-tested.
 use super::{
     act, after_timer,
-    fortress::{is_full, produced},
+    fortress::{full_at, is_full, produced},
     nothing, timer_done, Decision, Lure, Memory,
 };
-use crate::{config::Config, mushrooms::Spend};
+use crate::{config::Config, mushrooms::Spend, settings::Settings, today::TIME_MACHINE};
 use chrono::{DateTime, Local};
 use sf_api::{
     command::Command,
     gamestate::{underworld::*, GameState},
 };
 
-/// The thirst for adventure must be nearly used up, so nothing gets lost.
+/// Without a clock the thirst for adventure must be nearly used up.
 const LOW_THIRST_SECS: u32 = 20 * 60;
 
 fn payable(uw: &Underworld, c: &UnderworldCost, silver: u64) -> bool {
     (c.silver > 0 || c.souls > 0) && c.silver <= silver && c.souls <= uw.souls_current
+}
+
+/// The next trip to the time machine: after the hours from the settings, or when it is full.
+fn time_machine(
+    uw: &Underworld,
+    play: &Settings,
+    mem: &Memory,
+    now: DateTime<Local>,
+) -> Option<DateTime<Local>> {
+    let p = &uw.production[UnderworldResourceType::ThirstForAdventure];
+    let hours = play.underworld_thirst_hours;
+    if !play.underworld_thirst || hours == 0 || p.limit == 0 || p.per_hour == 0 {
+        return None;
+    }
+    let due = mem.today.collect_at(TIME_MACHINE, hours, now);
+    // Counted per day, so a day is an hour here.
+    let full = full_at(
+        p.last_collectable * 24,
+        p.limit * 24,
+        p.per_hour,
+        uw.last_collectable_update,
+    );
+    Some(full.map_or(due, |t| t.min(due)))
 }
 
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -52,17 +75,21 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     for resource in [Souls, Silver, ThirstForAdventure] {
         let p = &uw.production[resource];
         // Thirst is counted per day.
-        let per_hour = match resource {
-            ThirstForAdventure => p.per_hour / 24,
-            _ => p.per_hour,
+        let parts = if resource == ThirstForAdventure {
+            24
+        } else {
+            1
         };
         let amount = produced(
-            p.last_collectable,
-            p.limit,
-            per_hour,
+            p.last_collectable.saturating_mul(parts),
+            p.limit.saturating_mul(parts),
+            p.per_hour,
             uw.last_collectable_update,
             now,
-        );
+        ) / parts;
+        let by_clock = (resource == ThirstForAdventure)
+            .then(|| time_machine(uw, play, mem, now))
+            .flatten();
         let room = match resource {
             Silver => true,
             Souls => {
@@ -70,12 +97,17 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                     || uw.souls_current * 2 <= uw.souls_limit
             }
             ThirstForAdventure => {
-                play.underworld_thirst
-                    && gs.tavern.thirst_for_adventure_sec
-                        < LOW_THIRST_SECS + u32::from(play.thirst_keep) * 60
+                by_clock.is_some()
+                    || play.underworld_thirst
+                        && gs.tavern.thirst_for_adventure_sec
+                            < LOW_THIRST_SECS + u32::from(play.thirst_keep) * 60
             }
         };
-        if room && is_full(amount, p.limit, play.underworld_collect_pct) {
+        let due = match by_clock {
+            Some(t) => amount > 0 && t <= now,
+            None => is_full(amount, p.limit, play.underworld_collect_pct),
+        };
+        if room && due && !mem.refused(&Command::UnderworldCollect { resource }) {
             return act(
                 format!("Collect about {amount} {resource:?}"),
                 Command::UnderworldCollect { resource },
@@ -150,8 +182,14 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             return d;
         }
     }
-    match uw.upgrade_finish.filter(|_| uw.upgrade_building.is_some()) {
-        Some(t) => Decision::WaitUntil(after_timer(t), "underworld building".into()),
+    let building = uw.upgrade_finish.filter(|_| uw.upgrade_building.is_some());
+    let machine = time_machine(uw, play, mem, now).filter(|t| *t > now);
+    let next = [
+        building.map(|t| (t, "underworld building")),
+        machine.map(|t| (t, "time machine")),
+    ];
+    match next.into_iter().flatten().min() {
+        Some((t, why)) => Decision::WaitUntil(after_timer(t), why.into()),
         None => nothing("nothing due in the underworld"),
     }
 }
@@ -309,5 +347,51 @@ mod tests {
         assert!(is_first(step(&cfg)));
         cfg.play.underworld_max[first] = 2;
         assert!(!is_first(step(&cfg)));
+    }
+
+    #[test]
+    fn empties_the_time_machine_by_the_clock() {
+        let (mut gs, mut cfg, now) = (state(), cfg(), Local::now());
+        let mut uw = Underworld {
+            last_collectable_update: Some(now),
+            ..Underworld::default()
+        };
+        uw.production[UnderworldResourceType::ThirstForAdventure] = UnderworldProduction {
+            last_collectable: 0,
+            limit: 2000,
+            per_hour: 80,
+        };
+        gs.underworld = Some(uw);
+        gs.tavern.thirst_for_adventure_sec = 6000;
+        cfg.play.underworld_build = false;
+        cfg.play.underworld_units = false;
+        cfg.play.underworld_lure = false;
+        let mut mem = Memory::default();
+        let collects = |gs: &GameState, cfg: &Config, mem: &Memory, t| {
+            matches!(decide(gs, cfg, mem, t), Decision::Do(a)
+                if a.command == Command::UnderworldCollect { resource: UnderworldResourceType::ThirstForAdventure })
+        };
+        let later = |h| now + Duration::hours(h);
+        // Just emptied by hand: there is nothing to get.
+        assert!(!collects(&gs, &cfg, &mem, now));
+        mem.today.collected.insert(TIME_MACHINE.into(), now);
+        assert!(!collects(&gs, &cfg, &mem, later(1)));
+        let Decision::WaitUntil(t, _) = decide(&gs, &cfg, &mem, later(1)) else {
+            panic!("no wait");
+        };
+        assert!(t >= later(2) && collects(&gs, &cfg, &mem, t));
+        // Full comes first.
+        cfg.play.underworld_thirst_hours = 24;
+        gs.underworld.as_mut().unwrap().production[UnderworldResourceType::ThirstForAdventure]
+            .last_collectable = 2000;
+        assert!(collects(&gs, &cfg, &mem, later(1)));
+        // Zero waits until the thirst in the tavern is nearly used up.
+        cfg.play.underworld_thirst_hours = 0;
+        assert!(!collects(&gs, &cfg, &mem, later(1)));
+        gs.tavern.thirst_for_adventure_sec = 60;
+        assert!(collects(&gs, &cfg, &mem, later(1)));
+        cfg.play.underworld_thirst = false;
+        cfg.play.underworld_thirst_hours = 2;
+        assert!(!collects(&gs, &cfg, &mem, later(9)));
     }
 }

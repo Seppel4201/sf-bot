@@ -666,6 +666,8 @@ pub struct Settings {
     /// Collect from this fill level on, in percent.
     pub fortress_collect: bool,
     pub fortress_collect_pct: u8,
+    /// Collect the experience of the academy every so many hours, 0 = by fill level.
+    pub fortress_academy_hours: u8,
     pub fortress_build: bool,
     /// The first one that can be built and paid wins.
     pub fortress_order: Vec<FortressBuildingType>,
@@ -692,6 +694,8 @@ pub struct Settings {
     pub underworld: bool,
     pub underworld_collect_pct: u8,
     pub underworld_thirst: bool,
+    /// Empty the time machine every so many hours, 0 = only when thirst is low.
+    pub underworld_thirst_hours: u8,
     pub underworld_build: bool,
     pub underworld_order: Vec<UnderworldBuildingType>,
     #[serde(deserialize_with = "levels")]
@@ -1027,6 +1031,7 @@ impl Default for Settings {
             fortress: true,
             fortress_collect: true,
             fortress_collect_pct: 50,
+            fortress_academy_hours: 2,
             fortress_build: true,
             fortress_order: FORTRESS_ORDER.to_vec(),
             fortress_max: EnumMap::default(),
@@ -1045,6 +1050,7 @@ impl Default for Settings {
             underworld: true,
             underworld_collect_pct: 50,
             underworld_thirst: true,
+            underworld_thirst_hours: 2,
             underworld_build: true,
             underworld_order: UNDERWORLD_ORDER.to_vec(),
             underworld_max: EnumMap::default(),
@@ -1216,6 +1222,10 @@ impl Settings {
         ensure!(
             self.underworld_lures <= 5 && (1..=3).contains(&self.pets_fruits),
             "5 lures and 1-3 fruits per pet are the most a day"
+        );
+        ensure!(
+            self.fortress_academy_hours <= 24 && self.underworld_thirst_hours <= 24,
+            "the hours between two collections must be 0-24"
         );
         ensure!(
             (1..=10).contains(&self.guard_hours),
@@ -1719,6 +1729,8 @@ pub mod tests {
             r#"{"fortress_order": ["Quarry"]}"#,
             r#"{"idle_upgrades": 61}"#,
             r#"{"fortress_collect_pct": 0}"#,
+            r#"{"fortress_academy_hours": 25}"#,
+            r#"{"underworld_thirst_hours": 25}"#,
             r#"{"expedition_loot": ["egg", "egg", "goal", "mushrooms"]}"#,
         ] {
             assert!(change(bad).is_err(), "{bad}");

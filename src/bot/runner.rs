@@ -7,16 +7,24 @@ use super::{
     Decision, Lure, Memory, Module,
 };
 use crate::player::Player;
-use crate::{config::Config, login::Problem, mushrooms, settings::DungeonStyle, today::Today};
+use crate::{
+    config::Config,
+    login::Problem,
+    mushrooms,
+    settings::DungeonStyle,
+    today::{Today, ACADEMY, TIME_MACHINE},
+};
 use anyhow::bail;
 use chrono::Local;
 use sf_api::{
     command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
         character::Mount,
+        fortress::FortressResourceType,
         items::{GemSlot, ItemCommandIdent},
         legendary_dungeon::{DungeonEffect, LegendaryDungeonStatus},
         tavern::CurrentAction,
+        underworld::UnderworldResourceType,
         unlockables::HellevatorStatus,
         GameState,
     },
@@ -537,6 +545,16 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         Command::UnderworldAttack { .. } => mem.lure = Lure::Start,
         Command::IdleUpgrade { .. } => mem.idle_buys.push(now),
         Command::IdleSacrifice => mem.today.idle_reset = Some(now),
+        Command::FortressGather {
+            resource: FortressResourceType::Experience,
+        } => {
+            mem.today.collected.insert(ACADEMY.into(), now);
+        }
+        Command::UnderworldCollect {
+            resource: UnderworldResourceType::ThirstForAdventure,
+        } => {
+            mem.today.collected.insert(TIME_MACHINE.into(), now);
+        }
         Command::ClaimableClaim { msg_id } => {
             mem.claimed.insert(*msg_id);
         }
