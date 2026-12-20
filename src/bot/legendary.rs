@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 
 /// Optional rooms that cost HP are only used above this share.
 const HIGH_HP: f64 = 0.70;
+/// No chest is worth a life that ends a day of playing.
+const CHEST_HP: f64 = 0.10;
 /// The wishing well costs gold. Skip it while we are poor.
 const MIN_SILVER_FOR_WELL: u64 = 1_000;
 /// From zero to full life, the same as in sf-api.
@@ -435,6 +437,11 @@ fn plan_encounter(
                 )
             }
         }
+        // A run on floor 18 ended at a silver chest, with 5% of the life gone.
+        BronzeChest | SilverChest | EpicChest | PrizeChest if hp < CHEST_HP => send(
+            Command::LegendaryDungeonEncounterLeave,
+            format!("{encounter:?} is risky"),
+        ),
         BronzeChest | SilverChest | EpicChest | Crate1 | Crate2 | Crate3 | WarriorSkeleton
         | Barrel | PrizeChest | SatedChest => send(
             Command::LegendaryDungeonEncounterInteract,
@@ -679,6 +686,18 @@ mod tests {
         };
         let doors = [door(Blocked), door(CursedDoor)];
         assert_eq!(plan_door(&d, &doors, &sure).next, door_move(1, CursedDoor));
+    }
+
+    #[test]
+    fn no_chest_with_the_last_bit_of_life() {
+        for (hp, want) in [
+            (5, Command::LegendaryDungeonEncounterLeave),
+            (30, Command::LegendaryDungeonEncounterInteract),
+        ] {
+            let d = dungeon(hp, 0);
+            let plan = plan_encounter(&d, RoomEncounter::SilverChest, RoomType::Encounter, 0.4);
+            assert_eq!(plan.next, Move::Send(want), "{hp}");
+        }
     }
 
     #[test]
