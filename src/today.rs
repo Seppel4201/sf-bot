@@ -1,7 +1,7 @@
 //! What a character earned and spent today. The silver share that stays and the
 //! mushroom budget are counted per day, so this outlives a single run.
 use crate::{mushrooms::Spend, settings::Settings};
-use chrono::{DateTime, Local, NaiveDate};
+use chrono::{DateTime, Duration, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use sf_api::{
     command::{Command, TimeSkip},
@@ -27,12 +27,16 @@ pub struct Today {
     pub paid: BTreeMap<String, u32>,
     /// The last sacrifice in the arena manager. Not only for today.
     pub idle_reset: Option<DateTime<Local>>,
+    /// When the bot last emptied the academy and the time machine. Not only for today.
+    pub collected: BTreeMap<String, DateTime<Local>>,
 }
 
 pub const ARENA: &str = "arena";
 pub const MOUNT: &str = "mount";
 pub const GLASS: &str = "glass";
 pub const HELL: &str = "hell attack";
+pub const ACADEMY: &str = "academy";
+pub const TIME_MACHINE: &str = "time machine";
 
 fn path(id: &str) -> PathBuf {
     PathBuf::from("logs/today").join(format!("{id}.json"))
@@ -46,6 +50,7 @@ impl Today {
             *self = Self {
                 date,
                 idle_reset: self.idle_reset,
+                collected: std::mem::take(&mut self.collected),
                 ..Self::default()
             };
         }
@@ -65,6 +70,12 @@ impl Today {
         self.mushrooms_found += new.mushrooms.saturating_sub(old.mushrooms);
         let spent = old.mushrooms.saturating_sub(new.mushrooms);
         self.mushrooms_spent = self.mushrooms_spent.saturating_add(spent);
+    }
+
+    /// When to collect again. Unknown means now, the first visit starts the clock.
+    pub fn collect_at(&self, what: &str, hours: u8, now: DateTime<Local>) -> DateTime<Local> {
+        let last = self.collected.get(what).filter(|t| **t <= now);
+        last.map_or(now, |t| *t + Duration::hours(hours.into()))
     }
 
     /// For limits per day that the game itself does not count.

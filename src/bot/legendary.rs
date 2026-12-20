@@ -1,7 +1,7 @@
 //! Legendary Dungeon. The planner looks at the current state and names the next
 //! move, `decide` turns that into a step for the bot. The first five floors were played live.
-use super::{act, nothing, Decision};
-use crate::config::Config;
+use super::{act, nothing, runs::Learned, Decision, Memory};
+use crate::{config::Config, settings::DungeonStyle};
 use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
@@ -12,11 +12,14 @@ use sf_api::{
         GameState,
     },
 };
+use std::collections::BTreeMap;
 
 /// Optional rooms that cost HP are only used above this share.
 const HIGH_HP: f64 = 0.70;
 /// The wishing well costs gold. Skip it while we are poor.
 const MIN_SILVER_FOR_WELL: u64 = 1_000;
+/// From zero to full life, the same as in sf-api.
+const HEALING: Duration = Duration::hours(24);
 /// From the publisher's FAQ (57-legendary-dungeon). The game state itself does
 /// not contain a requirement.
 const MIN_LEVEL: u16 = 50;
@@ -46,29 +49,40 @@ pub struct Ctx {
     pub free_slot: Option<BagPosition>,
     /// Below this HP share the bot avoids fights and traps.
     pub low_hp: f64,
+    /// Added to the score of a door, from earlier runs.
+    pub bonus: BTreeMap<String, i32>,
 }
 impl Ctx {
-    pub fn new(gs: &GameState, cfg: &Config) -> Self {
+    pub fn new(gs: &GameState, cfg: &Config, learned: Option<&Learned>) -> Self {
         let c = &gs.character;
+        let learned = learned.filter(|_| cfg.play.legendary_style == DungeonStyle::Stats);
+        let flee = learned.and_then(|l| l.flee);
         Self {
             class: c.class,
             level: c.level,
             theme: gs.legendary_dungeon.theme,
             silver: c.silver,
             free_slot: c.inventory.free_slot(),
-            low_hp: f64::from(cfg.play.legendary_min_hp) / 100.0,
+            low_hp: f64::from(flee.unwrap_or(cfg.play.legendary_min_hp)) / 100.0,
+            bonus: learned.map(|l| l.doors.clone()).unwrap_or_default(),
         }
     }
 }
 
-pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     use LegendaryDungeonStatus as S;
-    let ctx = Ctx::new(gs, cfg);
+    let ctx = Ctx::new(gs, cfg, mem.learned.as_ref());
     let status = gs.legendary_dungeon.status();
     let plan = plan(&status, &ctx);
     match plan.next {
         Move::Send(command) => act(plan.reason, command),
-        Move::Wait => Decision::WaitUntil(now + Duration::minutes(30), plan.reason),
+        Move::Wait => {
+            let healed = match status {
+                S::Healing { started, .. } => started + HEALING,
+                _ => now,
+            };
+            Decision::WaitUntil(healed.max(now + Duration::minutes(1)), plan.reason)
+        }
         Move::Stop => match status {
             S::Unavailable | S::Ended(_) | S::NotEntered(_) | S::TakeItem { .. } => {
                 nothing(plan.reason)
@@ -148,7 +162,7 @@ pub fn plan(status: &LegendaryDungeonStatus<'_>, ctx: &Ctx) -> Plan {
         }
         S::TakeItem { items, .. } => plan_item(items, ctx),
         S::PickGem { available_gems, .. } => plan_gem(available_gems),
-        S::DoorSelect { dungeon, doors } => plan_door(dungeon, doors, ctx.low_hp),
+        S::DoorSelect { dungeon, doors } => plan_door(dungeon, doors, ctx),
         S::Room {
             dungeon,
             status,
@@ -301,8 +315,12 @@ fn door_score(d: &LegendaryDungeon, door: &Door, low_hp: f64) -> Option<i32> {
     Some(score)
 }
 
-fn plan_door(d: &LegendaryDungeon, doors: &[Door; 2], low_hp: f64) -> Plan {
-    let scores = [0, 1].map(|i| door_score(d, &doors[i], low_hp));
+fn plan_door(d: &LegendaryDungeon, doors: &[Door; 2], ctx: &Ctx) -> Plan {
+    let scores = [0, 1].map(|i| {
+        let typ = doors[i].typ;
+        let bonus = ctx.bonus.get(&format!("{typ:?}")).copied().unwrap_or(0);
+        door_score(d, &doors[i], ctx.low_hp).map(|s| s + bonus)
+    });
     let pos = match scores {
         [None, None] => {
             return stop(format!("No usable door: {doors:?}, keys {}", d.keys));
@@ -482,6 +500,7 @@ mod tests {
             silver: 100,
             free_slot: None,
             low_hp: 0.4,
+            bonus: BTreeMap::new(),
         }
     }
     fn dungeon(hp: i64, keys: u32) -> LegendaryDungeon {
@@ -630,6 +649,36 @@ mod tests {
         assert_eq!(pick(&d, doors()), door_move(1, Monster1));
         d.blessings[0] = blessing(DungeonEffectType::DisarmTraps);
         assert_eq!(pick(&d, doors()), door_move(0, OpenDoor));
+    }
+
+    #[test]
+    fn statistics_count_only_if_wanted() {
+        use DoorType::*;
+        let learned = Learned {
+            doors: [("MysteryDoor".to_string(), -20)].into(),
+            flee: Some(65),
+            ..Learned::default()
+        };
+        let (gs, mut cfg) = (crate::bot::tests::state(), crate::bot::tests::cfg());
+        let doors = [door(MysteryDoor), door(Monster1)];
+        let d = dungeon(100, 0);
+        let left_or_right = |cfg: &Config| {
+            let ctx = Ctx::new(&gs, cfg, Some(&learned));
+            (plan_door(&d, &doors, &ctx).next, ctx.low_hp)
+        };
+        assert_eq!(left_or_right(&cfg), (door_move(0, MysteryDoor), 0.4));
+        cfg.play.legendary_style = DungeonStyle::Stats;
+        assert_eq!(left_or_right(&cfg), (door_move(1, Monster1), 0.65));
+        // Without enough cases everything stays as it is.
+        let ctx = Ctx::new(&gs, &cfg, Some(&Learned::default()));
+        assert_eq!((ctx.low_hp, ctx.bonus.len()), (0.4, 0));
+        // A closed door stays closed, whatever the numbers say.
+        let sure = Ctx {
+            bonus: [("Blocked".to_string(), 30)].into(),
+            ..ctx
+        };
+        let doors = [door(Blocked), door(CursedDoor)];
+        assert_eq!(plan_door(&d, &doors, &sure).next, door_move(1, CursedDoor));
     }
 
     #[test]

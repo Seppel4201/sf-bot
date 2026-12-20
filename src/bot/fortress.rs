@@ -1,8 +1,8 @@
 //! Fortress: collect, build, mine gems, train defenders. Not live-tested.
 //! Attacks on other fortresses are left out, their strength is not in the state.
 use super::{act, after_timer, nothing, timer_done, Decision, Memory};
-use crate::{config::Config, mushrooms::Spend, settings::Settings};
-use chrono::{DateTime, Local};
+use crate::{config::Config, mushrooms::Spend, settings::Settings, today::ACADEMY};
+use chrono::{DateTime, Duration, Local};
 use sf_api::{
     command::Command,
     gamestate::{fortress::*, GameState},
@@ -21,12 +21,48 @@ pub fn produced(
         .min(limit)
 }
 
+/// When the storage will be full. None if nothing is produced.
+pub fn full_at(
+    last: u64,
+    limit: u64,
+    per_hour: u64,
+    updated: Option<DateTime<Local>>,
+) -> Option<DateTime<Local>> {
+    let secs = (limit.saturating_sub(last))
+        .saturating_mul(3600)
+        .checked_div(per_hour)?;
+    updated?.checked_add_signed(Duration::try_seconds(i64::try_from(secs).ok()? + 1)?)
+}
+
 /// Full enough to be worth a trip.
 pub fn is_full(amount: u64, limit: u64, percent: u8) -> bool {
     limit > 0 && amount > 0 && amount * 100 >= limit * u64::from(percent)
 }
 
-fn gather(f: &Fortress, play: &Settings, now: DateTime<Local>) -> Option<Decision> {
+/// The next trip to the academy: after the hours from the settings, or when it is full.
+fn academy(
+    f: &Fortress,
+    play: &Settings,
+    mem: &Memory,
+    now: DateTime<Local>,
+) -> Option<DateTime<Local>> {
+    let p = &f.resources[FortressResourceType::Experience].production;
+    if play.fortress_academy_hours == 0 || p.limit == 0 || p.per_hour == 0 {
+        return None;
+    }
+    let due = mem
+        .today
+        .collect_at(ACADEMY, play.fortress_academy_hours, now);
+    let full = full_at(
+        p.last_collectable,
+        p.limit,
+        p.per_hour,
+        f.last_collectable_updated,
+    );
+    Some(full.map_or(due, |t| t.min(due)))
+}
+
+fn gather(f: &Fortress, play: &Settings, mem: &Memory, now: DateTime<Local>) -> Option<Decision> {
     f.resources.iter().find_map(|(resource, r)| {
         let p = &r.production;
         let amount = produced(
@@ -41,7 +77,14 @@ fn gather(f: &Fortress, play: &Settings, now: DateTime<Local>) -> Option<Decisio
         let fits = resource == FortressResourceType::Experience
             || r.current + amount <= r.limit
             || r.current * 2 <= r.limit;
-        (fits && is_full(amount, p.limit, play.fortress_collect_pct)).then(|| {
+        let by_clock = (resource == FortressResourceType::Experience)
+            .then(|| academy(f, play, mem, now))
+            .flatten();
+        let due = match by_clock {
+            Some(t) => amount > 0 && t <= now,
+            None => is_full(amount, p.limit, play.fortress_collect_pct),
+        };
+        (fits && due && !mem.refused(&Command::FortressGather { resource })).then(|| {
             act(
                 format!("Collect about {amount} {resource:?}"),
                 Command::FortressGather { resource },
@@ -158,8 +201,12 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         }
     }
     if play.fortress_collect {
-        if let Some(d) = gather(f, play, now) {
+        if let Some(d) = gather(f, play, mem, now) {
             return d;
+        }
+        let next = academy(f, play, mem, now).filter(|t| *t > now);
+        if let Some(t) = next.filter(|t| wait.is_none_or(|(w, _)| *t < w)) {
+            wait = Some((t, "academy"));
         }
     }
     // What the user wants to keep is simply not there.
@@ -294,7 +341,6 @@ fn units(
 mod tests {
     use super::super::tests::{cfg, state};
     use super::*;
-    use chrono::Duration;
 
     fn cost(n: u64) -> FortressCost {
         FortressCost {
@@ -339,14 +385,17 @@ mod tests {
         let wood = &mut f.resources[FortressResourceType::Wood];
         (wood.production.limit, wood.production.per_hour) = (100, 30);
         f.last_collectable_updated = Some(now - Duration::hours(1));
-        assert!(gather(f, &cfg().play, now).is_none());
+        assert!(gather(f, &cfg().play, &Memory::default(), now).is_none());
         f.last_collectable_updated = Some(now - Duration::hours(2));
         let want = Command::FortressGather {
             resource: FortressResourceType::Wood,
         };
-        assert_eq!(command(gather(f, &cfg().play, now).unwrap()), want);
+        assert_eq!(
+            command(gather(f, &cfg().play, &Memory::default(), now).unwrap()),
+            want
+        );
         f.resources[FortressResourceType::Wood].current = 480;
-        assert!(gather(f, &cfg().play, now).is_none());
+        assert!(gather(f, &cfg().play, &Memory::default(), now).is_none());
     }
 
     #[test]
@@ -449,5 +498,45 @@ mod tests {
         assert_eq!(unit(&gs, &cfg), FortressUnitType::Archer);
         cfg.play.fortress_unit_order.swap(0, 1);
         assert_eq!(unit(&gs, &cfg), FortressUnitType::Magician);
+    }
+
+    #[test]
+    fn empties_the_academy_by_the_clock() {
+        let (mut gs, mut cfg, now) = (state(), cfg(), Local::now());
+        let mut f = Fortress {
+            last_collectable_updated: Some(now),
+            ..Fortress::default()
+        };
+        f.resources[FortressResourceType::Experience].production = FortressProduction {
+            last_collectable: 100,
+            limit: 1200,
+            per_hour: 100,
+            ..FortressProduction::default()
+        };
+        gs.fortress = Some(f);
+        cfg.play.fortress_build = false;
+        let mut mem = Memory::default();
+        let collects = |gs: &GameState, cfg: &Config, mem: &Memory, t| {
+            matches!(decide(gs, cfg, mem, t), Decision::Do(a)
+                if a.command == Command::FortressGather { resource: FortressResourceType::Experience })
+        };
+        // Nobody knows when it was emptied, so the clock starts now.
+        assert!(collects(&gs, &cfg, &mem, now));
+        mem.today.collected.insert(ACADEMY.into(), now);
+        let later = |h| now + Duration::hours(h);
+        assert!(!collects(&gs, &cfg, &mem, later(1)));
+        let Decision::WaitUntil(t, _) = decide(&gs, &cfg, &mem, later(1)) else {
+            panic!("no wait");
+        };
+        assert!(t >= later(2) && t < later(2) + Duration::minutes(2));
+        assert!(collects(&gs, &cfg, &mem, t));
+        // A full one does not wait for the clock.
+        cfg.play.fortress_academy_hours = 24;
+        assert!(!collects(&gs, &cfg, &mem, later(10)));
+        assert!(collects(&gs, &cfg, &mem, later(12)));
+        // Zero goes by fill level as before, here 50%.
+        cfg.play.fortress_academy_hours = 0;
+        assert!(!collects(&gs, &cfg, &mem, later(4)));
+        assert!(collects(&gs, &cfg, &mem, later(5)));
     }
 }

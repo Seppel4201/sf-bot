@@ -13,6 +13,7 @@ pub mod mount;
 pub mod pets;
 pub mod rewards;
 pub mod runner;
+pub mod runs;
 pub mod scrapbook;
 pub mod shop;
 pub mod tavern;
@@ -170,6 +171,8 @@ pub struct Memory {
     /// Deliveries that were claimed in this run.
     pub claimed: HashSet<i64>,
     pub today: Today,
+    /// What earlier runs in the Legendary Dungeon taught. None: not looked yet.
+    pub learned: Option<runs::Learned>,
     /// Why an area did not fight, so the log says it only once.
     pub said: HashMap<Module, String>,
 }
@@ -276,7 +279,7 @@ pub fn decide(
         Module::Toilet => witch::toilet(gs, cfg, mem),
         Module::Hellevator => events::hellevator(gs, cfg, mem, now),
         Module::WorldBoss => events::world_boss(gs, cfg, mem, now),
-        Module::Legendary => legendary::decide(gs, cfg, now),
+        Module::Legendary => legendary::decide(gs, cfg, mem, now),
         Module::Pets => pets::decide(gs, cfg, mem, now),
         Module::Guild => guild::decide(gs, cfg, mem, now),
         Module::Fortress => fortress::decide(gs, cfg, mem, now),
@@ -284,6 +287,22 @@ pub fn decide(
         Module::Idle => idle::decide(gs, cfg, mem, now),
         Module::Scrapbook => scrapbook::decide(gs, cfg, mem, now),
     }
+}
+
+/// The areas in the order of their turn. Running events come first, because
+/// they close and everything else is still there tomorrow.
+pub fn order(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Vec<Module> {
+    let mut list = Vec::new();
+    if cfg.play.events_first {
+        list.extend(events::running(gs, now).into_iter().map(|(m, _)| m));
+    }
+    let events = list.len();
+    for m in &cfg.play.order {
+        if !list[..events].contains(m) {
+            list.push(*m);
+        }
+    }
+    list
 }
 
 /// The first module with something to do wins, otherwise the earliest timer.
@@ -305,7 +324,7 @@ pub fn next_action_with(
     mut idle: impl FnMut(Module, String),
 ) -> (Option<Module>, Decision) {
     let mut wait: Option<(Module, DateTime<Local>, String)> = None;
-    for module in cfg.play.order.iter().copied() {
+    for module in order(gs, cfg, now) {
         match decide(module, gs, cfg, mem, now) {
             d @ (Decision::Do(_) | Decision::Halt(_)) => return (Some(module), d),
             Decision::WaitUntil(t, why) => {

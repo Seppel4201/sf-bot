@@ -161,7 +161,7 @@ const shape=()=>S&&JSON.stringify([S.id,!S.state,S.running!=null,S.config,S.logi
 const facts=list=>h('div',{className:'facts'},list.map(([k,v])=>h('div',{},h('strong',{},v),k)));
 const planOf=m=>S.plan.find(p=>p.module===m);
 // What an area waits for, as a thing that happens.
-const WAITS={'arena timer':'Arena-Kampf','arena before city guard':'Arena-Kampf','dungeon timer':'Dungeon-Kampf',quest:'Quest abschließen',expedition:'Expedition fortsetzen','city guard':'Lohn der Stadtwache abholen','next key card':'Schlüsselkarte im Hellevator','hydra timer':'Kampf gegen die Hydra','pet timer':'Kampf der Haustiere','underworld building':'Gebäude der Unterwelt fertig','fortress building':'Gebäude der Festung fertig','gem mine':'Edelstein aus der Mine holen','the catapult fights by itself':'Nachsehen beim Weltboss'};
+const WAITS={'arena timer':'Arena-Kampf','arena before city guard':'Arena-Kampf','dungeon timer':'Dungeon-Kampf',quest:'Quest abschließen',expedition:'Expedition fortsetzen','city guard':'Lohn der Stadtwache abholen','next key card':'Schlüsselkarte im Hellevator','hydra timer':'Kampf gegen die Hydra','pet timer':'Kampf der Haustiere','underworld building':'Gebäude der Unterwelt fertig','fortress building':'Gebäude der Festung fertig','gem mine':'Edelstein aus der Mine holen',academy:'Akademie abholen','time machine':'Zeitmaschine abholen','the catapult fights by itself':'Nachsehen beim Weltboss'};
 const soon_=t=>{const m=Math.ceil((Date.parse(t)-Date.now())/60000);return m<1?'gleich':m<60?`in ${m} Min.`:m<2880?`in ${Math.floor(m/60)} Std. ${m%60} Min.`:`am ${when(t)}`};
 const what_=p=>p.kind==='wait'?[WAITS[p.text]||be(p.text),' ',soon_(p.until)]:p.module==='Scrapbook'?'Spieler fürs Sammelalbum nachschlagen':be(p.text);
 // One sentence per area.
@@ -203,6 +203,14 @@ function now_(){
     waits?row('next','Als Nächstes:',what_({kind:'wait',text:w.why,until:w.until}))
      :first?row('next',on?'Als Nächstes:':'Nach dem Start:',what_(first)):row('next','Als Nächstes:','Gerade steht nichts an. Der Bot sieht regelmäßig nach.'),
     !waits&&then&&row('then','Danach:',what_(then)))}
+// The events that run now, when they end and what the bot does there.
+const EVENT={Legendary:['legendary','Legendary Dungeon'],Hellevator:['hellevator','Hellevator'],WorldBoss:['worldboss','Weltboss']};
+const left_=t=>{const m=Math.max(0,Math.ceil((Date.parse(t)-Date.now())/60000));return m<60?`${m} Min.`:m<2880?`${Math.floor(m/60)} Std. ${m%60} Min.`:`${Math.floor(m/1440)} Tagen ${Math.floor(m%1440/60)} Std.`};
+function running_(){
+  if(!(S.events||[]).length)return;
+  return[h('h3',{},'Laufende Events'),h('div',{className:'tiles',id:'events'},S.events.map(e=>{const[page_,title]=EVENT[e.module],p=(S.plan||[]).find(p=>p.module===e.module)||{};
+    return h('div',{className:'tile'+(p.kind==='nothing'?' off':'')},h('button',{className:'open',id:'event_'+page_,onclick:()=>go(page_)},title),h('span',{className:'dim'},`endet in ${left_(e.end)}`),
+      h('p',{},{do:'Nächster Schritt: ',wait:'Wartet: ',halt:'Angehalten: '}[p.kind]||'Der Bot macht hier nichts: ',p.kind==='wait'?[be(p.text),' ',soon_(p.until)]:be(p.text||'')))}))]}
 // The last real step of a character, without time and number.
 const lastStep=id=>{const l=S.log.find(x=>tag_(x)===id&&/\[\d+\]/.test(x));return l&&beLog(untag(l)).replace(/^\S+ \S+ \[\d+\] [^:]+: /,'')};
 // What all characters of a running bot do, side by side.
@@ -219,7 +227,7 @@ async function startBot(){
   if(await send('start',{characters:ids})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
-  return[now_(),crowd(),h('div',{className:'tools'},
+  return[now_(),running_(),crowd(),h('div',{className:'tools'},
     S.running==null?button('go','Bot starten',startBot,'go big',!S.state||isOut()&&!S.characters.some(canPlay))
      :button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt big'),
     button('fresh','Spielstand holen',fetchNow,'',S.running!=null)),
@@ -333,6 +341,32 @@ function paintBook(){
      h('h3',{},'Lohnende Gegner'),rows,
      h('div',{className:'tools',id:'bookTools'},k.list.length>k.shown&&button('bookMore','Weitere zeigen',()=>{k.shown+=30;still(paintBook)},'small'),k.extra>0&&button('bookSort','Neu sortieren',()=>{k.sort=true;still(paintBook)},'small')),
      k.list.length>0&&h('p',{className:'dim'},'Siegchance geschätzt. Vor dem Kampf sieht der Bot noch einmal nach. Gekämpft wird nur, wenn der freie Kampf bereit ist.')])}
+// Every life in the Legendary Dungeon. Read again now and then, the box stays.
+let RUNS=null;
+const runsBox=()=>{const c=me();if(!RUNS||RUNS.id!==c.id)RUNS={id:c.id,el:h('div',{id:'runs'},h('p',{className:'note'},'Lade …')),at:0};readRuns();return RUNS.el};
+async function readRuns(){
+  const b=RUNS;if(b.busy||Date.now()-b.at<7000)return;b.busy=true;
+  try{const r=await fetch('/api/runs?character='+encodeURIComponent(b.id),{headers:HEAD});if(!r.ok)throw Error(await r.text());b.data=await r.json();b.at=Date.now();if(b===RUNS)still(paintRuns)}
+  catch(e){b.el.replaceChildren(h('p',{className:'bad'},'Fehler: '+be(e.message)))}finally{b.busy=false}}
+function paintRuns(){
+  const b=RUNS,d=b.data,L=d.learned,pc=x=>num(Math.round(x*10)/10)+' %',more=x=>(x>0?'+':'')+pc(x);
+  const did=w=>typeof w==='string'?{fight:'Kampf',flee:'Flucht',go:'Unterwegs',enter:'Betreten'}[w]||w:Object.entries(w).map(([k,v])=>k==='door'?['Tür: ',name_(v.typ)]:name_(String(v)))[0];
+  const ending=l=>l.end==='died'?['Gestorben: ',l.cause?did(l.cause):'–']:l.end==='over'?'Lauf beendet':'Läuft noch';
+  const rating=s=>s.count<d.need.doors?`zu wenig Daten (${s.count} von ${d.need.doors})`:s.bonus>2?'besser als üblich':s.bonus<-2?'schlechter als üblich':'wie üblich';
+  const scores=(head,list)=>table([head,'#Etagen','#Leben verloren','#Gegenüber sonst','#Tode','Bewertung'],list.map(s=>[name_(s.name),num(s.count),pc(s.loss),more(s.extra),num(s.deaths),rating(s)]),'Noch keine Daten.');
+  const duel=(head,list)=>table([head,'#Anzahl','#Leben verloren','#Tode'],list.map(f=>[`${f.from} bis ${f.to} %`,num(f.count),pc(f.loss),num(f.deaths)]),'Noch keine Daten.');
+  const doors=Object.entries(L.doors).filter(([,x])=>Math.abs(x)>2).sort((a,b)=>b[1]-a[1]);
+  fill(b.el,[d.lives.length?facts([['Meiste Etagen mit einem Leben',num(d.best)],['Etagen pro Leben im Schnitt',d.average==null?'–':num(Math.round(d.average*10)/10)],['Höchste Etage',num(d.highest)],['Ganze Leben in der Statistik',num(d.whole)]])
+    :h('p',{},'Für diesen Charakter ist noch kein Lauf aufgezeichnet. Der Bot schreibt ab jetzt jeden Schritt mit, den er selbst spielt.'),
+   h('p',{className:'dim'},'In den Schnitt zählen nur Leben, die der Bot von Anfang bis Ende gesehen hat.'),
+   h('h3',{},'Empfehlung'),h('p',{id:'runsBase'},`Grundlage: ${L.floors} Etagen aus ${L.lives} Leben von ${d.characters} Charakter(en).`),
+   h('ul',{},doors.length?doors.map(([n,x])=>h('li',{},x>0?'Lieber nehmen: ':'Eher meiden: ',name_(n))):h('li',{},`Türen: noch keine Empfehlung. Ab ${d.need.doors} Etagen je Türart.`),
+    h('li',{},L.flee==null?`Flucht: noch keine Empfehlung, ${L.fights} von ${d.need.fights} Kämpfen.`:`Flucht: unter ${L.flee} % Leben, aus ${L.fights} Kämpfen und ${L.escapes} Fluchten.`)),
+   h('p',{className:'note'},me().settings.legendary_style==='stats'?'Der Bot entscheidet danach.':'Der Bot spielt nach den festen Regeln. Umstellen kannst du das auf der Seite Legendary Dungeon.',' ','Wenige Läufe sagen wenig. Die Zahlen zeigen, was zusammen vorkam, nicht warum.'),
+   h('h3',{},'Türen'),scores('Tür',d.doors),h('h3',{},'Fallen'),scores('Falle an der Tür',d.traps),h('h3',{},'Segen und Flüche'),scores('Aktiv auf der Etage',d.effects),
+   h('h3',{},'Kämpfe'),duel('Leben vor dem Kampf',d.fights),h('h3',{},'Fluchten'),duel('Leben vor der Flucht',d.escapes),
+   h('h3',{},'Leben'),d.lives.map(l=>h('details',{},h('summary',{},`${when(l.started)}: Etage ${l.from} bis ${l.floor}`,l.partial?' (nicht ganz gesehen)':'',', ',ending(l)),
+     h('p',{className:'dim'},`${l.fights} Kämpfe, ${l.escapes} Fluchten`),table(['#Etage','#Leben danach'],l.path.map(([f,x])=>[num(f),pc(x)]))))])}
 // One element per line, so new lines push nothing around.
 let only_='';
 const logBox=n=>{const seen={},list=S.log.filter(l=>!only_||tag_(l)===only_);return h('pre',{id:'log'},list.length?list.slice(0,n).map(l=>{seen[l]=(seen[l]||0)+1;return h('span',{'data-key':l+'#'+seen[l]},document.createTextNode(beLog(l)))}):tr('Noch kein Protokoll.'))};
@@ -349,7 +383,7 @@ const FEATURES=[
 ['Dungeons und Portal','ja','Ab 30 % simulierter Chance. Beide live getestet.'],
 ['Belohnungen','ja','Kalender, Adventskalender, Gratis-Dreh, Aufgabentruhen, Postfach, Freischaltungen. Truhe, Glücksrad, Postfach und Freischaltung live getestet.'],
 ['Edelsteine, auch legendäre','teil','Erkennt, bewertet und setzt sie in leere Sockel. Items mit legendärem Stein werden nie verkauft. Nicht live getestet.'],
-['Legendary Dungeon','teil','Ab Level 50. Wählt Türen, kämpft, flieht bei wenig Leben, nimmt Beute. 20 Schritte live gespielt, Etagen 1 bis 5.'],
+['Legendary Dungeon','teil','Ab Level 50. Wählt Türen, kämpft, flieht bei wenig Leben, nimmt Beute. Führt Statistik über jedes Leben und kann danach entscheiden. 20 Schritte live gespielt, Etagen 1 bis 5.'],
 ['Schmied: Zerlegen, Steine ausbauen, Sockel','teil','Ab Level 90. Zerlegen live getestet, der Rest nicht.'],
 ['Turm','teil','Kämpft wie in Dungeons nach simulierter Chance. Nicht live getestet.'],
 ['Festung','ja','Ab Level 25. Sammeln, Bauen, Edelsteinmine, Verteidiger. Greift nie an. Bauen und Mine live getestet.'],
@@ -374,7 +408,7 @@ const GEM={best:'Der wertvollste',main:'Hauptattribut',constitution:'Ausdauer',l
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
 autoplay:['Beim Autostart mitspielen','Nur wichtig, wenn du den Bot mit den Vorlagen aus dem Ordner „autostart“ startest','bool'],
-order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
+events_first:['Events zuerst','Laufende Events wie der Legendary Dungeon kommen vor allem anderen dran, weil sie enden','bool'],order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
 use_glasses:['Sanduhren nutzen','Überspringt Wartezeiten von Quests und Expeditionen','bool'],
 glass_min_secs:['Sanduhr erst ab (Sekunden)','Kürzere Wartezeiten wartet der Bot ab','int',{min:0,max:3600}],
 glass_reserve:['Sanduhren aufheben','So viele bleiben immer übrig','int',{min:0,max:100000}],
@@ -467,7 +501,7 @@ portal:['Portal','Ein freier Kampf am Tag','bool'],
 rewards:['Belohnungen abholen','','bool'],reward_unlocks:['Neue Bereiche freischalten','','bool'],reward_mail:['Lieferungen im Postfach','Nimmt Gutscheine und Geschenke an. Nachrichten löscht oder beantwortet der Bot nie.','bool'],reward_calendar:['Kalender und Adventskalender','','bool'],reward_wheel:['Gratis-Dreh am Glücksrad','Nur der kostenlose','bool'],reward_daily:['Truhen der Tagesaufgaben','','bool'],reward_event:['Truhen der Event-Aufgaben','','bool'],
 fortress:['Festung','Sammeln, bauen und Einheiten ausbilden. Greift nie andere Festungen an. Ab Level 25.','bool'],
 fortress_collect:['Rohstoffe und Erfahrung einsammeln','','bool'],
-fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
+fortress_academy_hours:['Akademie alle … Stunden abholen','Früher, wenn sie voll ist. 0 heißt: nach Füllstand wie die Rohstoffe.','int',{min:0,max:24}],fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
 fortress_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 fortress_order:['Baureihenfolge','Kein Gebäude kann höher sein als die Festung selbst','order',FORT],
 fortress_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',FORT],
@@ -482,7 +516,7 @@ fortress_unit_order:['Welche Einheit zuerst?','Wichtig, wenn die Rohstoffe nicht
 fortress_hall:['Halle der Ritter ausbauen','Nur mit Gilde. Kostet dieselben Rohstoffe wie die Gebäude.','bool'],
 underworld:['Unterwelt','Sammeln, bauen und Helden anlocken. Braucht Turm und Edelsteinmine.','bool'],
 underworld_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
-underworld_thirst:['Abenteuerlust abholen','Aus der Zeitmaschine, sobald weniger als 20 Minuten übrig sind','bool'],
+underworld_thirst:['Zeitmaschine abholen','Die Abenteuerlust aus der Unterwelt','bool'],underworld_thirst_hours:['Zeitmaschine alle … Stunden abholen','Früher, wenn sie voll ist. 0 heißt: erst, wenn weniger als 20 Minuten Abenteuerlust übrig sind.','int',{min:0,max:24}],
 underworld_build:['Gebäude ausbauen','Nimmt das oberste, das gerade geht und bezahlbar ist. Die Gold-Reserve bleibt.','bool'],
 underworld_order:['Baureihenfolge','Kein Gebäude kann höher sein als das Herz der Finsternis','order',UNDER],
 underworld_max:['Höchste Stufe','Höher baut der Bot das Gebäude nicht. 0 heißt ohne Limit.','levels',UNDER],
@@ -534,7 +568,7 @@ world_boss_upgrades:['Katapult verbessern','Für Katalysatoren und Rohstoffe, ni
 world_boss_ammo:['Geschosse kaufen','Nur wenn die Katalysatoren sicher reichen','bool'],
 world_boss_reserve:['Katalysatoren aufheben','Für das nächste Katapult','int',{min:0,max:100000}],
 legendary:['Legendary Dungeon spielen','Ab Level 50. Heilt nie mit Pilzen, sondern wartet.','bool'],
-legendary_min_hp:['Kämpfen ab Lebenspunkten','Darunter flieht der Bot vor Monstern und meidet Fallen','pct',{min:1,max:100}],
+legendary_style:['Wie entscheiden?','Nach Statistik: die festen Regeln, korrigiert durch deine bisherigen Läufe. Ohne genug Daten gelten nur die festen.','sel',{fixed:'Feste Regeln',stats:'Nach Statistik'}],legendary_min_hp:['Kämpfen ab Lebenspunkten','Darunter flieht der Bot vor Monstern und meidet Fallen','pct',{min:1,max:100}],
 // From here on for all characters.
 server:['Server','Leer heißt alle Charaktere','text'],
 limit_actions:['Ein Start endet nach (Aktionen)','0 heißt ohne Limit','int',{min:0,max:100000}],limit_minutes:['Ein Start endet nach (Minuten)','0 heißt ohne Limit','int',{min:0,max:100000}],
@@ -584,17 +618,17 @@ potions:{title:'Tränke',area:'Items',keys:['drink_potions','buy_potions','#Welc
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
 mount:{title:'Reittier',area:'Mount',keys:['mount','~mount_renew_hours'],extra:['mount_best']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
-legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_min_hp']},
+legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_style','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','~hellevator_reserve','#Höllenangriff','hell_attack','hell_attack_plain','~hell_attack_fixed','#Leckereien','hellevator_treats','~hellevator_treat_price','~hellevator_treat_types']},
 worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','~world_boss_reserve']},
-fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','~fortress_max','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','~fortress_unit_order','fortress_unit_upgrades',...SILVER]},
-underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_lure','~underworld_lures','~underworld_lure_below','#Gebäude','underworld_build','underworld_order','~underworld_max','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
+fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','fortress_academy_hours','~fortress_collect_pct','fortress_gems','#Gebäude','fortress_build','fortress_order','~fortress_max','fortress_save','fortress_hall','~fortress_keep_wood','~fortress_keep_stone','#Einheiten','fortress_units','~fortress_archers','~fortress_magicians','fortress_soldiers','~fortress_soldiers_max','~fortress_unit_order','fortress_unit_upgrades',...SILVER]},
+underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_thirst_hours','underworld_lure','~underworld_lures','~underworld_lure_below','#Gebäude','underworld_build','underworld_order','~underworld_max','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
 pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_feed_to','~pets_order']},
 guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','guild_portal','guild_hydra']},
 witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_enchants','~witch_max_price',...SILVER]},
 toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet','toilet_drop','toilet_flush']},
 idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_strategy','~idle_upgrades','#Opfern','idle_sacrifice','idle_sacrifice_rule','idle_sacrifice_pct','~idle_sacrifice_runes','~idle_sacrifice_hours']}};
-const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~play_days','~max_steps'];
+const PLAY=['goal','events_first','order','autoplay','#Spielzeit','~play_from','~play_to','~play_days','~max_steps'];
 // The attribute a class fights with, and the two it does not need. As in settings.rs.
 const mainOf=c=>/^(Warrior|BattleMage|Berserker|Paladin|BloodWeaver)$/.test(c)?'Strength':/^(Scout|Assassin|DemonHunter|PlagueDoctor)$/.test(c)?'Dexterity':'Intelligence';
 const titleOf=(k,t,cls)=>{const m=mainOf(cls),side=['Strength','Dexterity','Intelligence'].filter(a=>a!==m);return/_main$/.test(k)?[ATTR[m],' ','(Hauptattribut)']:/_side[12]$/.test(k)?ATTR[side[k.slice(-1)-1]]:t};
@@ -871,13 +905,14 @@ idle:controlPage('idle',()=>{const i=S.state.idle_game,link=(t,u)=>h('a',{href:u
  h('p',{},h('b',{},'Meilensteine: '),'Immer das Gebäude, dessen nächster Meilenstein am billigsten ist. Bei 25, 50, 100, 250, 500, 1.000 und so weiter verdoppelt sich der Gewinn. ',link('number13.de, Stand 10.01.2026','https://www.number13.de/shakes-fidget-level-guide-zum-arena-manager/')),
  h('p',{},h('b',{},'Opfern: '),'number13 opfert, wenn sich die Runen verdoppeln oder verdreifachen, die offizielle FAQ rät zu mindestens 20 Runen. ',link('Playa-FAQ','https://playa-games.helpshift.com/hc/faq/30-arena-manager')),
  h('p',{className:'note'},h('b',{},'Händler: '),'Seine Angebote für Pilze kann der Bot nicht kaufen. Die Spielschnittstelle kennt dafür keinen Befehl.')]}),
+runs:()=>[h('h2',{},'Dungeon-Statistik'),h('p',{className:'dim'},'Wie weit kommt ein Leben im Legendary Dungeon, und was hat dabei geholfen?'),live('runs',runsBox)],
 features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
 const MENU=[['Start',[['overview','Übersicht'],['log','Protokoll']]],
 ['Charakter',[['play','Ziel und Reihenfolge'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['shop','Laden'],['witch','Hexe'],['toilet','Arkane Toilette']]],
 ['Abenteuer',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['rewards','Belohnungen']]],
 ['Kämpfe',[['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['pets','Haustiere'],['guild','Gilde']]],
 ['Festung & Co.',[['fortress','Festung'],['underworld','Unterwelt'],['idle','Arena-Manager']]],
-['Events',[['legendary','Legendary Dungeon'],['hellevator','Hellevator'],['worldboss','Weltboss']]],
+['Events',[['legendary','Legendary Dungeon'],['runs','Dungeon-Statistik'],['hellevator','Hellevator'],['worldboss','Weltboss']]],
 ['Einstellungen',[['accounts','Accounts'],['settings','Einstellungen'],['mushrooms','Pilze'],['presets','Klassen-Presets'],['features','Feature-Liste']]]];
 const FREE=['accounts','log','settings','features','presets'];
 

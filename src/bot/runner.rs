@@ -3,20 +3,28 @@
 use super::scrapbook::{Cache, Search};
 use super::wheel::{self, Wheel};
 use super::{
-    decide, gold, is_allowed, next_action_with, scrapbook, spares_items, training, Action,
+    decide, gold, is_allowed, next_action_with, runs, scrapbook, spares_items, training, Action,
     Decision, Lure, Memory, Module,
 };
 use crate::player::Player;
-use crate::{config::Config, login::Problem, mushrooms, today::Today};
+use crate::{
+    config::Config,
+    login::Problem,
+    mushrooms,
+    settings::DungeonStyle,
+    today::{Today, ACADEMY, TIME_MACHINE},
+};
 use anyhow::bail;
 use chrono::Local;
 use sf_api::{
     command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
         character::Mount,
+        fortress::FortressResourceType,
         items::{GemSlot, ItemCommandIdent},
         legendary_dungeon::{DungeonEffect, LegendaryDungeonStatus},
         tavern::CurrentAction,
+        underworld::UnderworldResourceType,
         unlockables::HellevatorStatus,
         GameState,
     },
@@ -67,6 +75,12 @@ pub trait Game {
     fn keep_today(&self, _: &Today) -> bool {
         true
     }
+    /// Writes down a step in the Legendary Dungeon.
+    fn note_dungeon(&self, _: &Command, _: Option<&runs::View>, _: Option<&runs::View>) {}
+    /// What the runs so far taught.
+    fn learned(&self) -> runs::Learned {
+        runs::Learned::default()
+    }
     /// The settings as they are on disk now. None keeps the old ones.
     fn config(&self) -> Option<anyhow::Result<Config>> {
         None
@@ -108,6 +122,16 @@ impl Game for Player {
             .save(&self.id())
             .inspect_err(|e| log(&format!("could not save the numbers of the day: {e}")))
             .is_ok()
+    }
+    fn note_dungeon(&self, cmd: &Command, before: Option<&runs::View>, after: Option<&runs::View>) {
+        let mut book = runs::Book::load(&self.id());
+        book.add(cmd, before, after, Local::now());
+        if let Err(e) = book.save(&self.id()) {
+            log(&format!("could not save the dungeon statistics: {e}"));
+        }
+    }
+    fn learned(&self) -> runs::Learned {
+        runs::learn(&runs::library(runs::known()), &self.id())
     }
     fn save(&self) {
         let host = self.server_url().host_str().unwrap_or("server").to_string();
@@ -521,6 +545,16 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         Command::UnderworldAttack { .. } => mem.lure = Lure::Start,
         Command::IdleUpgrade { .. } => mem.idle_buys.push(now),
         Command::IdleSacrifice => mem.today.idle_reset = Some(now),
+        Command::FortressGather {
+            resource: FortressResourceType::Experience,
+        } => {
+            mem.today.collected.insert(ACADEMY.into(), now);
+        }
+        Command::UnderworldCollect {
+            resource: UnderworldResourceType::ThirstForAdventure,
+        } => {
+            mem.today.collected.insert(TIME_MACHINE.into(), now);
+        }
         Command::ClaimableClaim { msg_id } => {
             mem.claimed.insert(*msg_id);
         }
@@ -728,6 +762,10 @@ async fn run_with_until_done<G: Game>(
             });
         }
         let cfg = &cfg.for_now(&mem.today, gs);
+        let by_stats = cfg.play.legendary_style == DungeonStyle::Stats;
+        if by_stats && cfg.play.legendary && mem.learned.is_none() && runs::view(gs).is_some() {
+            mem.learned = Some(s.learned());
+        }
         let mut idle = Vec::new();
         let (module, decision) = match limits.only {
             Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
@@ -806,6 +844,7 @@ async fn run_with_until_done<G: Game>(
                     mem.scrapbook_old = false;
                 }
                 let who = gs.character.clone();
+                let dungeon = (module == Module::Legendary).then(|| runs::view(gs));
                 let mut s_saved = false;
                 let sent = s.send(&command).await;
                 match sent.and_then(|()| s.state().ok_or("no state".into())) {
@@ -904,6 +943,14 @@ async fn run_with_until_done<G: Game>(
                     s.forget_players();
                     mem.viewed.clear();
                     mem.hunted.clear();
+                }
+                if let Some(before) = dungeon.filter(|_| s_saved) {
+                    let after = s.state().and_then(runs::view);
+                    s.note_dungeon(&command, before.as_ref(), after.as_ref());
+                    // Often enough: after every floor.
+                    if matches!(command, Command::LegendaryDungeonPickDoor { .. }) {
+                        mem.learned = None;
+                    }
                 }
                 if s_saved {
                     s.save();

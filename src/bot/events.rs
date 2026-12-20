@@ -13,6 +13,7 @@ use sf_api::{
     gamestate::{
         event::*,
         fortress::FortressResourceType,
+        legendary_dungeon::LegendaryDungeonStatus,
         rewards::RewardType,
         unlockables::{Hellevator, HellevatorStatus},
         GameState,
@@ -76,6 +77,39 @@ fn treat(h: &Hellevator, play: &Settings, spare: u32) -> Option<Command> {
             price: t.price,
             use_mushroom: false,
         })
+}
+
+/// The events that run right now and when they close, the most urgent kind first.
+pub fn running(gs: &GameState, now: DateTime<Local>) -> Vec<(Module, DateTime<Local>)> {
+    let within = |start: Option<DateTime<Local>>, end: Option<DateTime<Local>>| {
+        end.filter(|end| *end > now && start.is_some_and(|start| start <= now))
+    };
+    let legendary = &gs.legendary_dungeon;
+    // A run that was started in time may go on until the event closes.
+    let last = match legendary.status() {
+        LegendaryDungeonStatus::Unavailable => None,
+        LegendaryDungeonStatus::NotEntered(_) => legendary.end,
+        _ => legendary.close,
+    };
+    let boss = gs
+        .special_event
+        .as_ref()
+        .filter(|e| matches!(e.typ, SpecialEventType::WorldBoss(_)))
+        .and_then(|e| within(e.start, e.end));
+    let lift = &gs.hellevator;
+    // The final reward is there only for a short time after the end.
+    let lift = within(lift.start, lift.end).or(match lift.status() {
+        HellevatorStatus::RewardClaimable => within(lift.start, lift.collect_time_end),
+        _ => None,
+    });
+    [
+        (Module::Legendary, within(legendary.start, last)),
+        (Module::Hellevator, lift),
+        (Module::WorldBoss, boss),
+    ]
+    .into_iter()
+    .filter_map(|(m, end)| Some((m, end?)))
+    .collect()
 }
 
 pub fn hellevator(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
@@ -369,6 +403,52 @@ mod tests {
         }))
         .unwrap();
         gs
+    }
+
+    #[test]
+    fn running_events_come_before_everything_else() {
+        use super::super::{next_action, order};
+        let (now, mem) = (Local::now(), Memory::default());
+        let mut cfg = cfg();
+        let mut gs = in_hellevator(json!({
+            "key_cards": 6, "current_floor": 1,
+            "current_monster": {"id": 1, "level": 20, "typ": "Fire"},
+        }));
+        gs.character.level = 60;
+        let dungeon = |end: i64, close: i64| {
+            serde_json::from_value(json!({
+                "theme": "LordOfTheThings", "active": null,
+                "start": now - Duration::days(1),
+                "end": now + Duration::hours(end), "close": now + Duration::hours(close),
+            }))
+            .unwrap()
+        };
+        gs.legendary_dungeon = dungeon(5, 29);
+        let modules =
+            |gs: &GameState| -> Vec<_> { running(gs, now).into_iter().map(|(m, _)| m).collect() };
+        assert_eq!(modules(&gs), [Module::Legendary, Module::Hellevator]);
+        // No new run after the end.
+        assert_eq!(running(&gs, now)[0].1, now + Duration::hours(5));
+        assert_eq!(next_action(&gs, &cfg, &mem, now).0, Some(Module::Legendary));
+        // Nobody gets lost and nobody comes twice.
+        let list = order(&gs, &cfg, now);
+        assert_eq!(list.len(), Module::ALL.len());
+        assert!(Module::ALL.iter().all(|m| list.contains(m)));
+        // What is off or waits does not hold up the rest.
+        cfg.play.legendary = false;
+        assert_eq!(
+            next_action(&gs, &cfg, &mem, now).0,
+            Some(Module::Hellevator)
+        );
+        cfg.play.hellevator = false;
+        let next = next_action(&gs, &cfg, &mem, now).0;
+        assert!(next.is_some_and(|m| !modules(&gs).contains(&m)), "{next:?}");
+        // Without the switch the list of the user counts.
+        cfg.play.events_first = false;
+        assert_eq!(order(&gs, &cfg, now), cfg.play.order);
+        // It is over.
+        gs.legendary_dungeon = dungeon(-25, -1);
+        assert_eq!(modules(&gs), [Module::Hellevator]);
     }
 
     /// Plain 1 and 2 are done, the guild is mostly on plain 1.
