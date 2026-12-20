@@ -2,6 +2,20 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## 0.2.3
+
+**Deutsch**
+
+- Dungeons: Ein durchgespieltes Dämonenportal (50 von 50) hält die Dungeons nicht mehr auf. Lehnt der Server einen Dungeon ab, kommt der nächstbeste dran
+- Geht eine Antwort des Servers verloren, wartet der Bot kurz und versucht es bis zu dreimal neu, statt den Bereich zu pausieren
+- Meldet der Server, dass die Sitzung beendet wurde, macht der Bot Platz und zeigt „Andere Anmeldung aktiv“
+
+**English**
+
+- Dungeons: a finished demon portal (50 of 50) no longer holds up the dungeons. If the server refuses a dungeon, the next best one gets its turn
+- If an answer of the server gets lost, the bot waits a moment and tries again up to three times instead of pausing the area
+- If the server says that the session has ended, the bot gives way and shows "another login is active"
+
 ## 0.2.2
 
 **Deutsch**

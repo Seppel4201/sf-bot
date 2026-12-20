@@ -232,6 +232,12 @@ fn is_conflict(error: &str) -> bool {
     error.to_lowercase().contains("session")
 }
 
+fn is_offline(error: &str) -> bool {
+    error == sf_api::error::SFError::ConnectionError.to_string()
+}
+/// How long to wait in seconds after an answer got lost, and how often.
+const RETRIES: [u64; 3] = [10, 30, 60];
+
 /// For tests in the real game: keeps every state of the Legendary Dungeon in
 /// the folder `SF_BOT_RECORD`, as material for regression tests.
 fn record(gs: &GameState) {
@@ -702,6 +708,9 @@ async fn run_with_until_done<G: Game>(
     };
     let mut errors: HashMap<Module, u32> = HashMap::new();
     let mut error_row = 0;
+    // Answers that did not arrive since the last step that worked.
+    let mut offline = 0;
+    let mut lost: Option<Command> = None;
     let mut actions = 0;
     let mut steps: HashMap<Module, u32> = limits.steps.iter().copied().collect();
     let mut last: Option<(Command, Snapshot)> = None;
@@ -758,10 +767,27 @@ async fn run_with_until_done<G: Game>(
         if refresh || s.state().is_none() {
             pause(cfg).await;
             if let Err(e) = s.send(&Command::Update).await {
-                error_row += 1;
                 log(&format!("Update failed: {e}"));
+                if is_offline(&e) {
+                    let Some(secs) = RETRIES.get(offline) else {
+                        return Err(Problem::Network.into());
+                    };
+                    offline += 1;
+                    log(&format!("  No connection, next try in {secs} seconds"));
+                    let time = Duration::from_secs(*secs).min(time_left());
+                    nap(s, cfg, time, &limits.leave).await;
+                    refresh = true;
+                    continue;
+                }
+                error_row += 1;
                 if limits.visit {
-                    return Err(Problem::Conflict.into());
+                    let conflict = is_conflict(&e);
+                    return Err(if conflict {
+                        Problem::Conflict
+                    } else {
+                        Problem::Trouble
+                    }
+                    .into());
                 }
                 if error_row >= 2 {
                     let conflict = is_conflict(&e);
@@ -928,7 +954,7 @@ async fn run_with_until_done<G: Game>(
                 let sent = s.send(&command).await;
                 match sent.and_then(|()| s.state().ok_or("no state".into())) {
                     Ok(gs) => {
-                        error_row = 0;
+                        (error_row, offline, lost) = (0, 0, None);
                         remember(mem, &command);
                         // Judged right away, because the scrapbook forgets players.
                         if let (Module::Arena, Command::ViewPlayer { ident }) = (module, &command) {
@@ -1009,6 +1035,18 @@ async fn run_with_until_done<G: Game>(
                             block(s, mem, module, format!("no effect: {text}"), now);
                         }
                     }
+                    // The step may have worked or not, so look again before the next one.
+                    Err(e) if is_offline(&e) && lost.as_ref() != Some(&command) => {
+                        let Some(secs) = RETRIES.get(offline) else {
+                            return Err(Problem::Network.into());
+                        };
+                        offline += 1;
+                        log(&format!("  {e}, next try in {secs} seconds"));
+                        let time = Duration::from_secs(*secs).min(time_left());
+                        nap(s, cfg, time, &limits.leave).await;
+                        (refresh, last, lost) = (true, None, Some(command));
+                        continue;
+                    }
                     // A player who is gone, or too many questions. Nothing is wrong.
                     Err(e) if is_lookup(&command) && s.state().is_some() => {
                         log(&format!("  {e}"));
@@ -1041,17 +1079,16 @@ async fn run_with_until_done<G: Game>(
                         if limits.visit && is_conflict(&e) {
                             return Err(Problem::Conflict.into());
                         }
-                        // The line was dead, the step itself may be fine.
-                        if e != sf_api::error::SFError::ConnectionError.to_string() {
-                            mem.refuse(Refusal {
-                                command: command.clone(),
-                                module,
-                                text: text.clone(),
-                                why: e.clone(),
-                                at: now,
-                            });
-                            note_troubles(s, mem, now);
-                        }
+                        // Lost twice, while the rest got through: this step is the reason.
+                        refresh |= is_offline(&e);
+                        mem.refuse(Refusal {
+                            command: command.clone(),
+                            module,
+                            text: text.clone(),
+                            why: e.clone(),
+                            at: now,
+                        });
+                        note_troubles(s, mem, now);
                         if trouble {
                             log(&format!("{module:?} pauses"));
                             block(s, mem, module, e.clone(), now);
@@ -1176,6 +1213,8 @@ mod tests {
         broken_equip: bool,
         /// New settings that show up after this many commands.
         edit: Option<(usize, Config)>,
+        /// What the server says when something fails.
+        error: fn(usize) -> &'static str,
         /// Who can be looked at, and the list of the server.
         people: Vec<sf_api::gamestate::social::OtherPlayer>,
         list: String,
@@ -1194,6 +1233,7 @@ mod tests {
                 eat_mushroom: false,
                 broken_equip: false,
                 edit: None,
+                error: |_| "fake error",
                 people: vec![],
                 list: "{}".into(),
                 kept: Default::default(),
@@ -1223,8 +1263,9 @@ mod tests {
         async fn send(&mut self, cmd: &Command) -> Result<(), String> {
             self.sent.push(cmd.clone());
             if (self.fail)(cmd) {
-                self.logged_in = false;
-                return Err("fake error".into());
+                let error = (self.error)(self.sent.len());
+                self.logged_in = is_offline(error);
+                return Err(error.into());
             }
             self.logged_in = true;
             let gs = &mut self.gs;
@@ -1592,6 +1633,54 @@ mod tests {
         g.eat_mushroom = true;
         let e = run_with(&mut g, &live(), visit, &mut Memory::default()).await;
         assert!(!e.unwrap_err().is::<Problem>());
+    }
+
+    const OFFLINE: &str = "Could not communicate with the server";
+
+    /// Reported by a user: a lost answer stopped the Legendary Dungeon.
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_answer_is_tried_again() {
+        assert!(is_offline(OFFLINE));
+        let visit = Limits {
+            visit: true,
+            ..limits(20, 600)
+        };
+        let problem = |e: anyhow::Error| e.downcast::<Problem>().unwrap();
+
+        // One step that never gets through. The others go on.
+        let mut g = Fake::new();
+        g.fail = is_training;
+        g.error = |_| OFFLINE;
+        let mut mem = Memory::default();
+        run_with(&mut g, &live(), visit.clone(), &mut mem)
+            .await
+            .unwrap();
+        let at = g.sent.iter().position(is_training).unwrap();
+        assert_eq!(g.sent[at + 1], Command::Update, "look again first");
+        // Once for the line, then the two errors that pause every area.
+        assert_eq!(g.count(is_training), 3);
+        assert!(mem.today.blocked.contains_key("Training"));
+        assert!(g.count(is_quest) > 0);
+
+        // The whole line is dead: some tries, then the next visit.
+        let mut g = Fake::new();
+        g.fail = |_| true;
+        g.error = |_| OFFLINE;
+        let start = Instant::now();
+        let mut mem = Memory::default();
+        let e = run_with(&mut g, &live(), visit.clone(), &mut mem).await;
+        assert_eq!(problem(e.unwrap_err()), Problem::Network);
+        assert_eq!(g.sent, vec![Command::Update; 4]);
+        assert!(start.elapsed() >= Duration::from_secs(100));
+        assert!(mem.today.blocked.is_empty());
+
+        // Somebody else logged in meanwhile: give way at once.
+        let mut g = Fake::new();
+        g.fail = |_| true;
+        g.error = |n| if n == 1 { OFFLINE } else { "sessionid invalid" };
+        let e = run_with(&mut g, &live(), visit, &mut Memory::default()).await;
+        assert_eq!(problem(e.unwrap_err()), Problem::Conflict);
+        assert_eq!(g.sent.len(), 2);
     }
 
     /// The state does not tell every requirement of the late areas, so the bot

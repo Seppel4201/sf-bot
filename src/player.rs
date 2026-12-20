@@ -21,6 +21,8 @@ pub struct Player {
     wheels: Vec<Wheel>,
     /// The last answer about the gems in the Legendary Dungeon.
     gems: String,
+    /// The last answer did not arrive.
+    offline: bool,
 }
 
 async fn short_sleep() {
@@ -34,6 +36,7 @@ impl Player {
             state,
             wheels: Vec::new(),
             gems: String::new(),
+            offline: false,
         }
     }
 
@@ -87,7 +90,9 @@ impl Player {
         }
     }
 
-    /// After an error the state is gone and the next command logs in again.
+    /// After an error the state is gone and the next command logs in again. Only a
+    /// lost connection gets one more try with the same session. If somebody else
+    /// logged in, the server says so then, and nobody is thrown out.
     pub async fn send_command(&mut self, cmd: &Command) -> Result<&GameState, SFError> {
         let mut state = match self.state.take() {
             Some(state) => state,
@@ -99,7 +104,13 @@ impl Player {
         };
         let answer = match self.session.send_command(cmd).await {
             Ok(answer) => answer,
+            Err(SFError::ConnectionError) if !self.offline => {
+                self.offline = true;
+                self.state = Some(state);
+                return Err(SFError::ConnectionError);
+            }
             Err(e) => {
+                self.offline = false;
                 // The server only refused to show a player, the session is fine.
                 let text = e.to_string().to_lowercase();
                 if crate::bot::runner::is_busy(&text) || text.contains("player not found") {
@@ -108,6 +119,7 @@ impl Player {
                 return Err(e);
             }
         };
+        self.offline = false;
         let raw = |key| answer.values().get(key).map(|v| v.as_str().to_string());
         let (wheels, won) = (raw("wheelsactive"), raw("wheelresult"));
         let gems = raw("iadungeonsoulstones");

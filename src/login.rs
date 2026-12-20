@@ -40,7 +40,7 @@ impl std::fmt::Display for Problem {
             Self::Network => "no connection, check your internet",
             Self::NoCharacters => "the login works, but the account has no characters",
             Self::LoggedOut => "the account is logged out",
-            Self::Conflict => "someone else may be logged in",
+            Self::Conflict => "another login is active",
             Self::Errors => "server errors keep coming, stopping",
             Self::Other(e) => return write!(f, "the login failed: {e}"),
         })
