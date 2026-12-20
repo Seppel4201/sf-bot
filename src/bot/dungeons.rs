@@ -16,6 +16,10 @@ use sf_api::{
 };
 use std::cmp::Reverse;
 
+/// Like in the guild portal. After the last one the state still says that a
+/// fight is free, but the server answers "dungeon level too high".
+const PORTAL_ENEMIES: u16 = 50;
+
 fn kind(d: Dungeon) -> DungeonKind {
     match d {
         Dungeon::Light(LightDungeon::Tower) => DungeonKind::Tower,
@@ -70,13 +74,17 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     if blocks_fights(gs) {
         return nothing("busy with a quest or the city guard");
     }
-    if cfg.play.portal && gs.dungeons.portal.as_ref().is_some_and(|p| p.can_fight) {
+    let portal = gs.dungeons.portal.as_ref();
+    if cfg.play.portal
+        && portal.is_some_and(|p| p.can_fight && p.finished < PORTAL_ENEMIES)
+        && !mem.refused(&Command::FightPortal)
+    {
         return act("Fight the portal", Command::FightPortal);
     }
     if !cfg.play.dungeons && !cfg.play.tower {
         return nothing("switched off in the settings");
     }
-    let open = open_dungeons(gs, &cfg.play);
+    let mut open = open_dungeons(gs, &cfg.play);
     if open.is_empty() && is_paused(gs.character.level, &cfg.play) {
         return nothing(format!(
             "dungeon pause until level {}",
@@ -85,6 +93,14 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     }
     if open.is_empty() {
         return nothing("no wanted dungeon is open");
+    }
+    // What the server refused is left out, the next best one gets its turn.
+    open.retain(|d| {
+        let tries = [false, true].map(|pay| fight(gs, *d, pay));
+        !tries.iter().flatten().any(|c| mem.refused(c))
+    });
+    if open.is_empty() {
+        return nothing("the server refused every open dungeon");
     }
     if gs.character.inventory.free_slot().is_none() {
         return nothing("backpack is full, dungeon loot would be lost");
@@ -186,6 +202,50 @@ fn best(
 mod tests {
     use super::super::tests::{cfg, state};
     use super::*;
+
+    /// Reported by a user: "dungeon level too high" stopped the dungeons again and
+    /// again. The saved state had 50 of 50 enemies and still a free fight.
+    #[test]
+    fn a_finished_portal_is_left_alone() {
+        use sf_api::gamestate::dungeons::Portal;
+        let (mut gs, mut mem, now) = (state(), Memory::default(), Local::now());
+        let mut fights = |finished, mem: &Memory| {
+            gs.dungeons.portal = Some(Portal {
+                finished,
+                can_fight: true,
+                ..Default::default()
+            });
+            decide(&gs, &cfg(), mem, now) == act("Fight the portal", Command::FightPortal)
+        };
+        assert!(fights(49, &mem));
+        assert!(!fights(50, &mem));
+        mem.refuse(super::super::tests::refusal(Command::FightPortal));
+        assert!(!fights(49, &mem));
+    }
+
+    #[test]
+    fn a_refused_dungeon_makes_room_for_the_next_one() {
+        let (mut gs, mut mem, now) = (state(), Memory::default(), Local::now());
+        gs.character.level = 200;
+        for v in gs.character.attribute_basis.values_mut() {
+            *v = 5000;
+        }
+        gs.dungeons.next_free_fight = Some(now - Duration::minutes(5));
+        mem.dungeons_checked = Some(now);
+        for d in [
+            LightDungeon::DesecratedCatacombs,
+            LightDungeon::MinesOfGloria,
+        ] {
+            gs.dungeons.light[d] = DungeonProgress::Open { finished: 0 };
+        }
+        let mut seen = vec![];
+        while let Decision::Do(a) = decide(&gs, &cfg(), &mem, now) {
+            assert!(!seen.contains(&a.command));
+            seen.push(a.command.clone());
+            mem.refuse(super::super::tests::refusal(a.command));
+        }
+        assert_eq!(seen.len(), 2);
+    }
 
     #[test]
     fn locked_refresh_wait_fight() {
