@@ -17,7 +17,7 @@ Built on [sf-api](https://github.com/the-marenga/sf-api) (MIT).
      `sf-bot --browser`, the same page opens in your browser.
    - Windows may warn about an unknown publisher: "More info", then "Run anyway".
      If the file vanishes right after the download, look into the protection history of Windows Security.
-   - macOS: in the terminal run `chmod +x` and `xattr -d com.apple.quarantine` on the file once.
+   - macOS: unpack the zip and run `xattr -dr com.apple.quarantine SF-Bot.app` in the terminal once.
    - Linux: `chmod +x` the file. Passwords need a Secret Service (GNOME Keyring, KWallet).
 3. The first start leads you through it: account, characters, goal, gold reserve. More accounts are added
    under **Settings > Accounts**, where the setup can also be started again.
