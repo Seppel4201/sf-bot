@@ -6,6 +6,7 @@ use crate::{
     bot::{
         event_waits, is_night, night_left,
         runner::{self, Limits},
+        watch::Stuck,
         Memory,
     },
     config::Config,
@@ -53,12 +54,30 @@ struct Turn {
     due: Option<DateTime<Local>>,
     fails: u32,
     off: bool,
+    /// The user wants a fresh start, the visit has to end first.
+    reload: bool,
+    /// The next visit logs in again.
+    fresh: bool,
     mem: Memory,
     mem_day: Option<chrono::NaiveDate>,
     /// What it waits for, for the GUI.
     why: String,
     /// The settings of the last visit. New ones are tried right away.
     seen: Option<Config>,
+}
+
+impl Turn {
+    /// Forgets everything but the limits of the day, which are on disk, and
+    /// logs in again. Settings and the password stay.
+    fn start_over(&mut self, mem: Memory) {
+        self.mem = mem;
+        self.fresh = true;
+        self.due = None;
+        self.fails = 0;
+        self.off = false;
+        self.reload = false;
+        self.why.clear();
+    }
 }
 
 /// 15, 30, 60, 120 and then 240 minutes.
@@ -184,6 +203,8 @@ struct Job {
     /// What is left of the limit for all characters.
     budget: Option<Arc<AtomicU32>>,
     leave: Arc<AtomicBool>,
+    /// With a new session.
+    fresh: bool,
 }
 struct Done {
     mem: Memory,
@@ -201,6 +222,8 @@ trait World {
     /// The user switched off this character or its account. Not if the file is
     /// just unreadable, because a pause also forgets why a character was stopped.
     fn is_paused(&self, cfg: &Config, id: &str, account: &str) -> bool;
+    /// The user asked for a fresh start of this character. True only once.
+    fn wants_reload(&self, id: &str) -> bool;
     /// False after a logout.
     fn may_play(&self, cfg: &Config, account: &str) -> bool;
     fn visit(&self, job: Job) -> impl Future<Output = Done> + Send + 'static;
@@ -290,6 +313,9 @@ impl World for Real<'_> {
         };
         cfg.is_paused(account) || (self.only.is_empty() && !by_itself())
     }
+    fn wants_reload(&self, id: &str) -> bool {
+        gui::take_reload(id)
+    }
     fn may_play(&self, cfg: &Config, account: &str) -> bool {
         cfg.account(account).is_some() && !login::is_out(account)
     }
@@ -309,7 +335,15 @@ async fn visit(pool: Shared, mut job: Job) -> Done {
 }
 async fn visit_with(pool: &Shared, job: &mut Job) -> Result<runner::Pause> {
     let want = &job.id;
-    let mut s = pool.lock().await.take(&job.cfg, want, &job.account).await?;
+    let mut s = {
+        let mut pool = pool.lock().await;
+        if job.fresh {
+            if let Some(key) = pool.key(want) {
+                pool.sessions.remove(&key);
+            }
+        }
+        pool.take(&job.cfg, want, &job.account).await?
+    };
     runner::log("Visit");
     let limits = Limits {
         max_actions: Some(MAX_ACTIONS),
@@ -388,7 +422,15 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
         // A pause waits for the step that is under way.
         turns.retain(|id, turn| {
             let paused = world.is_paused(&cfg, id, &turn.account);
-            turn.leave.store(paused, Ordering::Relaxed);
+            if world.wants_reload(id) {
+                runner::log_as(id, "Reloading, as you asked");
+                turn.reload = true;
+            }
+            if turn.reload && !turn.playing {
+                turn.start_over(Memory::default());
+                gui::note_player(id, doing(None, "", false));
+            }
+            turn.leave.store(paused || turn.reload, Ordering::Relaxed);
             let stays = !paused || turn.playing;
             if !stays {
                 runner::log_as(id, "Paused");
@@ -424,6 +466,7 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
             if turn.fails == 0 && turn.seen != seen {
                 runner::log_as(id, "Settings changed");
                 turn.due = None;
+                turn.mem.rest.clear();
             }
             turn.seen = seen;
         }
@@ -435,7 +478,10 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
             let turn = turns.entry(id.clone()).or_default();
             let today = now.date_naive();
             if turn.mem_day != Some(today) {
-                turn.mem = Memory::default();
+                turn.mem = Memory {
+                    reloaded: turn.mem.reloaded,
+                    ..Memory::default()
+                };
                 turn.mem_day = Some(today);
             }
             turn.account.clone_from(account);
@@ -449,6 +495,7 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
                 mem: std::mem::take(&mut turn.mem),
                 budget: budget.clone(),
                 leave: turn.leave.clone(),
+                fresh: std::mem::take(&mut turn.fresh),
             };
             let work = world.visit(job);
             let name = id.clone();
@@ -514,7 +561,21 @@ fn after_visit(id: &str, turn: &mut Turn, result: Result<runner::Pause>, cfg: &C
             };
             turn.due = Some(due);
             turn.why = wait.why;
-            log(&format!("Next visit at {}", due.format("%H:%M")));
+            match wait.stuck {
+                Some(Stuck::Reload) => {
+                    log("Stuck, logging in again once");
+                    turn.start_over(Memory {
+                        reloaded: Some(now),
+                        ..Memory::default()
+                    });
+                }
+                Some(Stuck::Off) => {
+                    turn.off = true;
+                    turn.why = format!("stuck: {}", turn.why);
+                    log("Still stuck after the reload, paused");
+                }
+                None => log(&format!("Next visit at {}", due.format("%H:%M"))),
+            }
         }
         Err(e) if e.is::<Problem>() => {
             turn.fails += 1;
@@ -548,6 +609,7 @@ async fn sleep(secs: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bot::watch;
 
     #[test]
     fn backs_off_longer_every_time() {
@@ -590,6 +652,9 @@ mod tests {
         fails: fn(&str) -> Option<anyhow::Error>,
         events: Vec<&'static str>,
         paused: Mutex<Vec<&'static str>>,
+        reload: Mutex<Vec<&'static str>>,
+        /// These always go round in circles.
+        stuck: Vec<&'static str>,
         seen: Arc<Mutex<Seen>>,
     }
     #[derive(Default)]
@@ -597,6 +662,8 @@ mod tests {
         now: Vec<String>,
         most: usize,
         visits: Vec<(String, Instant)>,
+        /// Visits with a new login.
+        fresh: Vec<String>,
         actions: u32,
     }
     impl Fake {
@@ -612,6 +679,8 @@ mod tests {
                 fails: |_| None,
                 events: Vec::new(),
                 paused: Mutex::default(),
+                reload: Mutex::default(),
+                stuck: Vec::new(),
                 seen: Arc::default(),
             }
         }
@@ -642,11 +711,18 @@ mod tests {
         fn is_paused(&self, _: &Config, id: &str, _: &str) -> bool {
             self.paused.lock().unwrap().contains(&id)
         }
+        fn wants_reload(&self, id: &str) -> bool {
+            let mut list = self.reload.lock().unwrap();
+            let before = list.len();
+            list.retain(|x| *x != id);
+            list.len() < before
+        }
         fn may_play(&self, _: &Config, account: &str) -> bool {
             !self.out.lock().unwrap().contains(&account)
         }
         fn visit(&self, job: Job) -> impl Future<Output = Done> + Send + 'static {
             let (seen, fails) = (self.seen.clone(), self.fails);
+            let stuck = self.stuck.contains(&job.id.as_str());
             async move {
                 {
                     let mut s = seen.lock().unwrap();
@@ -654,6 +730,9 @@ mod tests {
                     s.now.push(job.id.clone());
                     s.most = s.most.max(s.now.len());
                     s.visits.push((job.id.clone(), Instant::now()));
+                    if job.fresh {
+                        s.fresh.push(job.id.clone());
+                    }
                 }
                 tokio::time::sleep(StdDuration::from_secs(10)).await;
                 let failure = fails(&job.id);
@@ -669,6 +748,8 @@ mod tests {
                     Some(e) => Err(e),
                     None => Ok(runner::Pause {
                         more: job.budget.is_some(),
+                        stuck: stuck.then(|| watch::answer(job.mem.reloaded, Local::now())),
+                        why: "Look at someone".into(),
                         ..Default::default()
                     }),
                 };
@@ -771,6 +852,37 @@ mod tests {
         // Back at once, the others still wait for their next visit.
         assert_eq!(world.visits("s1_a"), 2);
         assert_eq!(world.visits("s1_b"), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_loop_gets_one_reload_and_then_a_pause() {
+        let mut world = Fake::new(true, 0);
+        world.stuck = vec!["s1_a"];
+        assert!(world.run(4, None).await.is_none());
+        // One normal visit, one with a new login, then no more.
+        assert_eq!(world.visits("s1_a"), 2);
+        assert_eq!(world.seen.lock().unwrap().fresh, ["s1_a"]);
+        assert_eq!(world.visits("s1_b"), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reload_by_hand_logs_in_again_and_goes_on() {
+        let mut world = Fake::new(true, 0);
+        world.fails = |id| (id == "s1_b").then(|| anyhow::anyhow!("mushrooms fell from 2 to 1"));
+        let user = async {
+            // One in the middle of its visit, one that is off.
+            tokio::time::sleep(StdDuration::from_secs(60)).await;
+            assert!(world.seen.lock().unwrap().fresh.is_empty());
+            *world.reload.lock().unwrap() = vec!["s1_a", "s1_b"];
+        };
+        let (end, ()) = tokio::join!(world.run(2, None), user);
+        assert!(end.is_none());
+        let mut fresh = world.seen.lock().unwrap().fresh.clone();
+        fresh.sort();
+        assert_eq!(fresh, ["s1_a", "s1_b"]);
+        for (id, n) in [("s1_a", 2), ("s1_b", 2), ("s2_c", 1), ("s2_d", 1)] {
+            assert_eq!(world.visits(id), n, "{id}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -33,7 +33,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 h2.part{margin-top:34px;font-size:22px}
 h2{font-size:27px;line-height:1.15;margin:0 0 6px}
 h3{font-size:17px;margin:28px 0 8px}
-.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.tile p.warn,.warn{color:var(--bad);font-weight:600;overflow-wrap:anywhere}.again_{grid-column:1/-1;justify-self:end}.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
 .dot::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:7px}
 table{border-collapse:collapse;width:100%}
 .wrap{overflow-x:auto}
@@ -222,7 +222,7 @@ function now_(){
   const todo=(S.plan||[]).filter(p=>p.kind==='do'&&p.module!=='Scrapbook'||p.kind==='wait').sort((a,b)=>(a.kind==='wait')-(b.kind==='wait')||(a.kind==='wait'?at(a)-at(b):0)),first=todo[0];
   const then=todo.find(p=>p!==first&&p.kind==='wait');
   const row=(id,t,...x)=>h('div',{id:'now_'+id},h('b',{},t),' ',x);
-  return h('div',{id:'now',className:'note plain'},
+  return h('div',{id:'now',className:'note plain'},warn_(me()),
     row('is','Jetzt:',!on?'Der Bot steht.':!w?Object.keys(S.running).length?'Dieser Charakter spielt gerade nicht mit.':'Der Bot legt los.':w.off?['Angehalten bis zum nächsten Start: ',be(w.why)]:waits?'Der Bot wartet.':w.until?'Ist gleich an der Reihe.':last||'Der Bot legt los.'),
     waits?row('next','Als Nächstes:',what_({kind:'wait',text:w.why,until:w.until}))
      :first?row('next',on?'Als Nächstes:':'Nach dem Start:',what_(first)):row('next','Als Nächstes:','Gerade steht nichts an. Der Bot sieht regelmäßig nach.'),
@@ -283,12 +283,22 @@ function crowd(){
   return h('div',{id:'crowd'},ids.map(a=>{
     const on=S.running!=null&&!rests(a)&&onAccount(a).some(plays),box=h('input',{type:'checkbox',role:'switch',id:'acc_'+a,checked:on,disabled:!onAccount(a).some(canPlay),'aria-label':`Account ${a}`,onchange:()=>switchAccount(a,box.checked)});
     return h('section',{'data-key':a},h('label',{className:'acc'},h('h3',{},`Account ${a}`),h('span',{className:'dim'},on?'spielt':S.running!=null||rests(a)?'pausiert':'steht'),box),
+      onAccount(a).length>1&&again_('acc_'+a,onAccount(a),!onAccount(a).some(c=>canPlay(c)&&(S.running==null||S.running[c.id])),'Alle neu laden'),
       h('div',{className:'tiles'},onAccount(a).sort((x,y)=>x.id<y.id?-1:1).map(tile_)))}))}
+// In red what keeps a character from playing and needs the user.
+function warn_(c){
+  return((c||{}).blocked||[]).map(b=>h('p',{className:'warn','data-key':'warn_'+b.what+(b.module||'')},{
+    stuck:()=>['Hängt fest: ',be(b.why),'. ','„Neu laden“ versucht es noch einmal.'],
+    area:()=>[MOD[b.module]||b.module,' ','angehalten: ',be(b.why)],
+    backpack:()=>['Rucksack voll: Dungeons und Quests mit Gegenstand fallen aus.',' ',b.sells?'Was noch drin ist, ist geschützt. Bitte schaffe Platz.':'Schaffe Platz oder schalte das Verkaufen ein.'],
+    mode:()=>[b.offers==='Quests'?'Im Spiel sind für heute Quests gewählt, hier sind sie aber aus.':'Im Spiel sind für heute Expeditionen gewählt, hier sind sie aber aus.']}[b.what]()))}
+// For a character that goes round in circles.
+const again_=(id,list,off,text='Neu laden')=>button('again_'+id,text,async()=>{const r=await send('reload',{characters:list.map(c=>c.id)});if(r){say(r.running?'Wird neu geladen, sobald der laufende Schritt fertig ist.':'Lädt den Spielstand neu …');setTimeout(()=>load(true),3000)}},'small again_',off);
 function tile_(c){
   const d=(S.running||{})[c.id],on=plays(c)&&!rests(c.account),box=h('input',{type:'checkbox',role:'switch',id:'play_'+c.id,checked:plays(c),disabled:!canPlay(c),'aria-label':`${c.name} spielt mit`,onchange:()=>switchCharacter(c,box.checked)});
   return h('div',{className:'tile'+(d&&d.off||!plays(c)?' off':''),'data-key':c.id},h('b',{},c.name),
     h('span',{className:'onoff'},h('span',{className:'dim'},d&&!on?d.until||d.off?'pausiert':'wird pausiert':!plays(c)?'spielt nicht mit':S.running==null?'':!on?'pausiert':!d?'gleich dran':d.off?'aus':d.until?'wartet':'spielt'),box),
-    d&&on&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),thirst_(c),lines_(c))}
+    d&&on&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),warn_(c),thirst_(c),lines_(c),again_(c.id,[c],!canPlay(c)||S.running!=null&&!d))}
 const pauses=(ids,text)=>saved('pause',{paused:ids.filter(a=>S.config.accounts.some(x=>idOf(x)===a))},text);
 const PAUSED='Pausiert. Ein laufender Schritt wird noch fertig.';
 async function switchCharacter(c,on){
@@ -664,6 +674,7 @@ limit_actions:['Ein Start endet nach (Aktionen)','0 heißt ohne Limit','int',{mi
 min_delay_secs:['Kürzeste Pause (Sekunden)','Zwischen zwei Aktionen, mindestens 3','int',{min:3,max:600}],max_delay_secs:['Längste Pause (Sekunden)','','int',{min:3,max:600}],
 sleep_from_hour:['Nachtpause ab (Uhr)','','int',{min:0,max:23}],sleep_to_hour:['Nachtpause bis (Uhr)','Gleiche Zeit heißt keine Pause','int',{min:0,max:23}],
 daemon_check_minutes:['Nachsehen spätestens alle (Minuten)','Früher, sobald etwas fertig ist, aber nie öfter als alle 5 Minuten','int',{min:10,max:240}],
+watchdog:['Schleifen erkennen','Dreht sich ein Charakter im Kreis, meldet sich der Bot einmal neu an. Hilft das nicht, pausiert er nur diesen','bool'],watchdog_minutes:['Neu laden nach (Minuten ohne Änderung)','Zählt nur, solange der Bot etwas tut, nicht beim Warten','int',{min:5,max:240}],watchdog_repeats:['Neu laden nach (gleiche Schritte ohne Wirkung)','','int',{min:5,max:200}],
 parallel:['Charaktere gleichzeitig spielen','Aus heißt: einer nach dem anderen','bool'],max_parallel:['Höchstens gleichzeitig','0 heißt alle','int',{min:0,max:100}],
 update_check:['Nach Updates suchen','Fragt alle paar Stunden bei GitHub nach. Eingebaut wird nur, was du anklickst','bool'],gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,max:65535}]};
 // What may cost mushrooms. Belongs to one character and is never copied.
@@ -836,7 +847,7 @@ const controlPage=(id,info,top)=>()=>{
      saved('characters',{ids:[c.id],settings:mine},'Gespeichert.')},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill({...presetOf(c.class),autoplay:c.settings.autoplay});say('Preset eingetragen. Noch speichern.')}),unsaved()),
    more_(f),h('h3',{},'Aktueller Stand'),id==='scrapbook'?info():live('info',info)]};
-const GLOBAL=[['Mehrere Charaktere',['parallel','max_parallel']],['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['update_check','server','gui_port']]];
+const GLOBAL=[['Mehrere Charaktere',['parallel','max_parallel']],['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Wenn der Bot hängt',['watchdog','watchdog_minutes','watchdog_repeats']],['Programm',['update_check','server','gui_port']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
   return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live('update',update_),live_(),

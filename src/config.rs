@@ -37,6 +37,10 @@ pub struct Config {
     pub gui_port: u16,
     /// Asks GitHub now and then if there is a newer release.
     pub update_check: bool,
+    /// Reloads a character that goes round in circles, see `bot::watch`.
+    pub watchdog: bool,
+    pub watchdog_minutes: u32,
+    pub watchdog_repeats: u32,
     /// The daemon looks at a character at least this often.
     pub daemon_check_minutes: u32,
     /// Every character plays on its own. Off: one after the other.
@@ -71,6 +75,9 @@ impl Default for Config {
             max_minutes: 0,
             gui_port: 8787,
             update_check: true,
+            watchdog: true,
+            watchdog_minutes: 15,
+            watchdog_repeats: 20,
             daemon_check_minutes: 30,
             parallel: true,
             max_parallel: 0,
@@ -167,6 +174,11 @@ impl Config {
         anyhow::ensure!(
             (10..=240).contains(&self.daemon_check_minutes),
             "the daemon must check every 10-240 minutes"
+        );
+        anyhow::ensure!(
+            (5..=240).contains(&self.watchdog_minutes)
+                && (5..=200).contains(&self.watchdog_repeats),
+            "the watchdog needs 5-240 minutes and 5-200 repeats"
         );
         Ok(())
     }

@@ -3,8 +3,9 @@
 use super::scrapbook::{Cache, Search};
 use super::wheel::{self, Wheel};
 use super::{
-    decide, gold, is_allowed, next_action_with, runs, scrapbook, spares_items, training, Action,
-    Decision, Lure, Memory, Module,
+    arena, decide, gold, is_allowed, next_action_with, runs, scrapbook, spares_items, training,
+    watch::{self, Stuck},
+    Action, Decision, Lure, Memory, Module,
 };
 use crate::player::Player;
 use crate::{
@@ -12,7 +13,7 @@ use crate::{
     login::Problem,
     mushrooms,
     settings::{dungeon_key, DungeonStyle},
-    today::{Fought, Today, ACADEMY, TIME_MACHINE},
+    today::{Fought, Today, ACADEMY, STUCK, TIME_MACHINE},
 };
 use anyhow::bail;
 use chrono::Local;
@@ -194,6 +195,8 @@ pub struct Pause {
     pub why: String,
     /// A limit ended the visit, there was more to do.
     pub more: bool,
+    /// The watchdog ended the visit. `why` is the last action.
+    pub stuck: Option<Stuck>,
 }
 
 pub fn tomorrow(now: chrono::DateTime<Local>) -> chrono::DateTime<Local> {
@@ -585,17 +588,33 @@ async fn pause_for(min: u64, max: u64) {
     sleep(Duration::from_millis(ms)).await;
 }
 
-/// Sleeps, but wakes up early if the settings change.
-async fn nap<G: Game>(s: &G, cfg: &Config, time: Duration) {
+/// Sleeps, but wakes up early if the settings change or the visit has to end.
+async fn nap<G: Game>(s: &G, cfg: &Config, time: Duration, leave: &AtomicBool) {
     let end = Instant::now() + time;
     while Instant::now() < end {
         sleep(Duration::from_secs(5).min(end - Instant::now())).await;
+        if leave.load(Ordering::Relaxed) {
+            return;
+        }
         if let Some(Ok(new)) = s.config() {
             if new != *cfg {
                 return;
             }
         }
     }
+}
+
+/// Off after trouble, and written down for the GUI.
+fn block<G: Game>(
+    s: &G,
+    mem: &mut Memory,
+    module: Module,
+    why: String,
+    now: chrono::DateTime<Local>,
+) {
+    mem.switch_off(module, now);
+    mem.today.blocked.insert(format!("{module:?}"), why);
+    s.keep_today(&mem.today);
 }
 
 fn is_lookup(cmd: &Command) -> bool {
@@ -692,6 +711,7 @@ async fn run_with_until_done<G: Game>(
             Some(Ok(new)) => {
                 if new != on_disk {
                     log("Settings changed");
+                    mem.rest.clear();
                 }
                 on_disk = new;
                 broken = false;
@@ -741,6 +761,8 @@ async fn run_with_until_done<G: Game>(
         let now = Local::now();
         if mem.today.date.is_none() {
             mem.today = s.today();
+            // A fresh start tries everything again.
+            mem.today.blocked.clear();
         }
         let before = mem.today.clone();
         mem.today.see(gs, now);
@@ -778,7 +800,7 @@ async fn run_with_until_done<G: Game>(
             return Ok(Pause {
                 until: Some(tomorrow(now)),
                 why: "the actions for today are used up".into(),
-                more: false,
+                ..Pause::default()
             });
         }
         let cfg = &cfg.for_now(&mem.today, gs);
@@ -789,18 +811,23 @@ async fn run_with_until_done<G: Game>(
         let mut idle = Vec::new();
         let (module, decision) = match limits.only {
             Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
-            None => next_action_with(gs, cfg, mem, now, |m, why| idle.push((m, why))),
+            None => next_action_with(gs, cfg, mem, now, |m, why, rest| idle.push((m, why, rest))),
         };
         // Looking at enemies and then not fighting needs an explanation.
-        for (m, why) in idle {
+        for (m, why, rest) in idle {
             let fights = matches!(m, Module::Arena | Module::Dungeons);
             if fights && mem.said.get(&m) != Some(&why) {
                 log(&format!("{m:?}: {why}"));
-                mem.said.insert(m, why);
+                mem.said.insert(m, why.clone());
+            }
+            if rest {
+                mem.rest(m, why, now);
             }
         }
         if limits.only.is_some() || !limits.steps.is_empty() {
-            if let Decision::WaitUntil(_, why) | Decision::Nothing(why) = &decision {
+            if let Decision::WaitUntil(_, why) | Decision::Nothing(why) | Decision::Rest(why) =
+                &decision
+            {
                 log(&format!("Nothing due: {why}"));
                 return Ok(Pause {
                     why: why.clone(),
@@ -836,7 +863,7 @@ async fn run_with_until_done<G: Game>(
                     log(&format!(
                         "{module:?} repeats itself without effect, off: {text}"
                     ));
-                    mem.switch_off(module, now);
+                    block(s, mem, module, format!("no effect: {text}"), now);
                     continue;
                 }
                 if !limits.take() {
@@ -871,11 +898,23 @@ async fn run_with_until_done<G: Game>(
                 let who = gs.character.clone();
                 let dungeon = (module == Module::Legendary).then(|| runs::view(gs));
                 let mut s_saved = false;
+                let mut stuck = false;
                 let sent = s.send(&command).await;
                 match sent.and_then(|()| s.state().ok_or("no state".into())) {
                     Ok(gs) => {
                         error_row = 0;
                         remember(mem, &command);
+                        // Judged right away, because the scrapbook forgets players.
+                        if let (Module::Arena, Command::ViewPlayer { ident }) = (module, &command) {
+                            let by_hand = mem.target.as_ref() == Some(ident);
+                            let enemy = ident.parse::<u32>().is_ok();
+                            if !by_hand && !enemy && !arena::is_worth(gs, &cfg.play, ident) {
+                                mem.not_again.insert(ident.clone());
+                            }
+                        }
+                        if mem.today.blocked.remove(&format!("{module:?}")).is_some() {
+                            s.keep_today(&mem.today);
+                        }
                         if let Some(players) = &mut mem.players {
                             let new = players.learn(&command, gs, Local::now());
                             if new && search.is_some() {
@@ -889,6 +928,17 @@ async fn run_with_until_done<G: Game>(
                         }
                         s_saved = true;
                         let new = Snapshot::new(gs);
+                        if (new.level, &new.worn, &new.sockets)
+                            != (old.level, &old.worn, &old.sockets)
+                        {
+                            mem.rest.clear();
+                        }
+                        if new != old {
+                            mem.watch.calm();
+                        } else if module != Module::Scrapbook {
+                            // That one only reads, for hours if it has to.
+                            stuck = mem.watch.idle_step(&command, cfg, Local::now());
+                        }
                         if let Some((_, cost)) = cost {
                             mem.today.unbook(cost);
                         }
@@ -957,7 +1007,7 @@ async fn run_with_until_done<G: Game>(
                         mem.refused.push(command.clone());
                         if *n >= 2 {
                             log(&format!("{module:?} is off for this run"));
-                            mem.switch_off(module, now);
+                            block(s, mem, module, e.clone(), now);
                         }
                         if limits.visit && is_conflict(&e) {
                             return Err(Problem::Conflict.into());
@@ -981,7 +1031,11 @@ async fn run_with_until_done<G: Game>(
                     }
                     s.forget_players();
                     mem.viewed.clear();
-                    mem.hunted.clear();
+                    // Who was judged does not need another look.
+                    let Memory {
+                        hunted, not_again, ..
+                    } = &mut *mem;
+                    hunted.retain(|name| not_again.contains(name));
                 }
                 if let Some(before) = dungeon.filter(|_| s_saved) {
                     let after = s.state().and_then(runs::view);
@@ -1001,28 +1055,48 @@ async fn run_with_until_done<G: Game>(
                         return Ok(Pause { ..Pause::default() });
                     }
                 }
+                if stuck {
+                    log(&format!("The state does not change any more: {text}"));
+                    if !limits.visit {
+                        bail!("stuck: {text}");
+                    }
+                    let answer = watch::answer(mem.reloaded, now);
+                    if answer == Stuck::Off {
+                        mem.today.blocked.insert(STUCK.into(), text.clone());
+                        s.keep_today(&mem.today);
+                    }
+                    return Ok(Pause {
+                        why: text,
+                        stuck: Some(answer),
+                        ..Pause::default()
+                    });
+                }
             }
             (Some(module), Decision::Halt(why)) => {
                 log(&format!("{module:?} stops, unknown state: {why}"));
-                mem.switch_off(module, now);
+                block(s, mem, module, why, now);
             }
             (_, Decision::WaitUntil(t, why)) => {
                 let wait = (t - Local::now()).to_std().unwrap_or_default();
+                if wait >= Duration::from_secs(60) {
+                    mem.watch.calm();
+                }
                 if limits.visit && wait > VISIT_WAIT {
                     log(&format!("Nothing due: {why}"));
                     return Ok(Pause {
                         until: Some(t),
                         why,
-                        more: false,
+                        ..Pause::default()
                     });
                 }
                 let wait = wait.min(MAX_SLEEP).min(time_left());
                 announce(t, &why);
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
-                nap(s, &on_disk, wait).await;
+                nap(s, &on_disk, wait, &limits.leave).await;
                 refresh = true;
             }
-            (_, Decision::Nothing(why) | Decision::Halt(why)) => {
+            (_, Decision::Nothing(why) | Decision::Rest(why) | Decision::Halt(why)) => {
+                mem.watch.calm();
                 if limits.visit {
                     log(&format!("Nothing due: {why}"));
                     return Ok(Pause {
@@ -1033,7 +1107,7 @@ async fn run_with_until_done<G: Game>(
                 let wait = MAX_SLEEP.min(time_left());
                 announce(Local::now() + wait, &why);
                 log(&format!("Waiting {} s ({why})", wait.as_secs()));
-                nap(s, &on_disk, wait).await;
+                nap(s, &on_disk, wait, &limits.leave).await;
                 refresh = true;
             }
             (None, Decision::Do(_)) => bail!("action without a module"),
@@ -1058,6 +1132,9 @@ mod tests {
         broken_equip: bool,
         /// New settings that show up after this many commands.
         edit: Option<(usize, Config)>,
+        /// Who can be looked at, and the list of the server.
+        people: Vec<sf_api::gamestate::social::OtherPlayer>,
+        list: String,
         /// How many players were known when the list was last kept.
         kept: std::cell::Cell<usize>,
     }
@@ -1073,6 +1150,8 @@ mod tests {
                 eat_mushroom: false,
                 broken_equip: false,
                 edit: None,
+                people: vec![],
+                list: "{}".into(),
                 kept: Default::default(),
             }
         }
@@ -1081,6 +1160,12 @@ mod tests {
         }
     }
     impl Game for Fake {
+        fn players(&self) -> Cache {
+            serde_json::from_str(&self.list).unwrap()
+        }
+        fn forget_players(&mut self) {
+            self.gs.lookup = Default::default();
+        }
         fn keep_players(&self, players: &Cache) {
             self.kept.set(players.queue.len());
         }
@@ -1101,6 +1186,15 @@ mod tests {
             let gs = &mut self.gs;
             let now = Local::now();
             match cmd {
+                Command::ViewPlayer { ident } => {
+                    if let Some(p) = self.people.iter().find(|p| p.name == *ident) {
+                        let mut raw = serde_json::to_value(&gs.lookup).unwrap();
+                        let id = p.player_id;
+                        raw["players"][id.to_string()] = serde_json::to_value(p).unwrap();
+                        raw["name_to_id"][ident] = id.into();
+                        gs.lookup = serde_json::from_value(raw).unwrap();
+                    }
+                }
                 Command::BuyBeer => {
                     gs.character.mushrooms -= 1;
                     gs.tavern.beer_drunk += 1;
@@ -1205,6 +1299,118 @@ mod tests {
         run(&mut g, &live(), limits).await.unwrap();
         assert_eq!(g.sent.last(), Some(&Command::HallOfFamePage { page: 0 }));
         assert_eq!(g.kept.get(), 1);
+    }
+
+    /// Seen live: every look of the scrapbook made the arena forget whom it had
+    /// looked at, so it asked for the same eight players for hours.
+    #[tokio::test(start_paused = true)]
+    async fn nobody_is_looked_at_again_and_again() {
+        use sf_api::gamestate::{social::OtherPlayer, unlockables::ScrapBook};
+        let mut g = Fake::new();
+        g.gs.character.level = 20;
+        g.gs.character.rank = 1;
+        g.gs.character.scrapbook = Some(ScrapBook {
+            items: Default::default(),
+            monster: Default::default(),
+        });
+        g.gs.arena.next_free_fight = Some(Local::now() - chrono::Duration::minutes(1));
+        // On the list they are weak, but they have grown since.
+        let mut cache = Cache::default();
+        for n in 0..30 {
+            let mut p = OtherPlayer {
+                player_id: 100 + n,
+                name: format!("player{n}"),
+                level: 1,
+                class: g.gs.character.class,
+                ..OtherPlayer::default()
+            };
+            p.equipment = g.gs.character.equipment.clone();
+            for i in p.equipment.0.values_mut().flatten() {
+                i.attributes = Default::default();
+            }
+            let mut seen = Fake::new();
+            seen.people = vec![p.clone()];
+            let look = Command::ViewPlayer {
+                ident: p.name.clone(),
+            };
+            seen.send(&look).await.unwrap();
+            assert!(cache.learn(&look, &seen.gs, Local::now()));
+            p.level = 500;
+            for a in p.attribute_basis.values_mut() {
+                *a = 100_000;
+            }
+            g.people.push(p);
+        }
+        for n in 0..500 {
+            cache.queue.push_back((format!("stranger{n}"), 5));
+        }
+        g.list = serde_json::to_string(&cache).unwrap();
+        let mut cfg = live();
+        cfg.play.order = vec![Module::Arena, Module::Scrapbook];
+        cfg.play.scrapbook_crawl = true;
+        cfg.play.scrapbook = true;
+        run(&mut g, &cfg, limits(400, 60)).await.unwrap();
+        let looks = |start: &str| {
+            let mut all: Vec<_> = g
+                .sent
+                .iter()
+                .filter_map(|c| match c {
+                    Command::ViewPlayer { ident } if ident.starts_with(start) => Some(ident),
+                    _ => None,
+                })
+                .collect();
+            let n = all.len();
+            all.sort();
+            all.dedup();
+            (n, all.len())
+        };
+        let (asked, different) = looks("player");
+        assert!((1..=24).contains(&asked), "{asked}");
+        assert_eq!(asked, different, "{:?}", g.sent);
+        assert!(looks("stranger").0 > 20, "the scrapbook goes on");
+        assert!(g.count(|c| *c == Command::CheckArena) <= 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_watchdog_reloads_once_and_then_stops() {
+        let cfg = live();
+        let mut mem = Memory::default();
+        for stuck in [Stuck::Reload, Stuck::Off] {
+            let mut g = Fake::new();
+            g.gs.tavern.thirst_for_adventure_sec = 0;
+            let mut cfg = cfg.clone();
+            cfg.play.order = vec![Module::Arena];
+            for _ in 0..cfg.watchdog_repeats {
+                mem.watch
+                    .idle_step(&Command::CheckArena, &cfg, Local::now());
+            }
+            let visit = Limits {
+                visit: true,
+                ..limits(50, 60)
+            };
+            let end = run_with(&mut g, &cfg, visit, &mut mem).await.unwrap();
+            assert_eq!(end.stuck, Some(stuck), "{:?}", g.sent);
+            assert_eq!(end.why, "Look at the arena");
+            let shown = mem.today.blocked.get(STUCK).map(String::as_str);
+            assert_eq!(shown.is_some(), stuck == Stuck::Off);
+            // What the daemon does.
+            mem = Memory {
+                reloaded: Some(Local::now()),
+                ..Memory::default()
+            };
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn trouble_is_written_down_for_the_user() {
+        let mut g = Fake::new();
+        g.fail = is_training;
+        let mut mem = Memory::default();
+        run_with(&mut g, &live(), limits(20, 600), &mut mem)
+            .await
+            .unwrap();
+        assert_eq!(mem.today.blocked["Training"], "fake error");
+        assert_eq!(mem.today.blocked.len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

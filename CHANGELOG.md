@@ -2,6 +2,24 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## 0.2.1
+
+**Deutsch**
+
+- Expeditionen gehen weiter, wenn eine Begegnung auftaucht, die der Bot nicht kennt. Bisher blieb die Taverne dann für den Rest des Tages aus
+- Die Arena sieht dieselben Gegner nicht mehr ständig neu an. Ist niemand schlagbar, pausiert sie 30 Minuten, Dungeons ebenso
+- Rote Warnung auf der Übersicht, wenn etwas blockiert ist, zum Beispiel bei vollem Rucksack
+- Knopf „Neu laden“ je Charakter und Account: meldet neu an und spielt weiter, Einstellungen bleiben
+- Schleifen erkennt der Bot selbst: Er lädt den Charakter einmal neu und pausiert ihn, wenn das nicht hilft
+
+**English**
+
+- Expeditions go on when an encounter shows up that the bot does not know. Before, the tavern stayed off for the rest of the day
+- The arena no longer looks at the same opponents all the time. If nobody can be beaten, it rests for 30 minutes, and so do the dungeons
+- A red warning on the overview when something is blocked, for example by a full backpack
+- A "Reload" button for each character and account: logs in again and goes on, settings stay
+- The bot notices loops by itself: it reloads the character once and pauses it if that does not help
+
 ## 0.2.0
 
 **Deutsch** – die erste veröffentlichte Version

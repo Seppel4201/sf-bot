@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use sf_api::gamestate::{
     character::Class,
     legendary_dungeon::LegendaryDungeonStatus,
-    tavern::{CurrentAction, ExpeditionStage},
+    tavern::{AvailableTasks, CurrentAction, ExpeditionStage},
     unlockables::HellevatorStatus,
     GameState,
 };
@@ -41,6 +41,8 @@ const SEARCH: &str = include_str!("search.js");
 const LOCK: &str = "logs/run.lock";
 const PLAYERS: &str = "logs/run.players.json";
 const STOP: &str = "logs/stop";
+/// One file for every character that should start over.
+const RELOAD: &str = "logs/reload";
 
 /// Held by `run` as long as it lives. Who plays is in a second file, because
 /// Windows does not let others read a locked one.
@@ -58,6 +60,7 @@ pub fn lock_run() -> Result<fs::File> {
     let _ = fs::remove_file(DAEMON);
     // A stop request for an earlier run does not count.
     let _ = fs::remove_file(STOP);
+    let _ = fs::remove_dir_all(RELOAD);
     Ok(f)
 }
 
@@ -141,6 +144,67 @@ pub async fn stop_requested() {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
     let _ = fs::remove_file(STOP);
+}
+
+/// True once after a click on the button.
+pub fn take_reload(id: &str) -> bool {
+    fs::remove_file(std::path::Path::new(RELOAD).join(id)).is_ok()
+}
+
+#[derive(Deserialize)]
+struct Reload {
+    characters: Vec<String>,
+}
+
+/// Logs in again and forgets what the bot had in mind, for characters that are
+/// stuck. No setting and no password changes.
+async fn reload(Json(new): Json<Reload>) -> Answer {
+    let all = known();
+    if new.characters.is_empty()
+        || !new
+            .characters
+            .iter()
+            .all(|id| all.iter().any(|k| k.id == *id))
+    {
+        return Err(fail(StatusCode::BAD_REQUEST, "unknown character"));
+    }
+    if let Some(now) = running() {
+        // Pauses are not touched.
+        let playing: Vec<_> = new
+            .characters
+            .iter()
+            .filter(|id| now.contains_key(*id))
+            .collect();
+        if playing.is_empty() {
+            return Err(fail(StatusCode::CONFLICT, "this character is paused"));
+        }
+        let err = |e: std::io::Error| fail(StatusCode::INTERNAL_SERVER_ERROR, e);
+        fs::create_dir_all(RELOAD).map_err(err)?;
+        for id in playing {
+            fs::write(std::path::Path::new(RELOAD).join(id), "").map_err(err)?;
+        }
+        return Ok(Json(json!({ "running": true })));
+    }
+    // Nothing to resume, so only a fresh login and state.
+    let store = Store::new(".");
+    let mut accounts: Vec<String> = Vec::new();
+    for id in &new.characters {
+        let Some(file) = store.character(id).ok().flatten() else {
+            continue;
+        };
+        if login::is_out(&file.account) {
+            return Err(fail(StatusCode::CONFLICT, login::Problem::LoggedOut));
+        }
+        if !accounts.contains(&file.account) {
+            accounts.push(file.account);
+        }
+    }
+    if accounts.is_empty() {
+        return Err(fail(StatusCode::BAD_REQUEST, "unknown character"));
+    }
+    let mut args = vec!["explore".to_string()];
+    args.extend(accounts);
+    spawn(&args)
 }
 
 type Answer = std::result::Result<Json<Value>, (StatusCode, String)>;
@@ -299,6 +363,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
             "tavern": tavern(&k.gs), "events": events_of(&k.gs, &file.settings),
             "today": {"steps": today.steps, "xp": today.xp, "silver": today.silver_earned},
             "lines": area_lines(k, &file.settings, &today),
+            "blocked": blockers(&k.gs, &file.settings, &today),
         }));
     }
     let mut presets = serde_json::Map::new();
@@ -485,6 +550,34 @@ fn area_lines(k: &Known, play: &Settings, today: &Today) -> Value {
         );
     }
     Value::Object(out)
+}
+
+/// What keeps the character from playing and needs the user.
+fn blockers(gs: &GameState, play: &Settings, today: &Today) -> Vec<Value> {
+    let mut out: Vec<Value> = today
+        .blocked
+        .iter()
+        .map(|(area, why)| match area.as_str() {
+            crate::today::STUCK => json!({"what": "stuck", "why": why}),
+            _ => json!({"what": "area", "module": area, "why": why}),
+        })
+        .collect();
+    // Loot is lost then, so the bot leaves out what drops some.
+    let loot = play.quests || play.expeditions || play.dungeons || play.tower;
+    if loot && gs.character.inventory.free_slot().is_none() {
+        out.push(json!({"what": "backpack", "sells": play.items && play.sell_items}));
+    }
+    // The game offers only one of the two, and the choice holds for the day.
+    let t = &gs.tavern;
+    let (offers, on, other) = match t.available_tasks() {
+        AvailableTasks::Quests(_) => ("Quests", play.quests, play.expeditions),
+        AvailableTasks::Expeditions(_) => ("Expeditions", play.expeditions, play.quests),
+    };
+    let idle = t.is_idle() && t.thirst_for_adventure_sec > 0;
+    if idle && !on && other && !t.can_change_questing_preference() {
+        out.push(json!({"what": "mode", "offers": offers}));
+    }
+    out
 }
 
 /// The state on disk, without a login.
@@ -749,7 +842,7 @@ fn describe(d: bot::Decision) -> Value {
     let (kind, text, until) = match d {
         bot::Decision::Do(a) => ("do", a.text, None),
         bot::Decision::WaitUntil(t, why) => ("wait", why, Some(t)),
-        bot::Decision::Nothing(why) => ("nothing", why, None),
+        bot::Decision::Nothing(why) | bot::Decision::Rest(why) => ("nothing", why, None),
         bot::Decision::Halt(why) => ("halt", why, None),
     };
     json!({"kind": kind, "text": text, "until": until})
@@ -777,7 +870,7 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 12] = [
+    const EDITABLE: [&str; 15] = [
         "server",
         "min_delay_secs",
         "max_delay_secs",
@@ -787,6 +880,9 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "limit_minutes",
         "gui_port",
         "update_check",
+        "watchdog",
+        "watchdog_minutes",
+        "watchdog_repeats",
         "daemon_check_minutes",
         "parallel",
         "max_parallel",
@@ -1194,6 +1290,7 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/preset", post(save_preset))
         .route("/api/start", post(start))
         .route("/api/stop", post(stop))
+        .route("/api/reload", post(reload))
         .route("/api/refresh", post(refresh))
         .route("/api/window", post(window))
         .route("/api/update/{step}", post(update))
@@ -1300,6 +1397,44 @@ mod tests {
     fn change(key: &str, value: Value) -> Result<String> {
         let new = serde_json::Map::from_iter([(key.to_string(), value)]);
         edit_config(include_str!("../../config.example.toml"), &new)
+    }
+
+    #[test]
+    fn says_what_keeps_a_character_from_playing() {
+        let (mut gs, mut play) = (crate::bot::tests::state(), Settings::all_on());
+        let mut today = Today::default();
+        let what = |gs: &GameState, play: &Settings, today: &Today| -> Vec<String> {
+            let list = blockers(gs, play, today).into_iter();
+            list.map(|b| b["what"].as_str().unwrap().into()).collect()
+        };
+        assert!(what(&gs, &play, &today).is_empty());
+        let item = gs.character.equipment.0.values().flatten().next().cloned();
+        assert!(item.is_some());
+        for place in &mut gs.character.inventory.backpack {
+            *place = item.clone();
+        }
+        assert_eq!(what(&gs, &play, &today), ["backpack"]);
+        assert_eq!(blockers(&gs, &play, &today)[0]["sells"], true);
+        // The bot makes room by itself before anything else that needs it.
+        let cfg = Config {
+            play: play.clone(),
+            ..crate::bot::tests::cfg()
+        };
+        let (_, next) = bot::next_action(&gs, &cfg, &Default::default(), Local::now());
+        assert!(
+            matches!(&next, bot::Decision::Do(a)
+            if matches!(a.command, sf_api::command::Command::SellShop { .. }
+                | sf_api::command::Command::Equip { .. }
+                | sf_api::command::Command::Blacksmith { .. })),
+            "{next:?}"
+        );
+        play.sell_items = false;
+        assert_eq!(blockers(&gs, &play, &today)[0]["sells"], false);
+        (play.quests, play.expeditions, play.dungeons, play.tower) = (false, false, false, false);
+        assert!(what(&gs, &play, &today).is_empty());
+        today.blocked.insert("Tavern".into(), "unknown".into());
+        today.blocked.insert(crate::today::STUCK.into(), "x".into());
+        assert_eq!(what(&gs, &play, &today), ["area", "stuck"]);
     }
 
     #[test]
