@@ -386,7 +386,13 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
         Prefer::Expeditions => ExpeditionSetting::PreferExpeditions,
     };
     let change = Command::SetQuestsInsteadOfExpeditions { value: wanted };
+    // The choice holds for the whole day. Nobody would play what is off here.
+    let plays = match wanted {
+        ExpeditionSetting::PreferQuests => cfg.play.quests,
+        ExpeditionSetting::PreferExpeditions => cfg.play.expeditions,
+    };
     if t.questing_preference != wanted
+        && plays
         && t.expeditions.is_event_ongoing()
         && t.can_change_questing_preference()
         && !mem.refused(&change)
@@ -794,6 +800,13 @@ mod tests {
         };
         assert_eq!(step(&gs, &cfg), Some(change.clone()));
         assert!(super::super::is_allowed(&change, &cfg));
+        // Not if quests are off, or nothing would be played all day.
+        cfg.play.quests = false;
+        assert!(matches!(
+            step(&gs, &cfg),
+            Some(Command::ExpeditionStart { .. })
+        ));
+        cfg.play.quests = true;
         // The game refuses it once thirst was used, so nobody asks.
         gs.tavern.thirst_for_adventure_sec = 5900;
         assert_ne!(step(&gs, &cfg), Some(change.clone()));
