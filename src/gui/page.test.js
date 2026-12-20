@@ -51,4 +51,10 @@ for(const[running,paused,on,word]of[[null,[],false,'steht'],[{Ann:{until:null}},
   assert.equal(isOn(by('acc_a')),on,word);assert(!by('acc_b'),'an account without characters');
   assert.equal(page.all(e=>e.className==='acc')[0].childNodes[1].textContent,word);
   assert.deepEqual(['Ann','Bob','Cid'].map(id=>isOn(by('play_'+id))),[true,true,false])}
+// An update is offered, its notes are only text.
+{const s=state(null),show=u=>open('de')({...s,update:u}).all(e=>e.id==='update')[0];
+  assert(!show(null));const u={version:'9.0.0',notes:'<b>neu</b>',page:'https://github.com/x',can_install:true,step:'new'};
+  assert(show(u).textContent.includes('Update verfügbar: Version 9.0.0')&&show(u).textContent.includes('<b>neu</b>')&&show(u).textContent.includes('Jetzt aktualisieren'));
+  assert(show({...u,step:'ready'}).textContent.includes('Neu starten'));
+  assert(show({...u,can_install:false}).textContent.includes('keine fertige Datei'))}
 console.log('page: overview with bars ok');

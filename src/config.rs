@@ -35,6 +35,8 @@ pub struct Config {
     #[serde(skip_serializing)]
     pub max_minutes: u64,
     pub gui_port: u16,
+    /// Asks GitHub now and then if there is a newer release.
+    pub update_check: bool,
     /// The daemon looks at a character at least this often.
     pub daemon_check_minutes: u32,
     /// Every character plays on its own. Off: one after the other.
@@ -68,6 +70,7 @@ impl Default for Config {
             max_actions: 0,
             max_minutes: 0,
             gui_port: 8787,
+            update_check: true,
             daemon_check_minutes: 30,
             parallel: true,
             max_parallel: 0,

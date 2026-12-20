@@ -569,6 +569,14 @@ fn remember(mem: &mut Memory, cmd: &Command) {
     }
 }
 
+/// Between two points of training. One request buys one point, whatever number it
+/// asks for (tried live), so only a shorter pause makes it faster.
+const HELD_BUTTON_MS: std::ops::RangeInclusive<u64> = 300..=700;
+
+fn is_training(cmd: &Command) -> bool {
+    matches!(cmd, Command::IncreaseAttribute { .. })
+}
+
 pub async fn pause(cfg: &Config) {
     pause_for(cfg.min_delay_secs, cfg.max_delay_secs).await;
 }
@@ -845,6 +853,11 @@ async fn run_with_until_done<G: Game>(
                     let (min, max) = (cfg.min_delay_secs, cfg.max_delay_secs);
                     let (min, max) = cfg.play.scrapbook_speed.pause(min, max);
                     pause_for(min, max).await;
+                } else if is_training(&command)
+                    && last.as_ref().is_some_and(|(before, _)| is_training(before))
+                {
+                    // Like holding the button in the game.
+                    sleep(Duration::from_millis(fastrand::u64(HELD_BUTTON_MS))).await;
                 } else {
                     pause(cfg).await;
                 }
@@ -1203,9 +1216,22 @@ mod tests {
         assert!(g.sent.is_empty());
     }
 
-    fn is_training(c: &Command) -> bool {
-        matches!(c, Command::IncreaseAttribute { .. })
+    #[tokio::test(start_paused = true)]
+    async fn points_in_a_row_are_bought_quickly() {
+        let mut g = Fake::new();
+        g.gs.character.silver = 10_000;
+        let only = Limits {
+            only: Some(Module::Training),
+            ..limits(21, 60)
+        };
+        let start = Instant::now();
+        run(&mut g, &live(), only).await.unwrap();
+        assert_eq!(g.count(is_training), 21);
+        // The first one after a normal pause, twenty after a short one.
+        let secs = start.elapsed().as_secs_f32();
+        assert!((9.0..=23.0).contains(&secs), "{secs}");
     }
+
     fn is_quest(c: &Command) -> bool {
         matches!(c, Command::FinishQuest { .. })
     }

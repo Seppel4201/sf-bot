@@ -131,6 +131,13 @@ They work while the bot runs and stay as they are after a restart. A pause lets 
 Nothing starts with the computer by itself. Examples for macOS, Windows and Linux are in
 [autostart](autostart/README.md).
 
+### Updates
+
+The GUI asks GitHub every few hours for a newer release (`update_check = false` turns that off) and shows its notes.
+Only after a click it loads the file for your system, compares it with `SHA256SUMS.txt` of the release, tries if it
+starts, and puts it in the place of the program. The old one stays next to it with `.old` in its name. After a
+restart the bot goes on if it was playing.
+
 ## Development
 
 `cargo test` works offline. `rust-toolchain.toml` picks nightly, which sf-api 0.5 needs. The rules are in
