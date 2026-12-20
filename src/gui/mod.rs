@@ -19,22 +19,26 @@ use axum::{
     Json, Router,
 };
 use chrono::{DateTime, Local};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sf_api::gamestate::{character::Class, GameState};
-use std::{collections::HashMap, fs, process::Stdio, sync::OnceLock};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs,
+    process::Stdio,
+    sync::{Mutex, OnceLock},
+};
 
 const PAGE: &str = include_str!("index.html");
 const TEXTS: &str = include_str!("lang.js");
 const SEARCH: &str = include_str!("search.js");
 const LOCK: &str = "logs/run.lock";
-const PLAYER: &str = "logs/run.player";
+const PLAYERS: &str = "logs/run.players.json";
 const STOP: &str = "logs/stop";
-const WAITING: &str = "logs/run.waiting";
 
 /// Held by `run` as long as it lives. Who plays is in a second file, because
 /// Windows does not let others read a locked one.
-pub fn lock_run(character: &str) -> Result<fs::File> {
+pub fn lock_run() -> Result<fs::File> {
     fs::create_dir_all("logs")?;
     let f = fs::OpenOptions::new()
         .create(true)
@@ -44,36 +48,52 @@ pub fn lock_run(character: &str) -> Result<fs::File> {
     if f.try_lock().is_err() {
         bail!("another run is already active");
     }
-    fs::write(PLAYER, character)?;
-    set_waiting(None);
+    fs::write(PLAYERS, "{}")?;
     // A stop request for an earlier run does not count.
     let _ = fs::remove_file(STOP);
     Ok(f)
 }
 
-/// The daemon changes characters while it holds the lock.
-pub fn set_player(character: &str) {
-    let _ = fs::write(PLAYER, character);
+/// What a character of the active run does right now.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Doing {
+    /// Waits until then. None while it plays.
+    pub until: Option<DateTime<Local>>,
+    /// The reason in the words of the log.
+    pub why: String,
+    /// Does not play again before the next start.
+    pub off: bool,
 }
+type Players = BTreeMap<String, Doing>;
 
-/// What the bot waits for right now, with the reason in the words of the log.
-pub fn set_waiting(next: Option<(DateTime<Local>, &str)>) {
-    let _ = match next {
-        Some((until, why)) => fs::write(WAITING, json!({"until": until, "why": why}).to_string()),
-        None => fs::remove_file(WAITING),
+/// None takes the character off the list.
+pub fn note_player(id: &str, doing: Option<Doing>) {
+    static NOW: Mutex<Players> = Mutex::new(Players::new());
+    let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
+    match doing {
+        Some(d) => now.insert(id.into(), d),
+        None => now.remove(id),
     };
-}
-fn waiting() -> Option<Value> {
-    serde_json::from_str(&fs::read_to_string(WAITING).ok()?).ok()
+    if cfg!(test) {
+        return;
+    }
+    let text = json!(*now).to_string();
+    let tmp = format!("{PLAYERS}.tmp");
+    let renamed = fs::write(&tmp, &text).and_then(|()| fs::rename(tmp, PLAYERS));
+    // Windows refuses while someone reads it.
+    if renamed.is_err() {
+        let _ = fs::write(PLAYERS, text);
+    }
 }
 
-/// The character of the active run. Empty if the run was started without one.
-fn running() -> Option<String> {
+/// The characters of the active run. Empty while it starts.
+fn running() -> Option<Players> {
     let f = fs::OpenOptions::new().write(true).open(LOCK).ok()?;
     if f.try_lock().is_ok() {
         return None;
     }
-    Some(fs::read_to_string(PLAYER).unwrap_or_default())
+    let text = fs::read_to_string(PLAYERS).unwrap_or_default();
+    Some(serde_json::from_str(&text).unwrap_or_default())
 }
 
 /// Returns once the GUI asks the run to stop. Works the same on every system.
@@ -225,7 +245,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
     let cfg = Config::load().map_err(bad)?;
     let store = Store::new(".");
     let log = fs::read_to_string("logs/bot.log").unwrap_or_default();
-    let lines: Vec<_> = log.lines().rev().take(300).collect();
+    let lines: Vec<_> = log.lines().rev().take(600).collect();
     let all = known();
     let mut characters = Vec::new();
     for k in &all {
@@ -253,7 +273,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         "version": startup::version(),
         "experimental": settings::EXPERIMENTAL, "areas": settings::AREAS,
         "dungeons": settings::dungeon_keys(),
-        "running": running(), "waiting": running().and_then(|_| waiting()), "logins": login::all(),
+        "running": running(), "logins": login::all(),
         "config": cfg, "log": lines, "state": null,
         "characters": characters, "presets": presets,
     });
@@ -545,7 +565,7 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 9] = [
+    const EDITABLE: [&str; 11] = [
         "server",
         "min_delay_secs",
         "max_delay_secs",
@@ -555,6 +575,8 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "limit_minutes",
         "gui_port",
         "daemon_check_minutes",
+        "parallel",
+        "max_parallel",
     ];
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
     // Switches of older versions.
@@ -676,22 +698,25 @@ async fn log_out(Json(old): Json<OldAccount>) -> Answer {
     if Config::load().map_err(bad)?.account(&old.id).is_none() {
         return Err(fail(StatusCode::BAD_REQUEST, "unknown account"));
     }
-    // First, so nothing logs in again in the meantime. The daemon goes on
-    // without this account.
+    // First, so nothing logs in again in the meantime. With other accounts the
+    // daemon notices this and goes on without it.
     login::set(&old.id, Some((login::State::Out, String::new()))).map_err(|e| bad(e.into()))?;
     let plays = |id: &str| {
         let file = Store::new(".").character(id).ok().flatten();
-        id.is_empty() || file.is_none_or(|f| f.account == old.id)
+        file.is_none_or(|f| f.account == old.id)
     };
-    if running().is_some_and(|id| plays(&id)) {
-        fs::write(STOP, "").map_err(|e| bad(e.into()))?;
+    let busy = || running().is_some_and(|p| p.is_empty() || p.keys().any(|id| plays(id)));
+    if busy() {
+        if running().is_some_and(|p| p.keys().all(|id| plays(id))) {
+            fs::write(STOP, "").map_err(|e| bad(e.into()))?;
+        }
         for _ in 0..100 {
-            if running().is_none() {
+            if !busy() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
-        if running().is_some() {
+        if busy() {
             return Err(fail(StatusCode::CONFLICT, "the bot did not stop in time"));
         }
     }
@@ -734,7 +759,7 @@ async fn remove_account(Json(old): Json<OldAccount>) -> Answer {
 
 #[derive(Deserialize)]
 struct Start {
-    /// They take turns until the bot is stopped.
+    /// They play until the bot is stopped.
     characters: Vec<String>,
     /// Only this area of one character, until nothing is due there.
     only: Option<bot::Module>,

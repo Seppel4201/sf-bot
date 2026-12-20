@@ -284,7 +284,7 @@ async fn dungeon(cfg: &Config) -> Result<()> {
 
 async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<()> {
     // Two runs at once would log each other out.
-    let _lock = gui::lock_run(character.as_deref().unwrap_or_default())?;
+    let _lock = gui::lock_run()?;
     let account = match &character {
         Some(want) => match Store::new(".").character(want)? {
             Some(file) => file.account,
@@ -316,20 +316,25 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
     let Some(s) = sessions.first_mut() else {
         return Ok(());
     };
+    let id = id(&host(s), s.username());
+    gui::note_player(&id, Some(gui::Doing::default()));
+    bot::runner::as_character(&id, run_one(cfg, limits, s, &account)).await
+}
+
+async fn run_one(cfg: &Config, limits: Limits, s: &mut Player, account: &str) -> Result<()> {
     let host = host(s);
-    gui::set_player(&id(&host, s.username()));
     let line = match update(s).await {
         Ok(gs) => headline(&host, gs),
         Err(e) => {
             // The login worked, so someone else is in the game or the server has trouble.
-            login::note(&account, Some(&Problem::Conflict));
+            login::note(account, Some(&Problem::Conflict));
             bot::runner::log(&format!("STOPPED: {e:#}"));
             return Err(e);
         }
     };
     bot::runner::log(&format!("Start: {line}"));
     let cfg = &match s.game_state() {
-        Some(gs) => config_for(cfg, &account, &host, gs)?,
+        Some(gs) => config_for(cfg, account, &host, gs)?,
         None => bail!("no game state after the update"),
     };
     // Ctrl-C ends the run cleanly, so the state below still gets saved.
@@ -346,7 +351,7 @@ async fn run(cfg: &Config, limits: Limits, character: Option<String>) -> Result<
     };
     if let Err(e) = &result {
         if let Some(p) = e.downcast_ref() {
-            login::note(&account, Some(p));
+            login::note(account, Some(p));
         }
         bot::runner::log(&format!("STOPPED: {e}"));
     }

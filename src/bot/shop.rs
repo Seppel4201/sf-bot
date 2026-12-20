@@ -1,4 +1,5 @@
 //! Buys gear and potions that cost silver only and beat training per silver.
+//! The potion of eternal life may cost mushrooms too, if the user allows it.
 //! The backpack module then equips or drinks them.
 use super::{act, gold, items, nothing, training, Decision};
 use crate::{config::Config, mushrooms::Spend, profiles::profile, settings::Settings};
@@ -32,6 +33,44 @@ fn gain(gs: &GameState, item: &Item, play: &Settings) -> f64 {
     }
 }
 
+/// The potion of eternal life, if it costs mushrooms and the budget allows it.
+fn life_potion(
+    gs: &GameState,
+    cfg: &Config,
+    budget: u64,
+    now: DateTime<Local>,
+) -> Option<Decision> {
+    let c = &gs.character;
+    let slot = c.inventory.free_slot()?;
+    gs.shops
+        .values()
+        .flat_map(|s| s.iter())
+        .find_map(|(shop_pos, i)| {
+            let ItemType::Potion(p) = &i.typ else {
+                return None;
+            };
+            let price = u64::from(i.price);
+            let command = Command::BuyShop {
+                shop_pos,
+                new_pos: slot.into(),
+                item_ident: i.command_ident(),
+            };
+            let wanted = p.typ == PotionType::EternalLife
+                && price <= budget
+                && items::wants_potion(c, p, price, &cfg.play, now)
+                && cfg.purse.allows(&command);
+            wanted.then(|| {
+                let text = format!(
+                    "Buy {:?} for {} and {} mushrooms",
+                    i.typ,
+                    gold(price),
+                    i.mushroom_price
+                );
+                act(text, command)
+            })
+        })
+}
+
 pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
     let c = &gs.character;
     let play = &cfg.play;
@@ -42,6 +81,9 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
         return nothing("backpack is full");
     };
     let budget = c.silver.saturating_sub(cfg.play.silver_reserve);
+    if let Some(d) = life_potion(gs, cfg, budget, now).filter(|_| potions) {
+        return d;
+    }
     let share = u128::from(c.silver) * u128::from(play.buy_max_share) / 100;
     // One more main attribute point costs this much, so an item has to give
     // more weighted points per silver.
@@ -149,6 +191,63 @@ mod tests {
             }
         }
         assert!(matches!(decide(&gs, &cfg(), now), Decision::Nothing(_)));
+    }
+
+    #[test]
+    fn eternal_life_costs_mushrooms_only_with_permission() {
+        use crate::{mushrooms::Mushrooms, today::Today};
+        use sf_api::gamestate::items::{Potion, PotionSize};
+        let now = Local::now();
+        let mut gs = state();
+        gs.character.mushrooms = 100;
+        gs.character.silver = 1000;
+        for item in gs.shops.values_mut().flat_map(|s| &mut s.items) {
+            item.mushroom_price = 1;
+        }
+        let item = &mut gs.shops.values_mut().last().unwrap().items[0];
+        item.typ = ItemType::Potion(Potion {
+            typ: PotionType::EternalLife,
+            size: PotionSize::Large,
+            expires: None,
+        });
+        item.full_model_id = 16;
+        (item.price, item.mushroom_price) = (100, 25);
+        let buys = |gs: &GameState, per_day, potions| {
+            let plain = Config {
+                mushrooms: Mushrooms {
+                    per_day,
+                    keep: 70,
+                    life_potions: potions,
+                    ..Mushrooms::default()
+                },
+                ..cfg()
+            };
+            let cfg = plain.for_now(&Today::default(), gs);
+            match decide(gs, &cfg, now) {
+                Decision::Do(a) => {
+                    assert!(is_allowed(&a.command, &cfg), "{a:?}");
+                    assert!(a.text.contains("EternalLife") && a.text.contains("25 mushrooms"));
+                    true
+                }
+                _ => false,
+            }
+        };
+        assert!(buys(&gs, 25, 1));
+        assert!(!buys(&gs, 24, 1) && !buys(&gs, 25, 0) && !buys(&gs, 0, 1));
+        let change = |f: &dyn Fn(&mut GameState)| {
+            let mut gs = gs.clone();
+            f(&mut gs);
+            buys(&gs, 100, 1)
+        };
+        let offer = |gs: &mut GameState, price, mushrooms| {
+            let item = &mut gs.shops.values_mut().last().unwrap().items[0];
+            (item.price, item.mushroom_price) = (price, mushrooms);
+        };
+        // For mushrooms alone, too much gold, dearer than known, below the floor.
+        assert!(change(&|gs| offer(gs, 0, 25)));
+        assert!(!change(&|gs| offer(gs, 900, 25)));
+        assert!(!change(&|gs| offer(gs, 100, 26)));
+        assert!(!change(&|gs| gs.character.mushrooms = 94));
     }
 
     #[test]

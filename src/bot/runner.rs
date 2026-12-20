@@ -1,6 +1,6 @@
 //! The live loop: pick an action, pause, send it, check what it did.
 
-use super::scrapbook::Cache;
+use super::scrapbook::{Cache, Search};
 use super::wheel::{self, Wheel};
 use super::{
     decide, gold, is_allowed, next_action_with, scrapbook, spares_items, training, Action,
@@ -21,7 +21,17 @@ use sf_api::{
         GameState,
     },
 };
-use std::{collections::HashMap, fs, io::Write, time::Duration};
+use std::{
+    collections::HashMap,
+    fs,
+    future::Future,
+    io::Write,
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
 use tokio::time::{sleep, Instant};
 
 const MAX_SLEEP: Duration = Duration::from_secs(15 * 60);
@@ -41,6 +51,12 @@ pub trait Game {
         Cache::default()
     }
     fn keep_players(&self, _: &Cache) {}
+    /// The right to look up players on this server, see `scrapbook::Search`.
+    fn search(&self) -> Option<Search> {
+        Arc::<tokio::sync::Mutex<_>>::default()
+            .try_lock_owned()
+            .ok()
+    }
     /// Drops the players of this session, so the saved state stays small.
     fn forget_players(&mut self) {}
     /// What is written down about this day.
@@ -77,6 +93,9 @@ impl Game for Player {
         if let Err(e) = players.save(host) {
             log(&format!("could not save the list of players: {e}"));
         }
+    }
+    fn search(&self) -> Option<Search> {
+        scrapbook::search(self.server_url().host_str().unwrap_or("server"))
     }
     fn forget_players(&mut self) {
         Player::forget_players(self);
@@ -122,6 +141,22 @@ pub struct Limits {
     /// Come back with the next timer instead of waiting for it, and give way if
     /// someone else is logged in.
     pub visit: bool,
+    /// What is left of a limit that all characters share.
+    pub budget: Option<Arc<AtomicU32>>,
+}
+impl Limits {
+    fn is_used_up(&self) -> bool {
+        let left = self.budget.as_ref();
+        left.is_some_and(|b| b.load(Ordering::Relaxed) == 0)
+    }
+    /// Takes one action. False if the others took the last one.
+    fn take(&self) -> bool {
+        let less = |n: u32| n.checked_sub(1);
+        self.budget.as_ref().is_none_or(|b| {
+            b.try_update(Ordering::Relaxed, Ordering::Relaxed, less)
+                .is_ok()
+        })
+    }
 }
 
 /// Why a visit ended without an error.
@@ -132,7 +167,6 @@ pub struct Pause {
     pub why: String,
     /// A limit ended the visit, there was more to do.
     pub more: bool,
-    pub actions: u32,
 }
 
 pub fn tomorrow(now: chrono::DateTime<Local>) -> chrono::DateTime<Local> {
@@ -145,7 +179,14 @@ pub fn tomorrow(now: chrono::DateTime<Local>) -> chrono::DateTime<Local> {
 /// For the GUI: what a running bot waits for.
 fn announce(until: chrono::DateTime<Local>, why: &str) {
     if !cfg!(test) {
-        crate::gui::set_waiting(Some((until, why)));
+        let doing = crate::gui::Doing {
+            until: Some(until),
+            why: why.into(),
+            off: false,
+        };
+        if let Ok(id) = WHO.try_with(String::clone) {
+            crate::gui::note_player(&id, Some(doing));
+        }
     }
 }
 
@@ -209,8 +250,23 @@ const VISIT_WAIT: Duration = Duration::from_secs(3 * 60);
 /// About 50,000 lines, one old file is kept.
 const MAX_LOG_BYTES: u64 = 5_000_000;
 
+tokio::task_local! {
+    /// The character that plays in this task.
+    static WHO: String;
+}
+/// Every line that `f` logs carries the name of the character.
+pub async fn as_character<F: Future>(id: &str, f: F) -> F::Output {
+    WHO.scope(id.into(), f).await
+}
+pub fn log_as(id: &str, line: &str) {
+    WHO.sync_scope(id.into(), || log(line));
+}
+
 pub fn log(line: &str) {
-    let line = format!("{} {line}", Local::now().format("%F %T"));
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock();
+    let who = WHO.try_with(|id| format!("<{id}> ")).unwrap_or_default();
+    let line = format!("{} {who}{line}", Local::now().format("%F %T"));
     println!("{line}");
     if cfg!(test) {
         return;
@@ -395,7 +451,10 @@ fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), Str
                 || new.sockets[slot] != old.sockets[slot]
         }
         C::BuyMount { mount } => new.mount == Some(*mount),
-        C::BuyShop { .. } => new.backpack > old.backpack && new.silver < old.silver,
+        C::BuyShop { .. } => {
+            let paid = new.silver < old.silver || new.mushrooms < old.mushrooms;
+            new.backpack > old.backpack && paid
+        }
         C::SellShop { .. } => new.backpack < old.backpack && new.silver > old.silver,
         C::UsePotion { .. }
         | C::Blacksmith {
@@ -521,7 +580,8 @@ pub async fn run_with<G: Game>(
     limits: Limits,
     mem: &mut Memory,
 ) -> anyhow::Result<Pause> {
-    let end = run_with_until_done(s, cfg, limits, mem).await;
+    let mut search = None;
+    let end = run_with_until_done(s, cfg, limits, mem, &mut search).await;
     // However it ended, what was looked up last is kept.
     if let Some(players) = mem
         .players
@@ -538,6 +598,7 @@ async fn run_with_until_done<G: Game>(
     cfg: &Config,
     limits: Limits,
     mem: &mut Memory,
+    search: &mut Option<Search>,
 ) -> anyhow::Result<Pause> {
     let mut on_disk = cfg.clone();
     let mut broken = false;
@@ -559,11 +620,10 @@ async fn run_with_until_done<G: Game>(
     mem.good = None;
 
     loop {
-        if limits.max_actions.is_some_and(|m| actions >= m) {
+        if limits.max_actions.is_some_and(|m| actions >= m) || limits.is_used_up() {
             log("Action limit reached");
             return Ok(Pause {
                 more: true,
-                actions,
                 ..Pause::default()
             });
         }
@@ -571,7 +631,6 @@ async fn run_with_until_done<G: Game>(
             log("Time limit reached");
             return Ok(Pause {
                 more: true,
-                actions,
                 ..Pause::default()
             });
         }
@@ -634,7 +693,23 @@ async fn run_with_until_done<G: Game>(
         if mem.today != before {
             s.keep_today(&mem.today);
         }
-        if mem.players.is_none() && cfg.play.scrapbook && gs.character.level >= scrapbook::LEVEL {
+        let fills = cfg.play.scrapbook && gs.character.level >= scrapbook::LEVEL;
+        let enough = scrapbook::enough(&cfg.play);
+        let searches = fills && mem.good.is_none_or(|(n, _)| n < enough);
+        if searches && search.is_none() {
+            *search = s.search();
+            if let Some(asked) = search {
+                // The one before may have added something.
+                mem.players = None;
+                mem.good = None;
+                mem.lookups = asked.lookups.clone();
+                mem.no_lookups_until = asked.no_lookups_until;
+            }
+        } else if !searches && mem.players_unsaved.is_none() {
+            *search = None;
+        }
+        mem.search_taken = searches && search.is_none();
+        if mem.players.is_none() && fills {
             mem.players = Some(s.players());
         }
         // Enough good opponents end the search, so count them now and then.
@@ -649,7 +724,6 @@ async fn run_with_until_done<G: Game>(
             return Ok(Pause {
                 until: Some(tomorrow(now)),
                 why: "the actions for today are used up".into(),
-                actions,
                 more: false,
             });
         }
@@ -672,7 +746,6 @@ async fn run_with_until_done<G: Game>(
                 log(&format!("Nothing due: {why}"));
                 return Ok(Pause {
                     why: why.clone(),
-                    actions,
                     ..Pause::default()
                 });
             }
@@ -708,6 +781,9 @@ async fn run_with_until_done<G: Game>(
                     mem.disabled.insert(module);
                     continue;
                 }
+                if !limits.take() {
+                    continue;
+                }
                 let cost = mushrooms::price(&command);
                 if let Some((what, cost)) = cost {
                     mem.today.book(what, cost);
@@ -737,7 +813,8 @@ async fn run_with_until_done<G: Game>(
                         error_row = 0;
                         remember(mem, &command);
                         if let Some(players) = &mut mem.players {
-                            if players.learn(&command, gs, Local::now()) {
+                            let new = players.learn(&command, gs, Local::now());
+                            if new && search.is_some() {
                                 mem.players_unsaved.get_or_insert(now);
                             }
                         }
@@ -779,12 +856,19 @@ async fn run_with_until_done<G: Game>(
                                 if let Some(players) = &mut mem.players {
                                     players.forget(ident);
                                     players.players.remove(ident);
-                                    mem.players_unsaved.get_or_insert(now);
+                                    if search.is_some() {
+                                        mem.players_unsaved.get_or_insert(now);
+                                    }
                                 }
                                 mem.hunted.insert(ident.clone());
                                 mem.not_again.insert(ident.clone());
                             }
-                            _ => mem.no_lookups_until = Some(now + BUSY),
+                            _ => {
+                                mem.no_lookups_until = Some(now + BUSY);
+                                if let Some(asked) = search {
+                                    asked.no_lookups_until = mem.no_lookups_until;
+                                }
+                            }
                         }
                     }
                     Err(e) => {
@@ -811,6 +895,9 @@ async fn run_with_until_done<G: Game>(
                     let hour = now - chrono::Duration::hours(1);
                     mem.lookups.retain(|t| *t > hour);
                     mem.lookups.push_back(now);
+                    if let Some(asked) = search {
+                        asked.lookups.clone_from(&mem.lookups);
+                    }
                     if let Some((_, n)) = &mut mem.good {
                         *n += 1;
                     }
@@ -825,10 +912,7 @@ async fn run_with_until_done<G: Game>(
                     }
                     if limits.once && !is_lookup(&command) {
                         log("Step done");
-                        return Ok(Pause {
-                            actions,
-                            ..Pause::default()
-                        });
+                        return Ok(Pause { ..Pause::default() });
                     }
                 }
             }
@@ -843,7 +927,6 @@ async fn run_with_until_done<G: Game>(
                     return Ok(Pause {
                         until: Some(t),
                         why,
-                        actions,
                         more: false,
                     });
                 }
@@ -858,7 +941,6 @@ async fn run_with_until_done<G: Game>(
                     log(&format!("Nothing due: {why}"));
                     return Ok(Pause {
                         why,
-                        actions,
                         ..Pause::default()
                     });
                 }

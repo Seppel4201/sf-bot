@@ -23,7 +23,7 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     fs,
     path::PathBuf,
-    sync::LazyLock,
+    sync::{Arc, LazyLock, Mutex},
 };
 
 /// The scrapbook is not available before this level.
@@ -260,6 +260,25 @@ pub struct Cache {
     pub players: BTreeMap<String, Seen>,
 }
 
+/// What was asked on one server, by all characters together.
+#[derive(Debug, Default)]
+pub struct Asked {
+    pub lookups: VecDeque<DateTime<Local>>,
+    pub no_lookups_until: Option<DateTime<Local>>,
+}
+/// Only who holds this looks up players and writes the list of the server. So
+/// the limit per hour counts for the server, and nobody overwrites the others.
+pub type Search = tokio::sync::OwnedMutexGuard<Asked>;
+
+/// None while another character has it.
+pub fn search(host: &str) -> Option<Search> {
+    type Servers = BTreeMap<String, Arc<tokio::sync::Mutex<Asked>>>;
+    static ALL: Mutex<Servers> = Mutex::new(Servers::new());
+    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    let server = all.entry(host.into()).or_default().clone();
+    server.try_lock_owned().ok()
+}
+
 /// Players up to this level may be weak enough. The simulation decides.
 pub fn reach(level: u16) -> u16 {
     level + level / 10 + 1
@@ -466,6 +485,9 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             return nothing("the scrapbook is complete");
         }
         _ => {}
+    }
+    if mem.search_taken {
+        return nothing("another character looks up players on this server");
     }
     if mem.no_lookups_until.is_some_and(|t| t > now) {
         return nothing("the server wants a break from looking things up");
