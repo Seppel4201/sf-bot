@@ -22,7 +22,7 @@ const MIN_SILVER_FOR_WELL: u64 = 1_000;
 const HEALING: Duration = Duration::hours(24);
 /// From the publisher's FAQ (57-legendary-dungeon). The game state itself does
 /// not contain a requirement.
-const MIN_LEVEL: u16 = 50;
+pub const MIN_LEVEL: u16 = 50;
 
 #[derive(Debug, PartialEq)]
 pub enum Move {

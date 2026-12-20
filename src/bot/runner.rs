@@ -649,6 +649,9 @@ async fn run_with_until_done<G: Game>(
     // The state of the last visit is old.
     let mut refresh = limits.visit;
     mem.target = limits.target.clone();
+    if limits.visit {
+        mem.retry_events(Local::now());
+    }
     // Another character of this server may have added something.
     mem.players = None;
     mem.good = None;
@@ -806,7 +809,7 @@ async fn run_with_until_done<G: Game>(
                     log(&format!(
                         "{module:?} is off for this run, item protection: {text}"
                     ));
-                    mem.disabled.insert(module);
+                    mem.switch_off(module, now);
                     continue;
                 }
                 if last
@@ -816,7 +819,7 @@ async fn run_with_until_done<G: Game>(
                     log(&format!(
                         "{module:?} repeats itself without effect, off: {text}"
                     ));
-                    mem.disabled.insert(module);
+                    mem.switch_off(module, now);
                     continue;
                 }
                 if !limits.take() {
@@ -918,7 +921,7 @@ async fn run_with_until_done<G: Game>(
                         mem.refused.push(command.clone());
                         if *n >= 2 {
                             log(&format!("{module:?} is off for this run"));
-                            mem.disabled.insert(module);
+                            mem.switch_off(module, now);
                         }
                         if limits.visit && is_conflict(&e) {
                             return Err(Problem::Conflict.into());
@@ -965,7 +968,7 @@ async fn run_with_until_done<G: Game>(
             }
             (Some(module), Decision::Halt(why)) => {
                 log(&format!("{module:?} stops, unknown state: {why}"));
-                mem.disabled.insert(module);
+                mem.switch_off(module, now);
             }
             (_, Decision::WaitUntil(t, why)) => {
                 let wait = (t - Local::now()).to_std().unwrap_or_default();

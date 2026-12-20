@@ -263,7 +263,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
             "silver": c.silver, "mushrooms": c.mushrooms, "saved": k.saved,
             "server": k.id.split_once('_').map(|(host, _)| host),
             "account": file.account, "settings": file.settings, "mushrooms_paid": file.mushrooms,
-            "tavern": tavern(&k.gs),
+            "tavern": tavern(&k.gs), "events": events_of(&k.gs, &file.settings),
         }));
     }
     let mut presets = serde_json::Map::new();
@@ -345,6 +345,27 @@ fn tavern(gs: &GameState) -> Value {
         "thirst": t.thirst_for_adventure_sec,
         "beer": t.beer_drunk, "beer_max": t.beer_max, "busy": now,
     })
+}
+
+/// The state on disk, without a login.
+pub fn saved_state(id: &str) -> Option<GameState> {
+    let raw = fs::read_to_string(format!("state/{id}.json")).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+/// The running events a character could play, and if they are switched on.
+fn events_of(gs: &GameState, play: &Settings) -> Value {
+    let level = gs.character.level;
+    let list = bot::events::running(gs, Local::now()).into_iter();
+    let list =
+        list.filter(|(m, _)| *m != bot::Module::Legendary || level >= bot::legendary::MIN_LEVEL);
+    let on = |m| match m {
+        bot::Module::Legendary => play.legendary,
+        bot::Module::Hellevator => play.hellevator,
+        _ => play.world_boss,
+    };
+    list.map(|(m, _)| json!({"module": format!("{m:?}"), "on": on(m)}))
+        .collect()
 }
 
 fn today(k: &Known) -> Today {
@@ -1141,6 +1162,26 @@ mod tests {
             busy_until: now,
         };
         assert_eq!(length(&gs), 3 * 3600);
+    }
+
+    #[test]
+    fn tells_who_misses_an_event() {
+        let (mut gs, now) = (bot::tests::state(), Local::now());
+        let hours = chrono::Duration::hours;
+        gs.legendary_dungeon.start = Some(now - hours(1));
+        gs.legendary_dungeon.end = Some(now + hours(9));
+        gs.legendary_dungeon.close = Some(now + hours(30));
+        gs.legendary_dungeon.theme =
+            Some(sf_api::gamestate::legendary_dungeon::LegendaryDungeonEventTheme::LordOfTheThings);
+        gs.character.level = 60;
+        let mut play = Settings::default();
+        for on in [true, false] {
+            play.legendary = on;
+            let want = json!([{"module": "Legendary", "on": on}]);
+            assert_eq!(events_of(&gs, &play), want);
+        }
+        gs.character.level = 12;
+        assert_eq!(events_of(&gs, &play), json!([]));
     }
 
     /// No setting may exist only in a file.

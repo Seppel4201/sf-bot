@@ -4,7 +4,7 @@
 use crate::player::Player;
 use crate::{
     bot::{
-        is_night, night_left,
+        event_waits, is_night, night_left,
         runner::{self, Limits},
         Memory,
     },
@@ -188,6 +188,8 @@ trait World {
     /// The characters and their accounts.
     fn players(&self, cfg: &Config) -> Vec<(String, String)>;
     fn settings(&self, id: &str) -> Option<Config>;
+    /// An event that closes soon has something to do for this character.
+    fn event_waits(&self, id: &str, mem: &Memory) -> bool;
     /// False after a logout.
     fn may_play(&self, cfg: &Config, account: &str) -> bool;
     fn visit(&self, job: Job) -> impl Future<Output = Done> + Send + 'static;
@@ -264,6 +266,12 @@ impl World for Real<'_> {
     fn settings(&self, id: &str) -> Option<Config> {
         current_config(id).ok()
     }
+    fn event_waits(&self, id: &str, mem: &Memory) -> bool {
+        let (Some(cfg), Some(gs)) = (self.settings(id), gui::saved_state(id)) else {
+            return false;
+        };
+        event_waits(&gs, &cfg, mem, Local::now())
+    }
     fn may_play(&self, cfg: &Config, account: &str) -> bool {
         cfg.account(account).is_some() && !login::is_out(account)
     }
@@ -305,17 +313,19 @@ fn doing(until: Option<DateTime<Local>>, why: &str, off: bool) -> Option<gui::Do
     })
 }
 
-/// Who comes next: the one that is due for the longest time.
+/// Who comes next: first those with a running event, then the one that is due for
+/// the longest time.
 fn next<'a>(
     list: &'a [(String, String)],
     turns: &HashMap<String, Turn>,
     now: DateTime<Local>,
+    event: impl Fn(&str, Option<&Turn>) -> bool,
 ) -> Option<&'a (String, String)> {
     let due = |id: &String| turns.get(id).and_then(|t| t.due).unwrap_or(now);
     list.iter()
         .filter(|(id, _)| turns.get(id).is_none_or(|t| !t.off && !t.playing))
         .filter(|(id, _)| due(id) <= now)
-        .min_by_key(|(id, _)| due(id))
+        .min_by_key(|(id, _)| (!event(id, turns.get(id)), due(id)))
 }
 
 /// Starts a task for every character that is due, as many at once as allowed,
@@ -388,7 +398,10 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
             turn.seen = seen;
         }
         let free = visits.len() < cfg.at_once() && Instant::now() >= next_start;
-        if let Some((id, account)) = next(&list, &turns, now).filter(|_| free) {
+        let none = Memory::default();
+        let event = |id: &str, t: Option<&Turn>| world.event_waits(id, t.map_or(&none, |t| &t.mem));
+        let chosen = free.then(|| next(&list, &turns, now, event)).flatten();
+        if let Some((id, account)) = chosen {
             let turn = turns.entry(id.clone()).or_default();
             let today = now.date_naive();
             if turn.mem_day != Some(today) {
@@ -544,6 +557,7 @@ mod tests {
         ids: Vec<&'static str>,
         out: Mutex<Vec<&'static str>>,
         fails: fn(&str) -> Option<anyhow::Error>,
+        events: Vec<&'static str>,
         seen: Arc<Mutex<Seen>>,
     }
     #[derive(Default)]
@@ -564,6 +578,7 @@ mod tests {
                 ids: vec!["s1_a", "s1_b", "s2_c", "s2_d"],
                 out: Mutex::default(),
                 fails: |_| None,
+                events: Vec::new(),
                 seen: Arc::default(),
             }
         }
@@ -586,6 +601,9 @@ mod tests {
         }
         fn settings(&self, _: &str) -> Option<Config> {
             Some(self.cfg.clone())
+        }
+        fn event_waits(&self, id: &str, _: &Memory) -> bool {
+            self.events.contains(&id)
         }
         fn may_play(&self, _: &Config, account: &str) -> bool {
             !self.out.lock().unwrap().contains(&account)
@@ -647,6 +665,16 @@ mod tests {
             let seen = few.seen.lock().unwrap();
             assert_eq!((seen.most, seen.visits.len()), (most, 4), "{parallel} {n}");
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn running_events_do_not_wait_for_a_free_place() {
+        let mut one = Fake::new(true, 1);
+        one.events = vec!["s1_b", "s2_d"];
+        assert!(one.run(2, None).await.is_none());
+        let seen = one.seen.lock().unwrap();
+        let order: Vec<_> = seen.visits.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(order, ["s1_b", "s2_d", "s1_a", "s2_c"]);
     }
 
     #[tokio::test(start_paused = true)]

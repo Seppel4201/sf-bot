@@ -45,6 +45,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .facts strong{display:block;font-size:25px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
 .meter{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}
+.missed{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;font-size:14px}
 .gauge{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin-top:8px;font-size:14px}.gauge .meter,.gauge small{grid-column:1/-1}.gauge small{color:var(--dim)}.gauge.busy .meter i{background:var(--dim)}
 .btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
 .btn.go{background:var(--accent);border-color:var(--accent);color:var(--on)}.btn:not(.go):not(.halt):hover:enabled{border-color:var(--accent)}.btn.halt{background:#b3261e;border-color:#b3261e;color:#fff}
@@ -207,11 +208,17 @@ function now_(){
 // The events that run now, when they end and what the bot does there.
 const EVENT={Legendary:['legendary','Legendary Dungeon'],Hellevator:['hellevator','Hellevator'],WorldBoss:['worldboss','Weltboss']};
 const left_=t=>{const m=Math.max(0,Math.ceil((Date.parse(t)-Date.now())/60000));return m<60?`${m} Min.`:m<2880?`${Math.floor(m/60)} Std. ${m%60} Min.`:`${Math.floor(m/1440)} Tagen ${Math.floor(m%1440/60)} Std.`};
+// Who would miss the event because it is switched off there.
+const EVENT_KEY={Legendary:'legendary',Hellevator:'hellevator',WorldBoss:'world_boss'};
+function missed_(module){
+  const off=S.characters.filter(c=>(c.events||[]).some(e=>e.module===module&&!e.on));if(!off.length)return;
+  const names=off.map(c=>c.name).join(', '),title=EVENT[module][1];
+  return h('div',{className:'missed'},h('span',{},`Ausgeschaltet bei: ${names}`),button('allow_'+module,'Dort einschalten',async()=>{if(await ask(`${title} bei ${names} einschalten?`))saved('characters',{ids:off.map(c=>c.id),settings:{[EVENT_KEY[module]]:true}},'Gespeichert.')},'small'))}
 function running_(){
   if(!(S.events||[]).length)return;
   return[h('h3',{},'Laufende Events'),h('div',{className:'tiles',id:'events'},S.events.map(e=>{const[page_,title]=EVENT[e.module],p=(S.plan||[]).find(p=>p.module===e.module)||{};
     return h('div',{className:'tile'+(p.kind==='nothing'?' off':'')},h('button',{className:'open',id:'event_'+page_,onclick:()=>go(page_)},title),h('span',{className:'dim'},`endet in ${left_(e.end)}`),
-      h('p',{},{do:'Nächster Schritt: ',wait:'Wartet: ',halt:'Angehalten: '}[p.kind]||'Der Bot macht hier nichts: ',p.kind==='wait'?[be(p.text),' ',soon_(p.until)]:be(p.text||'')))}))]}
+      h('p',{},{do:'Nächster Schritt: ',wait:'Wartet: ',halt:'Angehalten: '}[p.kind]||'Der Bot macht hier nichts: ',p.kind==='wait'?[be(p.text),' ',soon_(p.until)]:be(p.text||'')),missed_(e.module))}))]}
 // The last real step of a character, without time and number.
 const lastStep=id=>{const l=S.log.find(x=>tag_(x)===id&&/\[\d+\]/.test(x));return l&&beLog(untag(l)).replace(/^\S+ \S+ \[\d+\] [^:]+: /,'')};
 // The thirst for adventure and the quest, expedition or city guard, each with a bar.
