@@ -13,6 +13,7 @@ pub mod mount;
 pub mod pets;
 pub mod rewards;
 pub mod runner;
+pub mod runs;
 pub mod scrapbook;
 pub mod shop;
 pub mod tavern;
@@ -170,6 +171,8 @@ pub struct Memory {
     /// Deliveries that were claimed in this run.
     pub claimed: HashSet<i64>,
     pub today: Today,
+    /// What earlier runs in the Legendary Dungeon taught. None: not looked yet.
+    pub learned: Option<runs::Learned>,
     /// Why an area did not fight, so the log says it only once.
     pub said: HashMap<Module, String>,
 }
@@ -276,7 +279,7 @@ pub fn decide(
         Module::Toilet => witch::toilet(gs, cfg, mem),
         Module::Hellevator => events::hellevator(gs, cfg, mem, now),
         Module::WorldBoss => events::world_boss(gs, cfg, mem, now),
-        Module::Legendary => legendary::decide(gs, cfg, now),
+        Module::Legendary => legendary::decide(gs, cfg, mem, now),
         Module::Pets => pets::decide(gs, cfg, mem, now),
         Module::Guild => guild::decide(gs, cfg, mem, now),
         Module::Fortress => fortress::decide(gs, cfg, mem, now),

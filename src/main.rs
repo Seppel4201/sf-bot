@@ -270,7 +270,7 @@ async fn dungeon(cfg: &Config) -> Result<()> {
         let host = host(&s);
         let gs = update(&mut s).await?;
         let ld = &gs.legendary_dungeon;
-        let ctx = bot::legendary::Ctx::new(gs, cfg);
+        let ctx = bot::legendary::Ctx::new(gs, cfg, None);
         let plan = bot::legendary::plan(&ld.status(), &ctx);
         println!("{}", headline(&host, gs));
         println!("  theme {:?}, new runs until {:?}", ld.theme, ld.end);

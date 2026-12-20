@@ -337,6 +337,15 @@ pub enum GemWish {
 }
 
 /// Which pet of a habitat gets the fruits.
+/// How the bot chooses in the Legendary Dungeon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DungeonStyle {
+    Fixed,
+    /// The fixed rules, corrected by what earlier runs showed.
+    Stats,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PetFocus {
@@ -755,6 +764,7 @@ pub struct Settings {
     pub legendary: bool,
     /// Below this share of hit points the bot runs from monsters.
     pub legendary_min_hp: u8,
+    pub legendary_style: DungeonStyle,
 }
 
 /// The main switches. "Everything on" in the GUI means these.
@@ -1092,6 +1102,7 @@ impl Default for Settings {
             world_boss_reserve: 10,
             legendary: true,
             legendary_min_hp: 40,
+            legendary_style: DungeonStyle::Fixed,
         }
     }
 }

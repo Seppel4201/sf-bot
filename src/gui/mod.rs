@@ -483,6 +483,17 @@ fn would_do(gs: &GameState, cfg: &Config, key: &str) -> Result<bot::Decision> {
     Ok(d)
 }
 
+/// All lives in the Legendary Dungeon and what can be learned from them.
+async fn runs(Query(q): Query<HashMap<String, String>>) -> Answer {
+    let ids = bot::runs::known();
+    let me = q
+        .get("character")
+        .filter(|id| ids.contains(id))
+        .ok_or_else(|| fail(StatusCode::BAD_REQUEST, "unknown character"))?;
+    let books = bot::runs::library(ids.clone());
+    Ok(Json(bot::runs::report(&books, me)))
+}
+
 /// How full the scrapbook is and who has missing items.
 async fn scrapbook(Query(q): Query<HashMap<String, String>>) -> Answer {
     let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
@@ -911,6 +922,7 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/search.js", get(|| async { script(SEARCH) }))
         .route("/api/status", get(status))
         .route("/api/scrapbook", get(scrapbook))
+        .route("/api/runs", get(runs))
         .route("/api/config", post(set_config))
         .route("/api/login", post(log_in))
         .route("/api/logout", post(log_out))
