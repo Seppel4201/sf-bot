@@ -48,6 +48,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .lines{grid-column:1/-1;margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:13px;display:grid;gap:3px}.lines>div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px}.lines dt{color:var(--dim)}.lines dd{margin:0;overflow-wrap:anywhere}.tick{font-variant-numeric:tabular-nums}
 #crowd .tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));align-items:start}
 .acc{display:flex;gap:12px;align-items:center;cursor:pointer}.acc h3{flex:1;margin:14px 0 6px;overflow-wrap:anywhere}.onoff{display:flex;gap:10px;align-items:center}
+.news{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font:inherit;font-size:13px}
 .missed{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;font-size:14px}
 .gauge{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin-top:8px;font-size:14px}.gauge .meter,.gauge small{grid-column:1/-1}.gauge small{color:var(--dim)}.gauge.busy .meter i{background:var(--dim)}
 .btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
@@ -190,6 +191,21 @@ window.closing=async()=>{
 let timer;const say=t=>{msg.textContent=tr(t);clearTimeout(timer);timer=setTimeout(()=>msg.textContent='',6000)};
 
 const who_=()=>S.state?C().name:'deinem Charakter';
+// A newer version: nothing happens without a click.
+function update_(){
+  const u=S.update;if(!u)return;
+  const busy=u.step==='loading';
+  return h('div',{className:'note',id:'update'},h('b',{},u.step==='ready'?`Version ${u.version} ist installiert.`:`Update verfügbar: Version ${u.version}`),
+    u.notes&&h('details',{},h('summary',{},'Was ist neu?'),h('pre',{className:'news'},u.notes)),
+    h('div',{className:'tools'},u.step==='ready'?button('updRestart','Neu starten',()=>restart_(),'go'):u.can_install?button('updInstall',busy?'Wird geladen …':'Jetzt aktualisieren',install_,'go',busy):h('span',{className:'dim'},'Für diesen Computer gibt es keine fertige Datei.'),
+      u.page&&h('a',{href:u.page,target:'_blank',rel:'noreferrer'},'Auf GitHub ansehen')))}
+async function install_(){
+  if(!await ask(`Version ${S.update.version} von GitHub laden und einbauen? Die jetzige Version bleibt als Datei mit „.old“ im Namen daneben liegen.`))return;
+  const done=send('update/install');setTimeout(()=>load(true),300);const ok=await done;await load(true);if(ok)await restart_()}
+async function restart_(){
+  if(!await ask(S.running!=null?'Das Update ist eingebaut. Jetzt neu starten? Der Bot macht seinen Schritt fertig und spielt danach weiter.':'Das Update ist eingebaut. Jetzt neu starten?'))return;
+  if(await send('update/restart'))say('Startet neu …')}
+async function lookUpdate(){const r=await send('update/check');if(r){await load(true);say(r.found?'Es gibt eine neue Version.':'Du hast die neueste Version.')}}
 // Who plays is saved with each character, a rest with the account. The bot notices both.
 const plays=c=>!!c.settings.autoplay;
 const team=()=>{const ids=S.characters.filter(plays).map(c=>c.id);return ids.length?ids:S.id?[S.id]:[]};
@@ -299,7 +315,7 @@ async function startBot(account){
   if(await send('start',{characters:[]})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
-  return[now_(),crowd(),running_(),h('div',{className:'tools'},
+  return[update_(),now_(),crowd(),running_(),h('div',{className:'tools'},
     S.running==null?button('go','Bot starten',()=>startBot(),'go big',!S.state||isOut()&&!S.characters.some(canPlay))
      :button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt big'),
     button('fresh','Spielstand holen',fetchNow,'',S.running!=null)),
@@ -648,7 +664,7 @@ min_delay_secs:['Kürzeste Pause (Sekunden)','Zwischen zwei Aktionen, mindestens
 sleep_from_hour:['Nachtpause ab (Uhr)','','int',{min:0,max:23}],sleep_to_hour:['Nachtpause bis (Uhr)','Gleiche Zeit heißt keine Pause','int',{min:0,max:23}],
 daemon_check_minutes:['Nachsehen spätestens alle (Minuten)','Früher, sobald etwas fertig ist, aber nie öfter als alle 5 Minuten','int',{min:10,max:240}],
 parallel:['Charaktere gleichzeitig spielen','Aus heißt: einer nach dem anderen','bool'],max_parallel:['Höchstens gleichzeitig','0 heißt alle','int',{min:0,max:100}],
-gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,max:65535}]};
+update_check:['Nach Updates suchen','Fragt alle paar Stunden bei GitHub nach. Eingebaut wird nur, was du anklickst','bool'],gui_port:['Port der GUI','Gilt ab dem nächsten Start der GUI','int',{min:1024,max:65535}]};
 // What may cost mushrooms. Belongs to one character and is never copied.
 const N=(t,d,max=100)=>[t,d,'int',{min:0,max}];
 const MUSH={
@@ -819,15 +835,15 @@ const controlPage=(id,info,top)=>()=>{
      saved('characters',{ids:[c.id],settings:mine},'Gespeichert.')},'go'),
     button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill({...presetOf(c.class),autoplay:c.settings.autoplay});say('Preset eingetragen. Noch speichern.')}),unsaved()),
    more_(f),h('h3',{},'Aktueller Stand'),id==='scrapbook'?info():live('info',info)]};
-const GLOBAL=[['Mehrere Charaktere',['parallel','max_parallel']],['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['server','gui_port']]];
+const GLOBAL=[['Mehrere Charaktere',['parallel','max_parallel']],['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['update_check','server','gui_port']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
-  return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live_(),
+  return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live('update',update_),live_(),
    parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!parts.every(([,f])=>f.ok()))return;
      const out=diff(Object.assign({},...parts.map(([,f])=>f.read())),S.config);
      if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
-     saved('config',out,'Gespeichert.')},'go'),unsaved())]}
+     saved('config',out,'Gespeichert.')},'go'),button('lookUpdate','Jetzt nach Updates suchen',lookUpdate),unsaved())]}
 const idOf=a=>a.type==='local'?a.name+'@'+a.server:a.name;
 function accounts(){
   const off=S.running!=null,on={oninput:()=>dirty=true,disabled:off},list=S.config.accounts;

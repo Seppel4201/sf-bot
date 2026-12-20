@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::{bail, ensure, Context, Result};
 use axum::{
-    extract::{Query, Request},
+    extract::{Path, Query, Request},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
@@ -55,9 +55,42 @@ pub fn lock_run() -> Result<fs::File> {
         bail!("another run is already active");
     }
     fs::write(PLAYERS, "{}")?;
+    let _ = fs::remove_file(DAEMON);
     // A stop request for an earlier run does not count.
     let _ = fs::remove_file(STOP);
     Ok(f)
+}
+
+/// Exists while everybody who is switched on plays.
+const DAEMON: &str = "logs/run.daemon";
+/// The bot was stopped for an update and goes on after it.
+const RESUME: &str = "logs/run.resume";
+
+pub fn note_daemon() {
+    let _ = fs::write(DAEMON, "");
+}
+/// Not a single step by hand.
+pub fn plays_by_itself() -> bool {
+    is_running() && std::path::Path::new(DAEMON).exists()
+}
+pub fn resume_later() {
+    let _ = fs::write(RESUME, "");
+}
+pub async fn resume() {
+    let wanted = fs::remove_file(RESUME).is_ok();
+    // A start by hand after a failed restart is no promise to play.
+    if !wanted || std::env::var_os(crate::update::RESTART).is_none() {
+        return;
+    }
+    let all = Start {
+        characters: Vec::new(),
+        only: None,
+        once: false,
+        target: None,
+    };
+    if let Err((_, e)) = start(Json(all)).await {
+        startup::note(&format!("the bot does not go on: {e}"));
+    }
 }
 
 /// What a character of the active run does right now.
@@ -178,17 +211,14 @@ async fn window(Json(w): Json<Wish>) -> Answer {
     Ok(Json(json!({ "window": wish(w) })))
 }
 
-#[cfg(feature = "window")]
 pub fn is_running() -> bool {
     running().is_some()
 }
-#[cfg(feature = "window")]
 pub fn ask_to_stop() {
     if is_running() {
         let _ = fs::write(STOP, "");
     }
 }
-#[cfg(feature = "window")]
 /// The bot finishes its step and saves before it ends.
 pub fn stop_and_wait(longest: std::time::Duration) {
     ask_to_stop();
@@ -280,7 +310,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         );
     }
     let mut out = json!({
-        "version": startup::version(),
+        "version": startup::version(), "update": crate::update::view(),
         "experimental": settings::EXPERIMENTAL, "areas": settings::AREAS,
         "dungeons": settings::dungeon_keys(),
         "running": running(), "logins": login::all(),
@@ -747,7 +777,7 @@ async fn set_config(Json(new): Json<serde_json::Map<String, Value>>) -> Answer {
 }
 
 fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String> {
-    const EDITABLE: [&str; 11] = [
+    const EDITABLE: [&str; 12] = [
         "server",
         "min_delay_secs",
         "max_delay_secs",
@@ -756,6 +786,7 @@ fn edit_config(raw: &str, new: &serde_json::Map<String, Value>) -> Result<String
         "limit_actions",
         "limit_minutes",
         "gui_port",
+        "update_check",
         "daemon_check_minutes",
         "parallel",
         "max_parallel",
@@ -1084,6 +1115,21 @@ async fn stop() -> Answer {
     Ok(Json(json!({})))
 }
 
+/// `check`, `install` and `restart`, each after a click.
+async fn update(Path(step): Path<String>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_GATEWAY, format!("{e:#}"));
+    match step.as_str() {
+        "check" => {
+            let found = crate::update::check().await.map_err(bad)?;
+            return Ok(Json(json!({ "found": found })));
+        }
+        "install" => crate::update::install().await.map_err(bad)?,
+        "restart" => crate::update::restart().map_err(bad)?,
+        _ => return Err(fail(StatusCode::NOT_FOUND, "unknown step")),
+    }
+    Ok(Json(json!({})))
+}
+
 const GUI_LOCK: &str = "logs/gui.lock";
 const GUI_ADDRESS: &str = "logs/gui.address";
 const GUI_VERSION: &str = "logs/gui.version";
@@ -1117,6 +1163,13 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .write(true)
         .truncate(false)
         .open(GUI_LOCK)?;
+    // After an update the old program needs a moment to end.
+    if std::env::var_os(crate::update::RESTART).is_some() {
+        let start = std::time::Instant::now();
+        while lock.try_lock().is_err() && start.elapsed() < std::time::Duration::from_secs(20) {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
     if lock.try_lock().is_err() {
         // Otherwise a new download would show the old program without a word.
         if fs::read_to_string(GUI_VERSION).unwrap_or_default() != version {
@@ -1143,6 +1196,7 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/stop", post(stop))
         .route("/api/refresh", post(refresh))
         .route("/api/window", post(window))
+        .route("/api/update/{step}", post(update))
         .layer(middleware::from_fn(guard))
         // A new version must never show the page of the old one.
         .layer(middleware::map_response(|mut r: Response| async {
@@ -1235,6 +1289,7 @@ pub async fn serve(port: Option<u16>, open_browser: bool) -> Result<()> {
             println!("Could not open the browser ({e}), please open the address yourself.");
         }
     }
+    tokio::spawn(crate::update::watch());
     server.serve().await
 }
 

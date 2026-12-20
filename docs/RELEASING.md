@@ -5,6 +5,9 @@
 3. `.github/workflows/release.yml` tests and builds for Windows, macOS (both kinds of processors) and Linux, starts each
    program once with `--version` and `--self-test`, and makes a release with `SHA256SUMS.txt`.
 
+The updater in the program looks for these releases. It needs the tag `vX.Y.Z` with a higher number than the program
+has, the file names of `release.yml` and `SHA256SUMS.txt`. Drafts and pre-releases are not offered.
+
 If a build fails, no release is made. Fix it and use the next number, tags are never moved.
 
 ## Signing for Windows

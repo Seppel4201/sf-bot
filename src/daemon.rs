@@ -122,6 +122,9 @@ pub fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
 /// Runs until it is stopped. Ends by itself only when no character is left.
 pub async fn run(only: &[String], limits: Limits) -> Result<()> {
     let _lock = gui::lock_run()?;
+    if only.is_empty() {
+        gui::note_daemon();
+    }
     runner::log("Daemon started");
     let world = Real {
         only,

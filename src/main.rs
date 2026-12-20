@@ -17,6 +17,7 @@ mod profiles;
 mod settings;
 mod startup;
 mod today;
+mod update;
 #[cfg(all(windows, target_env = "gnu", feature = "window"))]
 mod webview2;
 #[cfg(feature = "window")]

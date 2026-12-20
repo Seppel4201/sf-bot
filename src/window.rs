@@ -179,6 +179,7 @@ pub fn run() -> Result<()> {
     };
     let url = server.url.clone();
     rt.spawn(server.serve());
+    rt.spawn(crate::update::watch());
 
     let events = EventLoopBuilder::<Wish>::with_user_event().build();
     let proxy = events.create_proxy();
