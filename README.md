@@ -125,6 +125,9 @@ all characters at the same time, each in its own session. `parallel = false` pla
 character stays off until the next start. The others go on. Only one character per server looks up players for
 the scrapbook, and its limit per hour counts for the whole server.
 
+Each character (`autoplay`) and each account (`paused_accounts` in `config.toml`) has a switch on the overview.
+They work while the bot runs and stay as they are after a restart. A pause lets the step under way finish.
+
 Nothing starts with the computer by itself. Examples for macOS, Windows and Linux are in
 [autostart](autostart/README.md).
 

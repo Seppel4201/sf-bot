@@ -1461,8 +1461,12 @@ impl Store {
         s.check()?;
         for id in ids {
             let file = match self.character(id)? {
+                // Who plays is no matter of taste, so a copy never starts anybody.
                 Some(f) => CharacterFile {
-                    settings: s.clone(),
+                    settings: Settings {
+                        autoplay: f.settings.autoplay,
+                        ..s.clone()
+                    },
                     ..f
                 },
                 None => CharacterFile::new(account, s.clone()),
@@ -1583,13 +1587,19 @@ pub mod tests {
         };
         let mut b = store.character("b").unwrap().unwrap();
         b.mushrooms.beer = 3;
+        b.settings.autoplay = true;
         store.save_character("b", &b).unwrap();
         store.apply(&["b".into(), "new".into()], "one", &s).unwrap();
         let b = store.character("b").unwrap().unwrap();
         // Mushrooms are never part of a copy, in either direction.
         let new = store.character("new").unwrap().unwrap();
         assert_eq!((b.mushrooms.beer, new.mushrooms.beer), (3, 0));
-        assert_eq!((b.account.as_str(), &b.settings), ("two", &s));
+        assert!(b.settings.autoplay);
+        let copied = Settings {
+            autoplay: false,
+            ..b.settings.clone()
+        };
+        assert_eq!((b.account.as_str(), &copied), ("two", &s));
         assert_eq!(store.character("new").unwrap().unwrap().account, "one");
         assert_ne!(store.character("a").unwrap().unwrap().settings, s);
         fs::remove_dir_all(&store.root).unwrap();

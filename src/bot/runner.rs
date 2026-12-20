@@ -36,7 +36,7 @@ use std::{
     future::Future,
     io::Write,
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -168,6 +168,8 @@ pub struct Limits {
     pub visit: bool,
     /// What is left of a limit that all characters share.
     pub budget: Option<Arc<AtomicU32>>,
+    /// Set when the user pauses this character: no new step, but nothing is cut off.
+    pub leave: Arc<AtomicBool>,
 }
 impl Limits {
     fn is_used_up(&self) -> bool {
@@ -660,6 +662,12 @@ async fn run_with_until_done<G: Game>(
     loop {
         if limits.max_actions.is_some_and(|m| actions >= m) || limits.is_used_up() {
             log("Action limit reached");
+            return Ok(Pause {
+                more: true,
+                ..Pause::default()
+            });
+        }
+        if limits.leave.load(Ordering::Relaxed) {
             return Ok(Pause {
                 more: true,
                 ..Pause::default()
@@ -1184,6 +1192,15 @@ mod tests {
         run(&mut g, &live(), limits).await.unwrap();
         assert_eq!(g.sent.last(), Some(&Command::HallOfFamePage { page: 0 }));
         assert_eq!(g.kept.get(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pause_ends_the_visit_before_the_next_step() {
+        let mut g = Fake::new();
+        let l = limits(10, 10);
+        l.leave.store(true, Ordering::Relaxed);
+        assert!(run(&mut g, &live(), l).await.is_ok());
+        assert!(g.sent.is_empty());
     }
 
     fn is_training(c: &Command) -> bool {

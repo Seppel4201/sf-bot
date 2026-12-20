@@ -19,7 +19,7 @@ use std::{
     collections::HashMap,
     future::Future,
     sync::{
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Arc, Mutex,
     },
     time::Duration as StdDuration,
@@ -48,6 +48,8 @@ struct Turn {
     account: String,
     /// A task plays it right now.
     playing: bool,
+    /// Tells the visit to end after its step.
+    leave: Arc<AtomicBool>,
     due: Option<DateTime<Local>>,
     fails: u32,
     off: bool,
@@ -93,8 +95,9 @@ fn jitter() -> Duration {
     Duration::seconds(fastrand::i64(0..=180))
 }
 
-/// The named characters, or all with "autoplay" on, if their account is set up.
-fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
+/// The named characters, or all with "autoplay" on, if their account is set up
+/// and not paused.
+pub fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
     let (store, out) = (Store::new("."), login::all());
     let mut list: Vec<_> = gui::known()
         .into_iter()
@@ -103,6 +106,7 @@ fn players(cfg: &Config, only: &[String]) -> Vec<(String, String)> {
             let file = store.character(&k.id).ok()??;
             let chosen = (!only.is_empty() || file.settings.autoplay)
                 && cfg.account(&file.account).is_some()
+                && !cfg.is_paused(&file.account)
                 && !out
                     .get(&file.account)
                     .is_some_and(|s| s.state == login::State::Out);
@@ -176,6 +180,7 @@ struct Job {
     mem: Memory,
     /// What is left of the limit for all characters.
     budget: Option<Arc<AtomicU32>>,
+    leave: Arc<AtomicBool>,
 }
 struct Done {
     mem: Memory,
@@ -190,6 +195,9 @@ trait World {
     fn settings(&self, id: &str) -> Option<Config>;
     /// An event that closes soon has something to do for this character.
     fn event_waits(&self, id: &str, mem: &Memory) -> bool;
+    /// The user switched off this character or its account. Not if the file is
+    /// just unreadable, because a pause also forgets why a character was stopped.
+    fn is_paused(&self, cfg: &Config, id: &str, account: &str) -> bool;
     /// False after a logout.
     fn may_play(&self, cfg: &Config, account: &str) -> bool;
     fn visit(&self, job: Job) -> impl Future<Output = Done> + Send + 'static;
@@ -272,6 +280,13 @@ impl World for Real<'_> {
         };
         event_waits(&gs, &cfg, mem, Local::now())
     }
+    fn is_paused(&self, cfg: &Config, id: &str, account: &str) -> bool {
+        let by_itself = || match Store::new(".").character(id) {
+            Ok(Some(file)) => file.settings.autoplay,
+            _ => true,
+        };
+        cfg.is_paused(account) || (self.only.is_empty() && !by_itself())
+    }
     fn may_play(&self, cfg: &Config, account: &str) -> bool {
         cfg.account(account).is_some() && !login::is_out(account)
     }
@@ -297,6 +312,7 @@ async fn visit_with(pool: &Shared, job: &mut Job) -> Result<runner::Pause> {
         max_actions: Some(MAX_ACTIONS),
         visit: true,
         budget: job.budget.clone(),
+        leave: job.leave.clone(),
         ..Limits::default()
     };
     let pause = runner::run_with(&mut s, &current_config(want)?, limits, &mut job.mem).await?;
@@ -366,6 +382,17 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
             }
             stays
         });
+        // A pause waits for the step that is under way.
+        turns.retain(|id, turn| {
+            let paused = world.is_paused(&cfg, id, &turn.account);
+            turn.leave.store(paused, Ordering::Relaxed);
+            let stays = !paused || turn.playing;
+            if !stays {
+                runner::log_as(id, "Paused");
+                gui::note_player(id, None);
+            }
+            stays
+        });
         let list = world.players(&cfg);
         if used_up() {
             // The others finish their step.
@@ -418,6 +445,7 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
                 cfg: cfg.clone(),
                 mem: std::mem::take(&mut turn.mem),
                 budget: budget.clone(),
+                leave: turn.leave.clone(),
             };
             let work = world.visit(job);
             let name = id.clone();
@@ -558,6 +586,7 @@ mod tests {
         out: Mutex<Vec<&'static str>>,
         fails: fn(&str) -> Option<anyhow::Error>,
         events: Vec<&'static str>,
+        paused: Mutex<Vec<&'static str>>,
         seen: Arc<Mutex<Seen>>,
     }
     #[derive(Default)]
@@ -579,6 +608,7 @@ mod tests {
                 out: Mutex::default(),
                 fails: |_| None,
                 events: Vec::new(),
+                paused: Mutex::default(),
                 seen: Arc::default(),
             }
         }
@@ -597,13 +627,17 @@ mod tests {
         }
         fn players(&self, cfg: &Config) -> Vec<(String, String)> {
             let all = self.ids.iter().map(|id| (id.to_string(), id.to_string()));
-            all.filter(|(_, a)| self.may_play(cfg, a)).collect()
+            all.filter(|(id, a)| self.may_play(cfg, a) && !self.is_paused(cfg, id, a))
+                .collect()
         }
         fn settings(&self, _: &str) -> Option<Config> {
             Some(self.cfg.clone())
         }
         fn event_waits(&self, id: &str, _: &Memory) -> bool {
             self.events.contains(&id)
+        }
+        fn is_paused(&self, _: &Config, id: &str, _: &str) -> bool {
+            self.paused.lock().unwrap().contains(&id)
         }
         fn may_play(&self, _: &Config, account: &str) -> bool {
             !self.out.lock().unwrap().contains(&account)
@@ -715,6 +749,33 @@ mod tests {
         // Its visit was cut off, the others came to their end.
         assert_eq!(seen.now, ["s1_a"]);
         assert_eq!(seen.visits.len(), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_pause_lets_the_step_end_and_the_others_play() {
+        let world = Fake::new(true, 0);
+        let user = async {
+            tokio::time::sleep(StdDuration::from_secs(1)).await;
+            world.paused.lock().unwrap().push("s1_a");
+            tokio::time::sleep(StdDuration::from_secs(59)).await;
+            // Its visit came to its end and no other one began.
+            assert!(world.seen.lock().unwrap().now.is_empty());
+            assert_eq!(world.visits("s1_a"), 1);
+            world.paused.lock().unwrap().clear();
+        };
+        let (end, ()) = tokio::join!(world.run(2, None), user);
+        assert!(end.is_none());
+        // Back at once, the others still wait for their next visit.
+        assert_eq!(world.visits("s1_a"), 2);
+        assert_eq!(world.visits("s1_b"), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn with_everybody_paused_the_bot_waits() {
+        let world = Fake::new(true, 0);
+        *world.paused.lock().unwrap() = world.ids.clone();
+        assert!(world.run(60, None).await.is_none());
+        assert!(world.seen.lock().unwrap().visits.is_empty());
     }
 
     #[test]
