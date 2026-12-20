@@ -128,6 +128,9 @@ the scrapbook, and its limit per hour counts for the whole server.
 Each character (`autoplay`) and each account (`paused_accounts` in `config.toml`) has a switch on the overview.
 They work while the bot runs and stay as they are after a restart. A pause lets the step under way finish.
 
+If a character goes round in circles, the bot logs it in again once and pauses it if that does not help (`watchdog`,
+`watchdog_minutes`, `watchdog_repeats`). **Reload** on the overview logs in again by hand.
+
 Nothing starts with the computer by itself. Examples for macOS, Windows and Linux are in
 [autostart](autostart/README.md).
 

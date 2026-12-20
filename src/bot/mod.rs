@@ -19,6 +19,7 @@ pub mod shop;
 pub mod tavern;
 pub mod training;
 pub mod underworld;
+pub mod watch;
 pub mod wheel;
 pub mod witch;
 
@@ -100,6 +101,8 @@ pub enum Decision {
     Do(Action),
     WaitUntil(DateTime<Local>, String),
     Nothing(String),
+    /// Nobody and nothing good enough. Not worth another look for a while.
+    Rest(String),
     /// Unknown state. The module is switched off and the reason is logged.
     Halt(String),
 }
@@ -177,14 +180,35 @@ pub struct Memory {
     pub learned: Option<runs::Learned>,
     /// Why an area did not fight, so the log says it only once.
     pub said: HashMap<Module, String>,
+    /// Areas that found nothing good enough, until when and why.
+    pub rest: HashMap<Module, (DateTime<Local>, String)>,
+    pub watch: watch::Watch,
+    /// When the watchdog last reloaded this character.
+    pub reloaded: Option<DateTime<Local>>,
 }
+/// Looking again sooner would only ask the server the same things.
+const REST: Duration = Duration::minutes(30);
 impl Memory {
-    /// Off for the rest of the day, but an event only for an hour.
+    /// Forgets who was looked at, so the next look is a fresh one.
+    pub fn rest(&mut self, module: Module, why: String, now: DateTime<Local>) {
+        self.rest.insert(module, (now + REST, why));
+        if module == Module::Arena {
+            self.arena_checked = None;
+            self.viewed.clear();
+            self.hunted.clear();
+        }
+    }
+    pub fn rests(&self, module: Module, now: DateTime<Local>) -> bool {
+        self.rest.get(&module).is_some_and(|(t, _)| *t > now)
+    }
+
+    /// Off for the rest of the day. Events close soon and the tavern is most of
+    /// the XP, so these get another try every hour.
     pub fn switch_off(&mut self, module: Module, now: DateTime<Local>) {
         self.disabled.insert(module);
         if matches!(
             module,
-            Module::Legendary | Module::Hellevator | Module::WorldBoss
+            Module::Legendary | Module::Hellevator | Module::WorldBoss | Module::Tavern
         ) {
             self.event_off.insert(module, now);
         }
@@ -260,6 +284,9 @@ pub fn decide(
     }
     if is_night(cfg, now) && module != Module::Tavern {
         return nothing("night break");
+    }
+    if let Some((t, why)) = mem.rest.get(&module).filter(|(t, _)| *t > now) {
+        return Decision::WaitUntil(*t, why.clone());
     }
     let play = &cfg.play;
     let on = match module {
@@ -340,16 +367,16 @@ pub fn next_action(
     mem: &Memory,
     now: DateTime<Local>,
 ) -> (Option<Module>, Decision) {
-    next_action_with(gs, cfg, mem, now, |_, _| ())
+    next_action_with(gs, cfg, mem, now, |_, _, _| ())
 }
 
-/// Also tells why the areas before it have nothing to do.
+/// Also tells why the areas before it have nothing to do, and if they should rest.
 pub fn next_action_with(
     gs: &GameState,
     cfg: &Config,
     mem: &Memory,
     now: DateTime<Local>,
-    mut idle: impl FnMut(Module, String),
+    mut idle: impl FnMut(Module, String, bool),
 ) -> (Option<Module>, Decision) {
     let mut wait: Option<(Module, DateTime<Local>, String)> = None;
     for module in order(gs, cfg, now) {
@@ -360,7 +387,8 @@ pub fn next_action_with(
                     wait = Some((module, t, why));
                 }
             }
-            Decision::Nothing(why) => idle(module, why),
+            Decision::Nothing(why) => idle(module, why, false),
+            Decision::Rest(why) => idle(module, why, true),
         }
     }
     match wait {

@@ -138,6 +138,10 @@ fn expedition_step(
             None => Decision::Halt("expedition offers no rewards".into()),
         },
         ExpeditionStage::Encounters(list) => {
+            // The library asks for this if the next crossroads are not there yet.
+            if list.is_empty() {
+                return act("Refresh the expedition", Command::Update);
+            }
             let pick = if cfg.play.expedition_by_list {
                 listed_encounter(&list, e, &cfg.play.expedition_path)
             } else {
@@ -160,7 +164,7 @@ fn expedition_step(
                         Command::ExpeditionPickEncounter { pos },
                     )
                 }
-                None => Decision::Halt(format!("no known encounter in {list:?}")),
+                None => Decision::Halt(format!("no encounter fits in {list:?}")),
             }
         }
         ExpeditionStage::Waiting { busy_until, .. } => {
@@ -216,6 +220,10 @@ const MAX_HEROISM: i32 = 40;
 ///
 /// Heroism raises only the XP: 40 points give +35%. Gold comes from chests,
 /// which need a key first and give about 20% of the final gold (sf-tools).
+///
+/// The game has things the library has no name for. Seen live as the only way
+/// on, and as the target. The heroism is known and the way goes by position,
+/// so they are as good as any other.
 pub fn best_encounter(list: &[ExpeditionEncounter], e: &Expedition, goal: Goal) -> Option<usize> {
     let target = e.target_thing;
     // False once enough target things are collected.
@@ -230,7 +238,7 @@ pub fn best_encounter(list: &[ExpeditionEncounter], e: &Expedition, goal: Goal) 
         }
         // Things of one set share their tens digit, like bait 21 for dragon 22.
         let (a, b) = (o.typ as i32, target as i32);
-        if target_open && a != b && a < 1000 && a / 10 == b / 10 {
+        if target_open && a != b && a.min(b) > 0 && a < 1000 && a / 10 == b / 10 {
             v += 10;
         }
         // With the matching bounty in the bag a thing gives +10 heroism.
@@ -266,7 +274,6 @@ pub fn best_encounter(list: &[ExpeditionEncounter], e: &Expedition, goal: Goal) 
     let value = |o: &ExpeditionEncounter| heroism(o) * per_point * xp + chest(o) * gold;
     (0..list.len())
         .rev()
-        .filter(|i| list[*i].typ != ExpeditionThing::Unknown)
         .max_by(|a, b| value(&list[*a]).total_cmp(&value(&list[*b])))
 }
 
@@ -290,7 +297,7 @@ fn listed_encounter(
     };
     path.iter().find_map(|part| {
         (0..list.len())
-            .filter(|i| list[*i].typ != ExpeditionThing::Unknown && fits(&list[*i], part))
+            .filter(|i| fits(&list[*i], part))
             .max_by_key(|i| list[*i].heroism)
     })
 }
@@ -457,7 +464,8 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
         return nothing("no city guard at this hour");
     }
     // Working blocks the arena, so finish the XP fights first.
-    if cfg.play.arena && !mem.disabled.contains(&Module::Arena) {
+    let arena_rests = mem.disabled.contains(&Module::Arena) || mem.rests(Module::Arena, now);
+    if cfg.play.arena && !arena_rests {
         match arena::decide(gs, cfg, mem, now) {
             Decision::WaitUntil(t, _) => {
                 return Decision::WaitUntil(t, "arena before city guard".into());
@@ -607,7 +615,8 @@ mod tests {
         assert_eq!(pick(&live, ToiletPaper, false, &[], 5), Some(1));
         assert_eq!(pick(&live, ToiletPaper, false, &[], 1), Some(0));
         assert_eq!(pick(&live, ToiletPaper, false, &[DummyBounty], 5), Some(0));
-        assert_eq!(pick(&[e(Unknown, 9)], Klaus, true, &[], 5), None);
+        assert_eq!(pick(&[e(Unknown, 9)], Klaus, true, &[], 5), Some(0));
+        assert_eq!(pick(&[], Klaus, true, &[], 5), None);
 
         // The goal decides between heroism and the key for a chest.
         let list = [e(Dummy3, 3), e(Key, 0), e(ToiletPaper, 0)];
@@ -651,6 +660,65 @@ mod tests {
         let mut silver_first = play(Goal::Gold);
         silver_first.expedition_loot.rotate_right(1);
         assert_eq!(best_reward(&list, &silver_first), Some(0));
+    }
+
+    /// Seen live: the only way on was a thing the library does not know, and the
+    /// character did nothing in the tavern for the rest of the day.
+    #[test]
+    fn an_unknown_encounter_is_no_dead_end() {
+        use ExpeditionThing::*;
+        let on_floor = |encounters: serde_json::Value| {
+            let mut v = serde_json::to_value(state()).unwrap();
+            v["tavern"]["current_action"] = "Expedition".into();
+            v["tavern"]["expeditions"]["active"] = serde_json::json!({
+                "items": ["Key", "Unknown", "Prince", "FishingRod"],
+                "target_thing": "Unknown", "target_current": 0,
+                "target_amount": 1, "current_floor": 8, "heroism": 29,
+                "floor_stage": 1, "rewards": [], "halftime_for_boss_id": 0,
+                "boss": {"id": 91, "items": 0}, "encounters": encounters,
+                "busy_until": null, "busy_since": null
+            });
+            serde_json::from_value::<GameState>(v).unwrap()
+        };
+        let gs = on_floor(serde_json::json!([{"typ": "Unknown", "heroism": 2}]));
+        let next = |gs: &GameState, cfg: &Config| match decide(
+            gs,
+            cfg,
+            &Memory::default(),
+            Local::now(),
+        ) {
+            Decision::Do(a) => a.command,
+            d => panic!("{d:?}"),
+        };
+        let mut by_list = cfg();
+        by_list.play.expedition_by_list = true;
+        for cfg in [cfg(), by_list] {
+            assert_eq!(next(&gs, &cfg), Command::ExpeditionPickEncounter { pos: 0 });
+        }
+        // Not loaded yet.
+        let gs = on_floor(serde_json::json!([]));
+        assert_eq!(next(&gs, &cfg()), Command::Update);
+        // Among known things it counts by its heroism.
+        let e = |typ, heroism| ExpeditionEncounter { typ, heroism };
+        let mut trip = Expedition::default();
+        (trip.target_thing, trip.target_amount) = (Dragon, 9);
+        let pick = |list: &[_]| best_encounter(list, &trip, Goal::Xp);
+        assert_eq!(pick(&[e(Unknown, 2), e(Dragon, 0)]), Some(1));
+        assert_eq!(pick(&[e(Unknown, 5), e(Cake, 1)]), Some(0));
+    }
+
+    #[test]
+    fn a_resting_arena_does_not_hold_up_the_guard() {
+        let (mut gs, mut mem, now) = (state(), Memory::default(), Local::now());
+        gs.tavern.thirst_for_adventure_sec = 0;
+        gs.character.level = 12;
+        let guards = |mem: &Memory| {
+            matches!(decide(&gs, &cfg(), mem, now),
+                Decision::Do(a) if matches!(a.command, Command::StartWork { .. }))
+        };
+        assert!(!guards(&mem));
+        mem.rest(Module::Arena, "too strong".into(), now);
+        assert!(guards(&mem));
     }
 
     #[test]

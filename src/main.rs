@@ -253,7 +253,7 @@ async fn plan(cfg: &Config) -> Result<()> {
                 Decision::WaitUntil(t, why) => {
                     format!("waits until {}: {why}", t.format("%F %T"))
                 }
-                Decision::Nothing(why) => format!("nothing: {why}"),
+                Decision::Nothing(why) | Decision::Rest(why) => format!("nothing: {why}"),
                 Decision::Halt(why) => format!("STOP: {why}"),
             };
             println!("  {module:?}: {line}");

@@ -30,6 +30,7 @@ const lines={dungeons:{last:{name:'Light_MinesOfGloria',won:true,at:min(-60)},ne
 const state=(running,paused=[])=>({id:'Ann',state:null,running,plan:[],log:[],logins:{},events:[],config:{paused_accounts:paused,accounts:[{name:'a',type:'sf'},{name:'b',type:'sf'}],parallel:true,max_parallel:0},
   characters:[who('Bob',{thirst:6000}),who('Ann',{thirst:3600,beer:1,busy:{what:'Quest',start:min(-5),end:min(15)}},lines),who('Cid',{thirst:0,busy:{what:'Expedition',floor:4}})]});
 const isOn=e=>e.checked===true||e.attrs.checked==='true'||e.attrs.checked==='';
+const off=e=>e.disabled===true||e.attrs.disabled==='true'||e.attrs.disabled==='';
 const width=e=>Math.round(parseFloat((e.style||e.attrs.style).match(/width:([\d.]+)%/)[1]));
 for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 von 10 Bier',/noch 1[45]:\d\d/,'Etage 4 von 10','Zuletzt: Mines Of Gloria gewonnen',/Nächster: Toxic Tree \(Schatten\) in 1:1[45]:\d\d/,'Etage 5 von 100 · 87 % Leben',/3 von 10 Kämpfen · nächster in [34]:\d\d/,/Akademie in 1:1[12]:\d\d/,'Zeitmaschine jetzt']],['en',['60 of 100 min left','60 min used','1 of 10 beers',/left: 1[45]:\d\d/,'Floor 4 of 10','Last: Mines Of Gloria won',/Next: Toxic Tree \(Shadow\) in 1:1[45]:\d\d/,'Floor 5 of 100 · 87% life']]])
   for(const running of[null,{Ann:{until:null},Bob:{until:min(5),why:'quest'}}]){
@@ -44,6 +45,7 @@ for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 
     assert.equal(crowd.all(e=>e.nodeName==='DL').map(e=>e.childNodes.length).join(),'7,2,2');
     // The gold of each one, a dash if it is not known.
     assert.deepEqual(crowd.all(e=>e.attrs['data-key']==='gold').map(e=>e.childNodes[1].textContent),lang==='de'?['10,84 Mio.','123,45','–']:['10.84 m','123.45','–']);
+    assert(!crowd.all(e=>e.className==='warn').length,'a warning without a reason');
     // Above the start button, so nobody has to look for it.
     const order=page.all(e=>['crowd','go','halt'].includes(e.id)).map(e=>e.id);
     assert.equal(order[0],'crowd')}
@@ -53,6 +55,14 @@ for(const[running,paused,on,word]of[[null,[],false,'steht'],[{Ann:{until:null}},
   assert.equal(isOn(by('acc_a')),on,word);assert(!by('acc_b'),'an account without characters');
   assert.equal(page.all(e=>e.className==='acc')[0].childNodes[1].textContent,word);
   assert.deepEqual(['Ann','Bob','Cid'].map(id=>isOn(by('play_'+id))),[true,true,false])}
+// What blocks a character is red on its card and, for the open one, at the top.
+for(const[lang,words]of[['de',['Hängt fest: ','Taverne angehalten: ','Rucksack voll: ','Quests gewählt']],['en',['Stuck: ','Tavern stopped: ','Backpack full: ','set to quests']]]){
+  const s=state({Ann:{until:null}});s.characters.find(c=>c.id==='Ann').blocked=[{what:'stuck',why:'Look at the arena'},{what:'area',module:'Tavern',why:'x'},{what:'backpack',sells:false},{what:'mode',offers:'Quests'}];
+  const page=open(lang)(s),red=e=>e.all(x=>x.className==='warn');
+  for(const id of['now','crowd']){const list=red(page.all(e=>e.id===id)[0]).map(e=>e.textContent);assert.equal(list.length,4);
+    words.forEach((w,i)=>assert(list[i].includes(w),`${w}: ${list[i]}`))}
+  // Everybody has a button to start over, but not while paused in a running bot.
+  assert.deepEqual(['Ann','Bob','Cid','acc_a'].map(id=>off(page.all(e=>e.id==='again_'+id)[0])),[false,true,true,false])}
 // An update is offered, its notes are only text.
 {const s=state(null),show=u=>open('de')({...s,update:u}).all(e=>e.id==='update')[0];
   assert(!show(null));const u={version:'9.0.0',notes:'<b>neu</b>',page:'https://github.com/x',can_install:true,step:'new'};

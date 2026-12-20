@@ -114,7 +114,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             ),
             None => nothing("no dungeon enemy to simulate"),
         },
-        Some((chance, ..)) => nothing(format!(
+        Some((chance, ..)) => Decision::Rest(format!(
             "best dungeon chance is only {:.0}%",
             chance * 100.0
         )),
@@ -215,10 +215,7 @@ mod tests {
 
         // A strong character fights, the level 1 one does not.
         gs.dungeons.next_free_fight = Some(now - Duration::minutes(5));
-        assert!(matches!(
-            decide(&gs, &cfg(), &mem, now),
-            Decision::Nothing(_)
-        ));
+        assert!(matches!(decide(&gs, &cfg(), &mem, now), Decision::Rest(_)));
         gs.character.level = 200;
         for v in gs.character.attribute_basis.values_mut() {
             *v = 5000;

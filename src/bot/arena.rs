@@ -41,15 +41,28 @@ fn hunt(gs: &GameState, cfg: &Config, mem: &Memory, pay: bool) -> Option<Decisio
     {
         let Some(p) = gs.lookup.lookup_name(&t.name) else {
             // The list may be days old, so look again before the fight.
-            let more = mem.hunted.len() < LOOKS && !mem.hunted.contains(&t.name);
-            return more.then(|| look_at(&t.name));
+            // Who turns out to be too strong goes to `not_again`, see `is_worth`.
+            return (mem.hunted.len() < LOOKS).then(|| look_at(&t.name));
         };
         let (chance, new) = (chance(gs, p), wanted.worn_by(p));
-        if new > 0 && chance * 100.0 >= f64::from(play.scrapbook_min_chance) {
+        if is_good(chance, new, play) {
             return Some(fight(p, chance, new, pay));
         }
     }
     None
+}
+
+fn is_good(chance: f64, new: usize, play: &Settings) -> bool {
+    new > 0 && chance * 100.0 >= f64::from(play.scrapbook_min_chance)
+}
+
+/// After a fresh look: is this player still worth a fight for the scrapbook?
+pub fn is_worth(gs: &GameState, play: &Settings, name: &str) -> bool {
+    let (Some(p), Some(book)) = (gs.lookup.lookup_name(name), &gs.character.scrapbook) else {
+        return false;
+    };
+    let new = Wanted::new(book, &play.scrapbook_parts).worn_by(p);
+    is_good(chance(gs, p), new, play)
 }
 
 fn fight(p: &OtherPlayer, chance: f64, new: usize, pay: bool) -> Decision {
@@ -122,7 +135,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             return nothing("all fights for today are done");
         }
         if !book_missing && hunt(gs, cfg, mem, false).is_none() {
-            return nothing("nobody to beat has missing scrapbook items");
+            return Decision::Rest("nobody to beat has missing scrapbook items".into());
         }
     }
     if by_hand.is_none() && !play.may_fight(now.hour()) {
@@ -158,7 +171,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             return next;
         }
         if !normal {
-            return nothing("nobody to beat has missing scrapbook items");
+            return Decision::Rest("nobody to beat has missing scrapbook items".into());
         }
     }
     let fresh = mem
@@ -202,8 +215,10 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         Some((chance, new, p)) if chance * 100.0 >= f64::from(play.arena_min_chance) => {
             fight(p, chance, new, pay)
         }
-        Some((chance, ..)) => nothing(format!("best arena chance is only {:.0}%", chance * 100.0)),
-        None => nothing("no arena enemy is wanted or could be looked up"),
+        Some((chance, ..)) => {
+            Decision::Rest(format!("best arena chance is only {:.0}%", chance * 100.0))
+        }
+        None => Decision::Rest("no arena enemy is wanted or could be looked up".into()),
     }
 }
 

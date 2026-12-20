@@ -17,6 +17,9 @@ limit_minutes = 0
 
 gui_port = 8787             # used from the next start of the GUI
 update_check = true         # asks GitHub for a newer version, nothing is installed without a click
+watchdog = true             # logs in again once if a character goes round in circles, then pauses it
+watchdog_minutes = 15       # so long nothing may change while the bot keeps acting
+watchdog_repeats = 20       # so often it may repeat one step without any effect
 daemon_check_minutes = 30   # continuous mode looks at a character at least this often
 parallel = true             # all characters at the same time, false = one after the other
 max_parallel = 0            # at most so many at the same time, 0 = all
