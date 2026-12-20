@@ -24,7 +24,7 @@ function open(lang){
   vm.runInContext(js.slice(0,-1)+';globalThis.overview=s=>{S=s;return h("div",{},control())}}',box);
   return box.overview}
 const min=n=>new Date(Date.now()+n*60000).toISOString();
-const who=(id,tavern,lines={})=>({lines,today:{steps:2,xp:3,silver:400},id,name:id,class:'Mage',level:9,server:'s1',account:'a',saved:min(0),settings:{autoplay:id!=='Cid'},tavern:{beer:0,beer_max:10,busy:null,...tavern}});
+const who=(id,tavern,lines={})=>({lines,silver:{Ann:1084e6,Bob:12345}[id],today:{steps:2,xp:3,silver:400},id,name:id,class:'Mage',level:9,server:'s1',account:'a',saved:min(0),settings:{autoplay:id!=='Cid'},tavern:{beer:0,beer_max:10,busy:null,...tavern}});
 const lines={dungeons:{last:{name:'Light_MinesOfGloria',won:true,at:min(-60)},next:{name:'Shadow_ToxicTree',chance:.8,good:true},until:min(75)},
   legendary:{what:'runs',floor:5,life:86.9},arena:{done:3,of:10,until:min(4)},fortress:{building:null,gem:null,academy:min(72)},underworld:{building:null,machine:min(-1)}};
 const state=(running,paused=[])=>({id:'Ann',state:null,running,plan:[],log:[],logins:{},events:[],config:{paused_accounts:paused,accounts:[{name:'a',type:'sf'},{name:'b',type:'sf'}],parallel:true,max_parallel:0},
@@ -41,7 +41,9 @@ for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 
     assert.deepEqual(bars,[[60,25],[100,0],[0,40]],'thirst and progress');
     for(const w of words)assert(w.test?w.test(crowd.textContent):crowd.textContent.includes(w),`${w}: ${crowd.textContent}`);
     // Nothing is said about what is locked or off.
-    assert.equal(crowd.all(e=>e.nodeName==='DL').map(e=>e.childNodes.length).join(),'6,1,1');
+    assert.equal(crowd.all(e=>e.nodeName==='DL').map(e=>e.childNodes.length).join(),'7,2,2');
+    // The gold of each one, a dash if it is not known.
+    assert.deepEqual(crowd.all(e=>e.attrs['data-key']==='gold').map(e=>e.childNodes[1].textContent),lang==='de'?['10,84 Mio.','123,45','–']:['10.84 m','123.45','–']);
     // Above the start button, so nobody has to look for it.
     const order=page.all(e=>['crowd','go','halt'].includes(e.id)).map(e=>e.id);
     assert.equal(order[0],'crowd')}
