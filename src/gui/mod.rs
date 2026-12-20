@@ -21,7 +21,11 @@ use axum::{
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sf_api::gamestate::{character::Class, GameState};
+use sf_api::gamestate::{
+    character::Class,
+    tavern::{CurrentAction, ExpeditionStage},
+    GameState,
+};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
@@ -259,6 +263,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
             "silver": c.silver, "mushrooms": c.mushrooms, "saved": k.saved,
             "server": k.id.split_once('_').map(|(host, _)| host),
             "account": file.account, "settings": file.settings, "mushrooms_paid": file.mushrooms,
+            "tavern": tavern(&k.gs),
         }));
     }
     let mut presets = serde_json::Map::new();
@@ -305,6 +310,41 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         out["profile"] = profile(&k.gs);
     }
     Ok(Json(out))
+}
+
+/// The thirst for adventure and what the character is busy with.
+fn tavern(gs: &GameState) -> Value {
+    let t = &gs.tavern;
+    let busy = |what: &str, start: DateTime<Local>, end: DateTime<Local>| json!({"what": what, "start": start, "end": end});
+    let secs = |s: u32| chrono::Duration::seconds(s.into());
+    let now = match &t.current_action {
+        CurrentAction::Quest {
+            quest_idx,
+            busy_until,
+        } => {
+            let quest = t.quests.get(usize::from(*quest_idx));
+            let length = quest.map_or(0, |q| q.base_length);
+            busy("Quest", *busy_until - secs(length), *busy_until)
+        }
+        CurrentAction::CityGuard { hours, busy_until } => {
+            let start = *busy_until - secs(u32::from(*hours) * 3600);
+            busy("CityGuard", start, *busy_until)
+        }
+        _ => match t.expeditions.active() {
+            Some(e) => match e.current_stage() {
+                ExpeditionStage::Waiting {
+                    busy_since,
+                    busy_until,
+                } => busy("Expedition", busy_since, busy_until),
+                _ => json!({"what": "Expedition", "floor": e.current_floor}),
+            },
+            None => Value::Null,
+        },
+    };
+    json!({
+        "thirst": t.thirst_for_adventure_sec,
+        "beer": t.beer_drunk, "beer_max": t.beer_max, "busy": now,
+    })
 }
 
 fn today(k: &Known) -> Today {
@@ -1074,6 +1114,33 @@ mod tests {
         );
         let none = with_accounts(&text, &[]).unwrap();
         assert!(Config::parse(&none).unwrap().accounts.is_empty());
+    }
+
+    #[test]
+    fn tells_the_thirst_and_the_progress() {
+        let (mut gs, now) = (bot::tests::state(), Local::now());
+        gs.tavern.thirst_for_adventure_sec = 3600;
+        gs.tavern.beer_drunk = 2;
+        assert_eq!(tavern(&gs)["busy"], Value::Null);
+        gs.tavern.quests[1].base_length = 300;
+        let length = |gs: &GameState| {
+            let t = tavern(gs);
+            assert_eq!((&t["thirst"], &t["beer"]), (&json!(3600), &json!(2)));
+            let at = |k: &str| -> DateTime<Local> {
+                serde_json::from_value(t["busy"][k].clone()).unwrap()
+            };
+            (at("end") - at("start")).num_seconds()
+        };
+        gs.tavern.current_action = CurrentAction::Quest {
+            quest_idx: 1,
+            busy_until: now,
+        };
+        assert_eq!(length(&gs), 300);
+        gs.tavern.current_action = CurrentAction::CityGuard {
+            hours: 3,
+            busy_until: now,
+        };
+        assert_eq!(length(&gs), 3 * 3600);
     }
 
     /// No setting may exist only in a file.
