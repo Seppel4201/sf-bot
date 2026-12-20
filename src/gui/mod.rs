@@ -297,6 +297,9 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         out["saved"] = json!(k.saved);
         let today = today(k);
         out["plan"] = plan(&k.gs, &cfg.for_now(&today, &k.gs));
+        let events = bot::events::running(&k.gs, Local::now()).into_iter();
+        let events = events.map(|(m, end)| json!({"module": format!("{m:?}"), "end": end}));
+        out["events"] = events.collect();
         out["reserve"] = json!(today.reserve(&cfg.play));
         out["today"] = json!(today);
         out["profile"] = profile(&k.gs);
@@ -399,11 +402,8 @@ fn plan(gs: &GameState, cfg: &Config) -> Value {
         players: Some(Default::default()),
         ..Default::default()
     };
-    let list: Vec<Value> = cfg
-        .play
-        .order
-        .iter()
-        .copied()
+    let list: Vec<Value> = bot::order(gs, cfg, now)
+        .into_iter()
         .map(|m| {
             let mut v = describe(bot::decide(m, gs, cfg, &mem, now));
             v["module"] = json!(format!("{m:?}"));

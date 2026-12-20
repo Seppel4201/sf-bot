@@ -286,6 +286,22 @@ pub fn decide(
     }
 }
 
+/// The areas in the order of their turn. Running events come first, because
+/// they close and everything else is still there tomorrow.
+pub fn order(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Vec<Module> {
+    let mut list = Vec::new();
+    if cfg.play.events_first {
+        list.extend(events::running(gs, now).into_iter().map(|(m, _)| m));
+    }
+    let events = list.len();
+    for m in &cfg.play.order {
+        if !list[..events].contains(m) {
+            list.push(*m);
+        }
+    }
+    list
+}
+
 /// The first module with something to do wins, otherwise the earliest timer.
 pub fn next_action(
     gs: &GameState,
@@ -305,7 +321,7 @@ pub fn next_action_with(
     mut idle: impl FnMut(Module, String),
 ) -> (Option<Module>, Decision) {
     let mut wait: Option<(Module, DateTime<Local>, String)> = None;
-    for module in cfg.play.order.iter().copied() {
+    for module in order(gs, cfg, now) {
         match decide(module, gs, cfg, mem, now) {
             d @ (Decision::Do(_) | Decision::Halt(_)) => return (Some(module), d),
             Decision::WaitUntil(t, why) => {

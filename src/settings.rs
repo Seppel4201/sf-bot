@@ -472,6 +472,8 @@ pub struct Settings {
     pub goal: Goal,
     /// Takes part when the daemon plays.
     pub autoplay: bool,
+    /// Running events come before all other areas.
+    pub events_first: bool,
     /// Which area gets its turn first.
     #[serde(deserialize_with = "order")]
     pub order: Vec<Module>,
@@ -892,6 +894,7 @@ impl Default for Settings {
         Self {
             goal: Goal::Xp,
             autoplay: false,
+            events_first: true,
             order: Module::ALL.to_vec(),
             protect_epics: true,
             protect_gems: true,

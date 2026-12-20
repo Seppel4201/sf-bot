@@ -17,6 +17,8 @@ use sf_api::{
 const HIGH_HP: f64 = 0.70;
 /// The wishing well costs gold. Skip it while we are poor.
 const MIN_SILVER_FOR_WELL: u64 = 1_000;
+/// From zero to full life, the same as in sf-api.
+const HEALING: Duration = Duration::hours(24);
 /// From the publisher's FAQ (57-legendary-dungeon). The game state itself does
 /// not contain a requirement.
 const MIN_LEVEL: u16 = 50;
@@ -68,7 +70,13 @@ pub fn decide(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Decision {
     let plan = plan(&status, &ctx);
     match plan.next {
         Move::Send(command) => act(plan.reason, command),
-        Move::Wait => Decision::WaitUntil(now + Duration::minutes(30), plan.reason),
+        Move::Wait => {
+            let healed = match status {
+                S::Healing { started, .. } => started + HEALING,
+                _ => now,
+            };
+            Decision::WaitUntil(healed.max(now + Duration::minutes(1)), plan.reason)
+        }
         Move::Stop => match status {
             S::Unavailable | S::Ended(_) | S::NotEntered(_) | S::TakeItem { .. } => {
                 nothing(plan.reason)

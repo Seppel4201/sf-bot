@@ -203,6 +203,14 @@ function now_(){
     waits?row('next','Als Nächstes:',what_({kind:'wait',text:w.why,until:w.until}))
      :first?row('next',on?'Als Nächstes:':'Nach dem Start:',what_(first)):row('next','Als Nächstes:','Gerade steht nichts an. Der Bot sieht regelmäßig nach.'),
     !waits&&then&&row('then','Danach:',what_(then)))}
+// The events that run now, when they end and what the bot does there.
+const EVENT={Legendary:['legendary','Legendary Dungeon'],Hellevator:['hellevator','Hellevator'],WorldBoss:['worldboss','Weltboss']};
+const left_=t=>{const m=Math.max(0,Math.ceil((Date.parse(t)-Date.now())/60000));return m<60?`${m} Min.`:m<2880?`${Math.floor(m/60)} Std. ${m%60} Min.`:`${Math.floor(m/1440)} Tagen ${Math.floor(m%1440/60)} Std.`};
+function running_(){
+  if(!(S.events||[]).length)return;
+  return[h('h3',{},'Laufende Events'),h('div',{className:'tiles',id:'events'},S.events.map(e=>{const[page_,title]=EVENT[e.module],p=(S.plan||[]).find(p=>p.module===e.module)||{};
+    return h('div',{className:'tile'+(p.kind==='nothing'?' off':'')},h('button',{className:'open',id:'event_'+page_,onclick:()=>go(page_)},title),h('span',{className:'dim'},`endet in ${left_(e.end)}`),
+      h('p',{},{do:'Nächster Schritt: ',wait:'Wartet: ',halt:'Angehalten: '}[p.kind]||'Der Bot macht hier nichts: ',p.kind==='wait'?[be(p.text),' ',soon_(p.until)]:be(p.text||'')))}))]}
 // The last real step of a character, without time and number.
 const lastStep=id=>{const l=S.log.find(x=>tag_(x)===id&&/\[\d+\]/.test(x));return l&&beLog(untag(l)).replace(/^\S+ \S+ \[\d+\] [^:]+: /,'')};
 // What all characters of a running bot do, side by side.
@@ -219,7 +227,7 @@ async function startBot(){
   if(await send('start',{characters:ids})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
-  return[now_(),crowd(),h('div',{className:'tools'},
+  return[now_(),running_(),crowd(),h('div',{className:'tools'},
     S.running==null?button('go','Bot starten',startBot,'go big',!S.state||isOut()&&!S.characters.some(canPlay))
      :button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt big'),
     button('fresh','Spielstand holen',fetchNow,'',S.running!=null)),
@@ -374,7 +382,7 @@ const GEM={best:'Der wertvollste',main:'Hauptattribut',constitution:'Ausdauer',l
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
 autoplay:['Beim Autostart mitspielen','Nur wichtig, wenn du den Bot mit den Vorlagen aus dem Ordner „autostart“ startest','bool'],
-order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
+events_first:['Events zuerst','Laufende Events wie der Legendary Dungeon kommen vor allem anderen dran, weil sie enden','bool'],order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
 use_glasses:['Sanduhren nutzen','Überspringt Wartezeiten von Quests und Expeditionen','bool'],
 glass_min_secs:['Sanduhr erst ab (Sekunden)','Kürzere Wartezeiten wartet der Bot ab','int',{min:0,max:3600}],
 glass_reserve:['Sanduhren aufheben','So viele bleiben immer übrig','int',{min:0,max:100000}],
@@ -594,7 +602,7 @@ guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','
 witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_enchants','~witch_max_price',...SILVER]},
 toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet','toilet_drop','toilet_flush']},
 idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_strategy','~idle_upgrades','#Opfern','idle_sacrifice','idle_sacrifice_rule','idle_sacrifice_pct','~idle_sacrifice_runes','~idle_sacrifice_hours']}};
-const PLAY=['goal','order','autoplay','#Spielzeit','~play_from','~play_to','~play_days','~max_steps'];
+const PLAY=['goal','events_first','order','autoplay','#Spielzeit','~play_from','~play_to','~play_days','~max_steps'];
 // The attribute a class fights with, and the two it does not need. As in settings.rs.
 const mainOf=c=>/^(Warrior|BattleMage|Berserker|Paladin|BloodWeaver)$/.test(c)?'Strength':/^(Scout|Assassin|DemonHunter|PlagueDoctor)$/.test(c)?'Dexterity':'Intelligence';
 const titleOf=(k,t,cls)=>{const m=mainOf(cls),side=['Strength','Dexterity','Intelligence'].filter(a=>a!==m);return/_main$/.test(k)?[ATTR[m],' ','(Hauptattribut)']:/_side[12]$/.test(k)?ATTR[side[k.slice(-1)-1]]:t};
