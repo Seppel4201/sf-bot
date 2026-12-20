@@ -1,0 +1,4 @@
+# Windows must not change the line ends, the scripts run there too.
+*.sh text eol=lf
+CHANGELOG.md text eol=lf
+Cargo.toml text eol=lf

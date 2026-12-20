@@ -431,6 +431,13 @@ mod tests {
     fn the_release_has_the_files_this_looks_for() {
         let yml = include_str!("../.github/workflows/release.yml");
         assert!(yml.contains(SUMS));
+        // The page shows no more than that.
+        let news = include_str!("../CHANGELOG.md");
+        let own = format!("\n## {}\n", env!("CARGO_PKG_VERSION"));
+        let news = news.replace("\r\n", "\n");
+        let part = news.split(&own).nth(1).expect("this version has no notes");
+        let part = part.split("\n## ").next().unwrap();
+        assert!(part.trim().len() > 20 && part.chars().count() <= 4000);
         if let Some(name) = ASSET {
             let made = name.strip_suffix(".zip").unwrap_or(name);
             assert!(yml.contains(&format!("name: {made} }}")), "{made}");
