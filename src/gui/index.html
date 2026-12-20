@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width">
 <title>SF-Bot</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#1a1a1a,#f2f2f2);--dim:light-dark(#5c5c5c,#adadad);--line:light-dark(#dcdcdc,#333);--soft:light-dark(#f6f6f6,#141414);--side:light-dark(#fff,#0b0b0b);--hover:light-dark(#ffe9d6,#2b1a0a);--accent:#ff7a00;--on:#000;--link:light-dark(#b34700,#ff9a3d);--ok:light-dark(#1b7a43,#5fd08f);--bad:light-dark(#b3261e,#ff8f85)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#1a1a1a,#f2f2f2);--dim:light-dark(#5c5c5c,#adadad);--line:light-dark(#dcdcdc,#333);--soft:light-dark(#f6f6f6,#141414);--side:light-dark(#fff,#0b0b0b);--hover:light-dark(#ffe9d6,#2b1a0a);--accent:#ff7a00;--on:#000;--link:light-dark(#b34700,#ff9a3d);--ok:light-dark(#1b7a43,#5fd08f);--bad:light-dark(#b3261e,#ff8f85);--warn:light-dark(#7a5600,#ffd166)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
@@ -33,7 +33,7 @@ main{display:flex;flex-direction:column;overflow:hidden}
 h2.part{margin-top:34px;font-size:22px}
 h2{font-size:27px;line-height:1.15;margin:0 0 6px}
 h3{font-size:17px;margin:28px 0 8px}
-.tile p.warn,.warn{color:var(--bad);font-weight:600;overflow-wrap:anywhere}.again_{grid-column:1/-1;justify-self:end}.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.tile p.soft.warn,.soft.warn{color:var(--warn)}.tile p.warn,.warn{color:var(--bad);font-weight:600;overflow-wrap:anywhere}.again_{grid-column:1/-1;justify-self:end}.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
 .dot::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:7px}
 table{border-collapse:collapse;width:100%}
 .wrap{overflow-x:auto}
@@ -285,11 +285,14 @@ function crowd(){
     return h('section',{'data-key':a},h('label',{className:'acc'},h('h3',{},`Account ${a}`),h('span',{className:'dim'},on?'spielt':S.running!=null||rests(a)?'pausiert':'steht'),box),
       onAccount(a).length>1&&again_('acc_'+a,onAccount(a),!onAccount(a).some(c=>canPlay(c)&&(S.running==null||S.running[c.id])),'Alle neu laden'),
       h('div',{className:'tiles'},onAccount(a).sort((x,y)=>x.id<y.id?-1:1).map(tile_)))}))}
-// In red what keeps a character from playing and needs the user.
+// The step and the answer of the server are two lines of the log.
+const skip_=t=>{const i=t.indexOf(': Server responded');return i<0?be(t):be(t.slice(0,i))+' ('+be(t.slice(i+2))+')'};
+// In red what keeps a character from playing, in yellow a single step that is left out.
 function warn_(c){
-  return((c||{}).blocked||[]).map(b=>h('p',{className:'warn','data-key':'warn_'+b.what+(b.module||'')},{
+  return((c||{}).blocked||[]).map(b=>h('p',{className:b.what==='skip'?'warn soft':'warn','data-key':'warn_'+b.what+(b.module||'')},{
     stuck:()=>['Hängt fest: ',be(b.why),'. ','„Neu laden“ versucht es noch einmal.'],
-    area:()=>[MOD[b.module]||b.module,' ','angehalten: ',be(b.why)],
+    area:()=>[MOD[b.module]||b.module,' ','macht kurz Pause: ',be(b.why)],
+    skip:()=>[MOD[b.module]||b.module,': ','ausgelassen: ',skip_(b.why)],
     backpack:()=>['Rucksack voll: Dungeons und Quests mit Gegenstand fallen aus.',' ',b.sells?'Was noch drin ist, ist geschützt. Bitte schaffe Platz.':'Schaffe Platz oder schalte das Verkaufen ein.'],
     mode:()=>[b.offers==='Quests'?'Im Spiel sind für heute Quests gewählt, hier sind sie aber aus.':'Im Spiel sind für heute Expeditionen gewählt, hier sind sie aber aus.']}[b.what]()))}
 // For a character that goes round in circles.

@@ -91,8 +91,8 @@ without a restart.
   ([2023](https://www.youtube.com/watch?v=y1wuW-2XgHU), [2024](https://www.youtube.com/watch?v=q2JDyfTUeoY)),
   and in [2025](https://www.youtube.com/watch?v=peUaO33wjao) some already ended it at about 460. The default is 370 to 470.
 - **Late areas** (Hellevator, world boss, underworld, witch and others with the badge) are tested mostly with
-  made-up game states. If the server refuses a step, the bot tries the next one, and after two errors
-  the area is off for that run.
+  made-up game states. If the server refuses a step, the bot leaves it out for three hours
+  and tries the next one. After two errors in a row the area pauses for 30 minutes.
 - **Sacrificing** in the arena manager resets it, so it is off until you switch it on yourself.
 
 ## Command line

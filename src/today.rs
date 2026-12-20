@@ -31,11 +31,13 @@ pub struct Today {
     pub collected: BTreeMap<String, DateTime<Local>>,
     /// The last fight in a dungeon. Not only for today.
     pub dungeon: Option<Fought>,
-    /// Areas that are off after trouble, and why. The GUI shows them in red.
+    /// Areas that pause after trouble, and why. The GUI shows them.
     pub blocked: BTreeMap<String, String>,
 }
 /// In `blocked`: the whole character is off.
 pub const STUCK: &str = "stuck";
+/// In `blocked`, before the area: only one step of it is left out.
+pub const SKIPPED: &str = "skip ";
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Fought {

@@ -270,6 +270,16 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     }
 }
 
+/// Every level of the smithy allows one more upgrade of each unit. Seen live:
+/// 130 with level 16, 150 with level 20 and 125 only from level 15 on. The steps
+/// below that are not known, so the server has to tell.
+fn smithy_for(level: u64) -> u64 {
+    match level {
+        0..125 => 1,
+        _ => level.saturating_sub(50).div_ceil(5),
+    }
+}
+
 fn units(
     f: &Fortress,
     play: &Settings,
@@ -317,15 +327,23 @@ fn units(
             return Some(act(format!("Train {count} {unit:?}"), command));
         }
     }
-    if play.fortress_unit_upgrades && f.buildings[FortressBuildingType::Smithy].level > 0 {
+    if play.fortress_unit_upgrades {
+        let smithy = u64::from(f.buildings[FortressBuildingType::Smithy].level);
+        // The smithy is the same for all, so no unit gets where another one was refused.
+        let too_high = |level: u64| {
+            f.units.iter().any(|(unit, u)| {
+                u.upgrade_next_lvl <= level && mem.refused(&Command::FortressUpgradeUnit { unit })
+            })
+        };
         for (unit, ..) in wanted.into_iter().filter(|w| w.1) {
             let u = &f.units[unit];
             let command = Command::FortressUpgradeUnit { unit };
             if u.count > 0
+                && smithy >= smithy_for(u.upgrade_next_lvl)
+                && !too_high(u.upgrade_next_lvl)
                 && u.upgrade_next_lvl > u64::from(u.level)
                 && has_price(&u.upgrade_cost)
                 && times(f, &u.upgrade_cost, silver) > 0
-                && !mem.refused(&command)
             {
                 return Some(act(
                     format!("Upgrade {unit:?} to level {}", u.upgrade_next_lvl),
@@ -405,7 +423,7 @@ mod tests {
         use FortressBuildingType::*;
         assert_eq!(command(step(&gs, &cfg)), build(LaborersQuarters));
         let mut mem = Memory::default();
-        mem.refused.push(build(LaborersQuarters));
+        mem.refuse(super::super::tests::refusal(build(LaborersQuarters)));
         let d = decide(&gs, &cfg, &mem, Local::now());
         assert_eq!(command(d), build(GemMine));
         cfg.play.fortress_order.reverse();
@@ -498,6 +516,66 @@ mod tests {
         assert_eq!(unit(&gs, &cfg), FortressUnitType::Archer);
         cfg.play.fortress_unit_order.swap(0, 1);
         assert_eq!(unit(&gs, &cfg), FortressUnitType::Magician);
+    }
+
+    /// Reported by a user: "need higher building2" stopped the whole fortress.
+    /// The levels are those of real characters.
+    #[test]
+    fn units_wait_for_the_smithy() {
+        use FortressUnitType::{Archer, Magician, Soldier};
+        let (mut gs, mut cfg) = (built(), cfg());
+        (cfg.play.fortress_build, cfg.play.fortress_gems) = (false, false);
+        (cfg.play.fortress_soldiers, cfg.play.fortress_collect) = (true, false);
+        let mut upgrade = |smithy, levels: [(FortressUnitType, u16, u64); 3], mem: &Memory| {
+            let f = gs.fortress.as_mut().unwrap();
+            f.buildings[FortressBuildingType::Smithy].level = smithy;
+            for (unit, level, next) in levels {
+                let u = &mut f.units[unit];
+                (u.level, u.upgrade_next_lvl, u.count, u.limit) = (level, next, 5, 5);
+                u.upgrade_cost = cost(10);
+            }
+            match decide(&gs, &cfg, mem, Local::now()) {
+                Decision::Do(a) => Some(a.command),
+                _ => None,
+            }
+        };
+        let go = |unit| Some(Command::FortressUpgradeUnit { unit });
+        let none = Memory::default();
+        let behind = [
+            (Archer, 130, 135),
+            (Magician, 130, 135),
+            (Soldier, 125, 130),
+        ];
+        assert_eq!(upgrade(16, behind, &none), go(Soldier));
+        assert_eq!(upgrade(17, behind, &none), go(Archer));
+        let even = |level, next| [Archer, Magician, Soldier].map(|u| (u, level, next));
+        for (smithy, level, next) in [
+            (14, 115, 125),
+            (16, 130, 135),
+            (18, 140, 145),
+            (20, 150, 155),
+        ] {
+            assert_eq!(upgrade(smithy, even(level, next), &none), None, "{smithy}");
+        }
+        assert_eq!(upgrade(0, even(1, 10), &none), None);
+        // Where the rule is not known, one answer of the server is enough for all.
+        assert_eq!(upgrade(5, even(60, 70), &none), go(Archer));
+        let mut mem = Memory::default();
+        mem.refuse(super::super::tests::refusal(go(Archer).unwrap()));
+        assert_eq!(upgrade(5, even(60, 70), &mem), None);
+        let lower = [(Archer, 60, 70), (Magician, 60, 70), (Soldier, 50, 60)];
+        assert_eq!(upgrade(5, lower, &mem), go(Soldier));
+    }
+
+    #[test]
+    fn a_refused_training_is_refused_for_every_number() {
+        let unit = FortressUnitType::Archer;
+        let train = |count| Command::FortressBuildUnit { unit, count };
+        let mut mem = Memory::default();
+        mem.refuse(super::super::tests::refusal(train(2)));
+        assert!(mem.refused(&train(3)));
+        let unit = FortressUnitType::Soldier;
+        assert!(!mem.refused(&Command::FortressBuildUnit { unit, count: 2 }));
     }
 
     #[test]

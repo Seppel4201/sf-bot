@@ -5,7 +5,7 @@ use super::wheel::{self, Wheel};
 use super::{
     arena, decide, gold, is_allowed, next_action_with, runs, scrapbook, spares_items, training,
     watch::{self, Stuck},
-    Action, Decision, Lure, Memory, Module,
+    Action, Decision, Lure, Memory, Module, Refusal,
 };
 use crate::player::Player;
 use crate::{
@@ -56,6 +56,10 @@ pub trait Game {
     }
     /// Called after every successful command, so the GUI stays current.
     fn save(&self) {}
+    /// The numbers of the gems on offer in the Legendary Dungeon.
+    fn gem_offers(&self) -> Vec<u32> {
+        Vec::new()
+    }
     /// What is known about the other players of this server.
     fn players(&self) -> Cache {
         Cache::default()
@@ -100,6 +104,9 @@ impl Game for Player {
     }
     fn wheels(&self) -> Vec<Wheel> {
         Player::wheels(self).to_vec()
+    }
+    fn gem_offers(&self) -> Vec<u32> {
+        Player::gem_offers(self)
     }
     fn players(&self) -> Cache {
         Cache::load(self.server_url().host_str().unwrap_or("server"))
@@ -455,9 +462,7 @@ fn type_and_model(ident: &ItemCommandIdent) -> String {
         .join("/")
 }
 
-/// `Err` means the command did not do what it should have done.
-fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), String> {
-    use Command as C;
+fn check_mushrooms(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), String> {
     // Only what was allowed and booked may go. Any other drop is an alarm.
     let cost = mushrooms::price(cmd).map_or(0, |(_, cost)| cost);
     if new.mushrooms.saturating_add(cost) < old.mushrooms {
@@ -466,6 +471,12 @@ fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), Str
             old.mushrooms, new.mushrooms
         ));
     }
+    Ok(())
+}
+
+/// `Err` means the command did not do what it should have done.
+fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), String> {
+    use Command as C;
     let ok = match cmd {
         C::IncreaseAttribute { .. } => {
             new.basis.iter().sum::<u32>() == old.basis.iter().sum::<u32>() + 1
@@ -561,6 +572,13 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         } => {
             mem.today.collected.insert(TIME_MACHINE.into(), now);
         }
+        // What was refused for a low level may work now.
+        Command::FortressBuildFinish { .. } => {
+            mem.refused.retain(|r| r.module != Module::Fortress);
+        }
+        Command::UnderworldUpgradeFinish { .. } => {
+            mem.refused.retain(|r| r.module != Module::Underworld);
+        }
         Command::ClaimableClaim { msg_id } => {
             mem.claimed.insert(*msg_id);
         }
@@ -604,7 +622,19 @@ async fn nap<G: Game>(s: &G, cfg: &Config, time: Duration, leave: &AtomicBool) {
     }
 }
 
-/// Off after trouble, and written down for the GUI.
+/// Writes down for the GUI what does not work at the moment.
+fn note_troubles<G: Game>(s: &G, mem: &mut Memory, now: chrono::DateTime<Local>) {
+    let mut list = mem.troubles(now);
+    if let Some(text) = mem.today.blocked.remove(STUCK) {
+        list.insert(STUCK.into(), text);
+    }
+    if list != mem.today.blocked {
+        mem.today.blocked = list;
+        s.keep_today(&mem.today);
+    }
+}
+
+/// A pause after trouble, and written down for the GUI.
 fn block<G: Game>(
     s: &G,
     mem: &mut Memory,
@@ -612,9 +642,8 @@ fn block<G: Game>(
     why: String,
     now: chrono::DateTime<Local>,
 ) {
-    mem.switch_off(module, now);
-    mem.today.blocked.insert(format!("{module:?}"), why);
-    s.keep_today(&mem.today);
+    mem.pause(module, why, now);
+    note_troubles(s, mem, now);
 }
 
 fn is_lookup(cmd: &Command) -> bool {
@@ -679,9 +708,6 @@ async fn run_with_until_done<G: Game>(
     // The state of the last visit is old.
     let mut refresh = limits.visit;
     mem.target = limits.target.clone();
-    if limits.visit {
-        mem.retry_events(Local::now());
-    }
     // Another character of this server may have added something.
     mem.players = None;
     mem.good = None;
@@ -764,6 +790,8 @@ async fn run_with_until_done<G: Game>(
             // A fresh start tries everything again.
             mem.today.blocked.clear();
         }
+        mem.gem_offers = s.gem_offers();
+        note_troubles(s, mem, now);
         let before = mem.today.clone();
         mem.today.see(gs, now);
         if mem.today != before {
@@ -850,10 +878,8 @@ async fn run_with_until_done<G: Game>(
                     bail!("refused a command that is not on the allow list: {command:?}");
                 }
                 if !spares_items(&command, gs, &cfg.play) {
-                    log(&format!(
-                        "{module:?} is off for this run, item protection: {text}"
-                    ));
-                    mem.switch_off(module, now);
+                    log(&format!("{module:?} pauses, item protection: {text}"));
+                    block(s, mem, module, format!("item protection: {text}"), now);
                     continue;
                 }
                 if last
@@ -861,7 +887,7 @@ async fn run_with_until_done<G: Game>(
                     .is_some_and(|(c, o)| *c == command && *o == old)
                 {
                     log(&format!(
-                        "{module:?} repeats itself without effect, off: {text}"
+                        "{module:?} repeats itself without effect, pause: {text}"
                     ));
                     block(s, mem, module, format!("no effect: {text}"), now);
                     continue;
@@ -912,8 +938,11 @@ async fn run_with_until_done<G: Game>(
                                 mem.not_again.insert(ident.clone());
                             }
                         }
-                        if mem.today.blocked.remove(&format!("{module:?}")).is_some() {
-                            s.keep_today(&mem.today);
+                        if !is_lookup(&command) {
+                            errors.remove(&module);
+                        }
+                        if module == Module::Legendary && command == Command::Update {
+                            mem.asked.insert(module, now);
                         }
                         if let Some(players) = &mut mem.players {
                             let new = players.learn(&command, gs, Local::now());
@@ -972,8 +1001,12 @@ async fn run_with_until_done<G: Game>(
                                 log(&line);
                             }
                         }
-                        if let Err(why) = check_effect(&command, &old, &new) {
+                        if let Err(why) = check_mushrooms(&command, &old, &new) {
                             bail!("{module:?}: {why}");
+                        }
+                        if let Err(why) = check_effect(&command, &old, &new) {
+                            log(&format!("{module:?} pauses: {why}"));
+                            block(s, mem, module, format!("no effect: {text}"), now);
                         }
                     }
                     // A player who is gone, or too many questions. Nothing is wrong.
@@ -1004,13 +1037,24 @@ async fn run_with_until_done<G: Game>(
                         let n = errors.entry(module).or_default();
                         *n += 1;
                         log(&format!("  ERROR {n} in {module:?}: {e}"));
-                        mem.refused.push(command.clone());
-                        if *n >= 2 {
-                            log(&format!("{module:?} is off for this run"));
-                            block(s, mem, module, e.clone(), now);
-                        }
+                        let trouble = *n >= 2;
                         if limits.visit && is_conflict(&e) {
                             return Err(Problem::Conflict.into());
+                        }
+                        // The line was dead, the step itself may be fine.
+                        if e != sf_api::error::SFError::ConnectionError.to_string() {
+                            mem.refuse(Refusal {
+                                command: command.clone(),
+                                module,
+                                text: text.clone(),
+                                why: e.clone(),
+                                at: now,
+                            });
+                            note_troubles(s, mem, now);
+                        }
+                        if trouble {
+                            log(&format!("{module:?} pauses"));
+                            block(s, mem, module, e.clone(), now);
                         }
                         if error_row >= 3 {
                             return Err(Problem::Errors.into());
@@ -1491,9 +1535,9 @@ mod tests {
         let old = Snapshot::new(&state());
         let mut new = old.clone();
         new.mushrooms -= 1;
-        assert!(check_effect(&Command::BuyBeer, &old, &new).is_ok());
+        assert!(check_mushrooms(&Command::BuyBeer, &old, &new).is_ok());
         new.mushrooms -= 1;
-        assert!(check_effect(&Command::BuyBeer, &old, &new).is_err());
+        assert!(check_mushrooms(&Command::BuyBeer, &old, &new).is_err());
     }
 
     #[tokio::test(start_paused = true)]
@@ -1583,9 +1627,57 @@ mod tests {
             .collect();
         use FortressBuildingType::{LaborersQuarters, WoodcuttersHut};
         // The fake never really builds. The second try of the same command
-        // without any change switches the area off.
+        // without any change pauses the area.
         assert_eq!(built, [LaborersQuarters, WoodcuttersHut]);
         assert_eq!(g.count(|c| matches!(c, Command::Update)), 1);
+    }
+
+    /// Reported by a user: one refused step of the fortress must not stop the rest.
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_step_is_left_out_and_the_area_goes_on() {
+        use sf_api::gamestate::fortress::*;
+        let mut g = Fake::new();
+        g.gs.character.level = 30;
+        let mut f = Fortress::default();
+        f.buildings[FortressBuildingType::Smithy].level = 5;
+        f.resources[FortressResourceType::Wood].current = 10;
+        for u in f.units.values_mut() {
+            (u.count, u.level, u.upgrade_next_lvl) = (1, 60, 70);
+            u.upgrade_cost.wood = 1;
+        }
+        f.hall_of_knights_upgrade_price.wood = 1;
+        g.gs.fortress = Some(f);
+        g.gs.guild = Some(Default::default());
+        g.fail = |c| matches!(c, Command::FortressUpgradeUnit { .. });
+        let only = Limits {
+            only: Some(Module::Fortress),
+            ..limits(20, 60)
+        };
+        let mut mem = Memory::default();
+        // The fake does nothing for the hall either, so stop right after it.
+        let one = Limits {
+            max_actions: Some(2),
+            ..only
+        };
+        let mut cfg = live();
+        cfg.play.fortress_hall = true;
+        run_with(&mut g, &cfg, one, &mut mem).await.unwrap();
+        assert_eq!(
+            g.count(|c| matches!(c, Command::FortressUpgradeUnit { .. })),
+            1
+        );
+        assert_eq!(g.sent.last(), Some(&Command::FortressUpgradeHallOfKnights));
+        let keys: Vec<_> = mem.today.blocked.keys().collect();
+        assert_eq!(keys, ["skip Fortress"]);
+        assert!(!mem.rests(Module::Fortress, Local::now()));
+        // A finished building may be what was missing.
+        let f_type = FortressBuildingType::Smithy;
+        let done = Command::FortressBuildFinish {
+            f_type,
+            mushrooms: 0,
+        };
+        remember(&mut mem, &done);
+        assert!(mem.refused.is_empty());
     }
 
     #[tokio::test(start_paused = true)]
@@ -1611,7 +1703,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_failing_module_is_switched_off_and_the_rest_goes_on() {
+    async fn a_failing_module_pauses_and_the_rest_goes_on() {
         let mut g = Fake::new();
         g.fail = is_training;
         run(&mut g, &live(), limits(20, 600)).await.unwrap();
@@ -1633,7 +1725,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn wears_bought_gear_and_stops_if_that_fails() {
+    async fn wears_bought_gear_and_pauses_if_that_fails() {
         let rich = || {
             let mut g = Fake::new();
             g.gs.character.silver = 5_000;
@@ -1652,8 +1744,12 @@ mod tests {
 
         let mut g = rich();
         g.broken_equip = true;
-        assert!(run(&mut g, &live(), limits(40, 600)).await.is_err());
-        assert!(matches!(g.sent.last(), Some(Command::Equip { .. })));
+        let mut mem = Memory::default();
+        let end = run_with(&mut g, &live(), limits(40, 600), &mut mem).await;
+        assert!(end.is_ok());
+        assert_eq!(g.count(|c| matches!(c, Command::Equip { .. })), 1);
+        assert!(mem.today.blocked["Items"].starts_with("no effect: "));
+        assert!(g.count(is_quest) >= 5, "the rest goes on: {:?}", g.sent);
     }
 
     #[test]
@@ -1688,7 +1784,7 @@ mod tests {
         new.basis[4] += 1;
         assert!(check_effect(&train, &old, &new).is_ok());
         new.mushrooms -= 1;
-        assert!(check_effect(&train, &old, &new).is_err());
+        assert!(check_mushrooms(&train, &old, &new).is_err());
     }
 
     #[tokio::test(start_paused = true)]

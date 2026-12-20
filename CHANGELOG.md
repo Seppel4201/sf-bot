@@ -2,6 +2,22 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## 0.2.2
+
+**Deutsch**
+
+- Festung: Einheiten werden erst verbessert, wenn die Schmiede hoch genug ist. Lehnt der Server einen Schritt ab, lässt der Bot nur diesen aus und macht weiter
+- Legendary Dungeon: Nach einem Endgegner ohne bekannten Edelstein geht es weiter. Unbekannte Räume und Begegnungen verlässt der Bot
+- Kein Bereich bleibt nach einem Fehler mehr für den ganzen Tag aus. Er pausiert 30 Minuten und versucht es dann wieder
+- Ein einzelner ausgelassener Schritt steht gelb in der Übersicht
+
+**English**
+
+- Fortress: units are only upgraded once the smithy is high enough. If the server refuses a step, the bot leaves out just that one and goes on
+- Legendary Dungeon: the run goes on after a boss without a known gem. The bot leaves unknown rooms and encounters
+- No area stays off for the whole day after an error. It pauses for 30 minutes and tries again
+- A single step that is left out is shown in yellow on the overview
+
 ## 0.2.1
 
 **Deutsch**
