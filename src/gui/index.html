@@ -263,6 +263,7 @@ const dots=list=>list.filter(Boolean).flatMap((x,i)=>i?[' · ',x]:[x]);
 function lines_(c){
   const l=c.lines||{},t=c.today,x=l.dungeons,g=l.legendary,a=l.arena,f=l.fortress,u=l.underworld,e=l.hellevator,rows=[];
   const row=(id,name,list)=>{const k=dots(list);if(k.length)rows.push(h('div',{'data-key':id},h('dt',{},name),h('dd',{},k)))};
+  row('gold','Gold',[h('b',{},gold(c.silver))]);
   if(t)row('today','Heute',[`${t.steps} Aktionen`,['+',short_(t.xp),' ','XP'],['+',gold(t.silver),' ','Gold']]);
   if(x)row('dungeons','Dungeon',[x.last&&['Zuletzt: ',place_(x.last.name),' ',x.last.won?'gewonnen':'verloren'],
     x.next?x.next.good?['Nächster: ',place_(x.next.name),x.until&&[' ',until_(x.until)]]:['Nächster: ',place_(x.next.name),' ',`(nur ${Math.round(x.next.chance*100)} % Chance)`]:'Keiner offen']);

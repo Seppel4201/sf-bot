@@ -9,7 +9,7 @@ The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md)
 - Eigenes Fenster für Windows, macOS und Linux, auf Deutsch und Englisch, hell und dunkel
 - Mehrere Accounts und Charaktere spielen gleichzeitig, jeder mit eigenen Einstellungen
 - Schalter je Account und je Charakter: starten und pausieren, während der Bot läuft
-- Kompakte Übersicht: Abenteuerlust, letzter und nächster Dungeon, Legendary Dungeon, Arena, Festung, Unterwelt und mehr, mit laufenden Timern
+- Kompakte Übersicht: Abenteuerlust, letzter und nächster Dungeon, Legendary Dungeon, Arena, Festung, Unterwelt, aktuelles Gold und mehr, mit laufenden Timern
 - Alle 13 Klassen mit passenden Vorgaben für Training, Ausrüstung und Tränke
 - Quests, Expeditionen, Stadtwache, Arena, Dungeons, Turm, Haustiere, Gilde, Festung, Unterwelt, Arena-Manager
 - Laufende Events zuerst: Legendary Dungeon mit Statistik über jedes Leben, Hellevator, Weltboss
@@ -25,7 +25,7 @@ Bereiche mit dem Zeichen „experimentell“ liefen noch nicht oder nur teilweis
 - A window of its own for Windows, macOS and Linux, in German and English, light and dark
 - Several accounts and characters play at the same time, each with its own settings
 - A switch for each account and character: start and pause while the bot runs
-- Compact overview: thirst for adventure, last and next dungeon, Legendary Dungeon, arena, fortress, underworld and more, with running timers
+- Compact overview: thirst for adventure, last and next dungeon, Legendary Dungeon, arena, fortress, underworld, current gold and more, with running timers
 - All 13 classes with fitting presets for training, equipment and potions
 - Quests, expeditions, city guard, arena, dungeons, tower, pets, guild, fortress, underworld, arena manager
 - Running events first: Legendary Dungeon with statistics about every life, Hellevator, world boss
