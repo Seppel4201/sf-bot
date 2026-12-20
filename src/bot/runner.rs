@@ -11,8 +11,8 @@ use crate::{
     config::Config,
     login::Problem,
     mushrooms,
-    settings::DungeonStyle,
-    today::{Today, ACADEMY, TIME_MACHINE},
+    settings::{dungeon_key, DungeonStyle},
+    today::{Fought, Today, ACADEMY, TIME_MACHINE},
 };
 use anyhow::bail;
 use chrono::Local;
@@ -20,6 +20,7 @@ use sf_api::{
     command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
         character::Mount,
+        dungeons::{Dungeon, LightDungeon},
         fortress::FortressResourceType,
         items::{GemSlot, ItemCommandIdent},
         legendary_dungeon::{DungeonEffect, LegendaryDungeonStatus},
@@ -649,6 +650,9 @@ async fn run_with_until_done<G: Game>(
     // The state of the last visit is old.
     let mut refresh = limits.visit;
     mem.target = limits.target.clone();
+    if limits.visit {
+        mem.retry_events(Local::now());
+    }
     // Another character of this server may have added something.
     mem.players = None;
     mem.good = None;
@@ -806,7 +810,7 @@ async fn run_with_until_done<G: Game>(
                     log(&format!(
                         "{module:?} is off for this run, item protection: {text}"
                     ));
-                    mem.disabled.insert(module);
+                    mem.switch_off(module, now);
                     continue;
                 }
                 if last
@@ -816,7 +820,7 @@ async fn run_with_until_done<G: Game>(
                     log(&format!(
                         "{module:?} repeats itself without effect, off: {text}"
                     ));
-                    mem.disabled.insert(module);
+                    mem.switch_off(module, now);
                     continue;
                 }
                 if !limits.take() {
@@ -870,6 +874,20 @@ async fn run_with_until_done<G: Game>(
                         if !is_lookup(&command) {
                             mem.today.count(&who, &gs.character);
                             mem.today.note(&command);
+                            let place = match &command {
+                                Command::FightDungeon { dungeon, .. } => Some(*dungeon),
+                                Command::FightTower { .. } => {
+                                    Some(Dungeon::Light(LightDungeon::Tower))
+                                }
+                                _ => None,
+                            };
+                            if let Some(d) = place {
+                                mem.today.dungeon = Some(Fought {
+                                    at: Local::now(),
+                                    name: dungeon_key(d),
+                                    won: gs.last_fight.as_ref().is_some_and(|f| f.has_player_won),
+                                });
+                            }
                             s.keep_today(&mem.today);
                         }
                         compare_training_cost(&command, &old, &new);
@@ -918,7 +936,7 @@ async fn run_with_until_done<G: Game>(
                         mem.refused.push(command.clone());
                         if *n >= 2 {
                             log(&format!("{module:?} is off for this run"));
-                            mem.disabled.insert(module);
+                            mem.switch_off(module, now);
                         }
                         if limits.visit && is_conflict(&e) {
                             return Err(Problem::Conflict.into());
@@ -965,7 +983,7 @@ async fn run_with_until_done<G: Game>(
             }
             (Some(module), Decision::Halt(why)) => {
                 log(&format!("{module:?} stops, unknown state: {why}"));
-                mem.disabled.insert(module);
+                mem.switch_off(module, now);
             }
             (_, Decision::WaitUntil(t, why)) => {
                 let wait = (t - Local::now()).to_std().unwrap_or_default();

@@ -134,6 +134,8 @@ pub enum Lure {
 #[derive(Debug, Default)]
 pub struct Memory {
     pub disabled: HashSet<Module>,
+    /// When an event was switched off after trouble. It closes soon, so it gets another try.
+    pub event_off: HashMap<Module, DateTime<Local>>,
     pub arena_checked: Option<DateTime<Local>>,
     pub dungeons_checked: Option<DateTime<Local>>,
     pub viewed: HashSet<PlayerId>,
@@ -177,6 +179,26 @@ pub struct Memory {
     pub said: HashMap<Module, String>,
 }
 impl Memory {
+    /// Off for the rest of the day, but an event only for an hour.
+    pub fn switch_off(&mut self, module: Module, now: DateTime<Local>) {
+        self.disabled.insert(module);
+        if matches!(
+            module,
+            Module::Legendary | Module::Hellevator | Module::WorldBoss
+        ) {
+            self.event_off.insert(module, now);
+        }
+    }
+    pub fn retry_events(&mut self, now: DateTime<Local>) {
+        let off = &mut self.disabled;
+        self.event_off.retain(|module, at| {
+            let stays = now - *at < Duration::hours(1);
+            if !stays {
+                off.remove(module);
+            }
+            stays
+        });
+    }
     pub fn refused(&self, cmd: &Command) -> bool {
         self.refused.contains(cmd)
     }
@@ -303,6 +325,12 @@ pub fn order(gs: &GameState, cfg: &Config, now: DateTime<Local>) -> Vec<Module> 
         }
     }
     list
+}
+
+/// True if an event that closes soon has something to do right now.
+pub fn event_waits(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> bool {
+    let due = |m| matches!(decide(m, gs, cfg, mem, now), Decision::Do(_));
+    cfg.play.events_first && events::running(gs, now).into_iter().any(|(m, _)| due(m))
 }
 
 /// The first module with something to do wins, otherwise the earliest timer.
@@ -800,5 +828,17 @@ pub mod tests {
             .play_days
             .retain(|d| *d != chrono::Datelike::weekday(&now));
         assert!(is_day_off(&cfg, now) && is_night(&cfg, now));
+    }
+
+    #[test]
+    fn an_event_gets_another_try_after_trouble() {
+        let (mut mem, now) = (Memory::default(), Local::now());
+        mem.switch_off(Module::Legendary, now);
+        mem.switch_off(Module::Arena, now);
+        mem.retry_events(now + Duration::minutes(59));
+        assert!(mem.disabled.contains(&Module::Legendary));
+        mem.retry_events(now + Duration::minutes(61));
+        assert!(!mem.disabled.contains(&Module::Legendary));
+        assert!(mem.disabled.contains(&Module::Arena) && mem.event_off.is_empty());
     }
 }

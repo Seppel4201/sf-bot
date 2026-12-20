@@ -40,7 +40,7 @@ pub fn is_full(amount: u64, limit: u64, percent: u8) -> bool {
 }
 
 /// The next trip to the academy: after the hours from the settings, or when it is full.
-fn academy(
+pub fn academy(
     f: &Fortress,
     play: &Settings,
     mem: &Memory,

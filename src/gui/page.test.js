@@ -24,18 +24,22 @@ function open(lang){
   vm.runInContext(js.slice(0,-1)+';globalThis.overview=s=>{S=s;return h("div",{},control())}}',box);
   return box.overview}
 const min=n=>new Date(Date.now()+n*60000).toISOString();
-const who=(id,tavern)=>({id,name:id,class:'Mage',level:9,server:'s1',account:'a',saved:min(0),settings:{},tavern:{beer:0,beer_max:10,busy:null,...tavern}});
+const who=(id,tavern,lines={})=>({lines,today:{steps:2,xp:3,silver:400},id,name:id,class:'Mage',level:9,server:'s1',account:'a',saved:min(0),settings:{},tavern:{beer:0,beer_max:10,busy:null,...tavern}});
+const lines={dungeons:{last:{name:'Light_MinesOfGloria',won:true,at:min(-60)},next:{name:'Shadow_ToxicTree',chance:.8,good:true},until:min(75)},
+  legendary:{what:'runs',floor:5,life:86.9},arena:{done:3,of:10,until:min(4)},fortress:{building:null,gem:null,academy:min(72)},underworld:{building:null,machine:min(-1)}};
 const state=running=>({id:'Ann',state:null,running,plan:[],log:[],logins:{},events:[],config:{accounts:[],parallel:true,max_parallel:0},
-  characters:[who('Bob',{thirst:6000}),who('Ann',{thirst:3600,beer:1,busy:{what:'Quest',start:min(-5),end:min(15)}}),who('Cid',{thirst:0,busy:{what:'Expedition',floor:4}})]});
+  characters:[who('Bob',{thirst:6000}),who('Ann',{thirst:3600,beer:1,busy:{what:'Quest',start:min(-5),end:min(15)}},lines),who('Cid',{thirst:0,busy:{what:'Expedition',floor:4}})]});
 const width=e=>Math.round(parseFloat((e.style||e.attrs.style).match(/width:([\d.]+)%/)[1]));
-for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 von 10 Bier','noch 15 Min.','Etage 4 von 10']],['en',['60 of 100 min left','60 min used','1 of 10 beers','15 min left','Floor 4 of 10']]])
+for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 von 10 Bier',/noch 1[45]:\d\d/,'Etage 4 von 10','Zuletzt: Mines Of Gloria gewonnen',/Nächster: Toxic Tree \(Schatten\) in 1:1[45]:\d\d/,'Etage 5 von 100 · 87 % Leben',/3 von 10 Kämpfen · nächster in [34]:\d\d/,/Akademie in 1:1[12]:\d\d/,'Zeitmaschine jetzt']],['en',['60 of 100 min left','60 min used','1 of 10 beers',/left: 1[45]:\d\d/,'Floor 4 of 10','Last: Mines Of Gloria won',/Next: Toxic Tree \(Shadow\) in 1:1[45]:\d\d/,'Floor 5 of 100 · 87% life']]])
   for(const running of[null,{Ann:{until:null},Bob:{until:min(5),why:'quest'}}]){
     const page=open(lang)(state(running)),crowd=page.all(e=>e.id==='crowd')[0];
     assert(crowd,'the overview has no characters');
     assert.equal(crowd.childNodes.length,3);
     const bars=crowd.childNodes.map(t=>t.all(e=>e.className==='meter').map(m=>width(m.childNodes[0])));
     assert.deepEqual(bars,[[60,25],[100,0],[0,40]],'thirst and progress');
-    for(const w of words)assert(crowd.textContent.includes(w),`${w}: ${crowd.textContent}`);
+    for(const w of words)assert(w.test?w.test(crowd.textContent):crowd.textContent.includes(w),`${w}: ${crowd.textContent}`);
+    // Nothing is said about what is locked or off.
+    assert.equal(crowd.all(e=>e.nodeName==='DL').map(e=>e.childNodes.length).join(),'6,1,1');
     // Above the start button, so nobody has to look for it.
     const order=page.all(e=>['crowd','go','halt'].includes(e.id)).map(e=>e.id);
     assert.equal(order[0],'crowd')}

@@ -106,6 +106,36 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     if gs.dungeons.next_free_fight.is_none() {
         return nothing("no dungeon timer, a fight might cost a mushroom");
     }
+    match best(gs, &cfg.play, open) {
+        Some((chance, dungeon, name, true)) => match fight(gs, dungeon, pay) {
+            Some(command) => act(
+                format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
+                command,
+            ),
+            None => nothing("no dungeon enemy to simulate"),
+        },
+        Some((chance, ..)) => nothing(format!(
+            "best dungeon chance is only {:.0}%",
+            chance * 100.0
+        )),
+        None => nothing("no dungeon enemy to simulate"),
+    }
+}
+
+/// The dungeon the bot takes next, also while the timer still runs: chance from
+/// 0 to 1, and if that is enough.
+pub fn next_target(gs: &GameState, play: &Settings) -> Option<(f64, Dungeon, bool)> {
+    best(gs, play, open_dungeons(gs, play)).map(|(chance, d, _, good)| (chance, d, good))
+}
+
+fn best(
+    gs: &GameState,
+    play: &Settings,
+    open: Vec<Dungeon>,
+) -> Option<(f64, Dungeon, &'static str, bool)> {
+    if open.is_empty() {
+        return None;
+    }
     let squad = PlayerFighterSquad::new(gs);
     let alone = vec![Fighter::from(&squad.character)];
     let mut group: Vec<Fighter> = squad
@@ -115,8 +145,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         .map(Fighter::from)
         .collect();
     group.push(Fighter::from(&squad.character));
-    let best = open
-        .into_iter()
+    open.into_iter()
         .filter_map(|d| {
             let enemy = gs.dungeons.current_enemy(d)?;
             // The mirror image has no stats, so it can not be simulated.
@@ -130,38 +159,27 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             };
             let chance = simulate_battle(us, &[Fighter::from(enemy)], 1000, false);
             let wanted = match kind(d) {
-                DungeonKind::Tower => cfg.play.tower_min_chance,
-                DungeonKind::Light => cfg.play.dungeon_min_chance,
-                DungeonKind::Shadow => cfg.play.shadow_min_chance,
+                DungeonKind::Tower => play.tower_min_chance,
+                DungeonKind::Light => play.dungeon_min_chance,
+                DungeonKind::Shadow => play.shadow_min_chance,
             };
-            let wanted = cfg.play.dungeon_rule(d).min_chance.unwrap_or(wanted);
+            let wanted = play.dungeon_rule(d).min_chance.unwrap_or(wanted);
             let good = chance.win_ratio * 100.0 >= f64::from(wanted);
-            Some((chance.win_ratio, d, enemy.name, fight(gs, d, pay)?, good))
+            Some((chance.win_ratio, d, enemy.name, good))
         })
         // Each one has its own limit, so the ones above it come first.
         .max_by(|a, b| {
             let place = |d: Dungeon| {
-                let list = &cfg.play.dungeon_order;
+                let list = &play.dungeon_order;
                 let at = list.iter().position(|k| *k == kind(d));
-                Reverse(at.filter(|_| cfg.play.dungeon_by_list))
+                Reverse(at.filter(|_| play.dungeon_by_list))
             };
-            let first = |d: Dungeon| cfg.play.dungeon_rule(d).turn == Turn::First;
-            a.4.cmp(&b.4)
+            let first = |d: Dungeon| play.dungeon_rule(d).turn == Turn::First;
+            a.3.cmp(&b.3)
                 .then(first(a.1).cmp(&first(b.1)))
                 .then(place(a.1).cmp(&place(b.1)))
                 .then(a.0.total_cmp(&b.0))
-        });
-    match best {
-        Some((chance, dungeon, name, command, true)) => act(
-            format!("Fight {name} in {dungeon:?}, {:.0}% chance", chance * 100.0),
-            command,
-        ),
-        Some((chance, ..)) => nothing(format!(
-            "best dungeon chance is only {:.0}%",
-            chance * 100.0
-        )),
-        None => nothing("no dungeon enemy to simulate"),
-    }
+        })
 }
 
 #[cfg(test)]

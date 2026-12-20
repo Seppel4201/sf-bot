@@ -29,6 +29,16 @@ pub struct Today {
     pub idle_reset: Option<DateTime<Local>>,
     /// When the bot last emptied the academy and the time machine. Not only for today.
     pub collected: BTreeMap<String, DateTime<Local>>,
+    /// The last fight in a dungeon. Not only for today.
+    pub dungeon: Option<Fought>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Fought {
+    pub at: DateTime<Local>,
+    /// Like the settings: Light_... or Shadow_...
+    pub name: String,
+    pub won: bool,
 }
 
 pub const ARENA: &str = "arena";
@@ -51,6 +61,7 @@ impl Today {
                 date,
                 idle_reset: self.idle_reset,
                 collected: std::mem::take(&mut self.collected),
+                dungeon: self.dungeon.take(),
                 ..Self::default()
             };
         }
