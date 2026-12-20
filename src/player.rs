@@ -1,6 +1,9 @@
 //! A character on its server. Like the `SimpleSession` of sf-api, but it also
 //! reads answers that the library does not know yet.
-use crate::bot::wheel::{self, Wheel};
+use crate::bot::{
+    legendary,
+    wheel::{self, Wheel},
+};
 use chrono::Local;
 use sf_api::{
     command::Command,
@@ -16,6 +19,8 @@ pub struct Player {
     /// Boxed, because it is large and every future that holds a player copies it.
     state: Option<Box<GameState>>,
     wheels: Vec<Wheel>,
+    /// The last answer about the gems in the Legendary Dungeon.
+    gems: String,
 }
 
 async fn short_sleep() {
@@ -28,6 +33,7 @@ impl Player {
             session,
             state,
             wheels: Vec::new(),
+            gems: String::new(),
         }
     }
 
@@ -70,6 +76,10 @@ impl Player {
         &self.wheels
     }
 
+    pub fn gem_offers(&self) -> Vec<u32> {
+        legendary::gem_offers(&self.gems)
+    }
+
     pub fn forget_players(&mut self) {
         if let Some(gs) = &mut self.state {
             gs.lookup.reset_lookups();
@@ -100,11 +110,20 @@ impl Player {
         };
         let raw = |key| answer.values().get(key).map(|v| v.as_str().to_string());
         let (wheels, won) = (raw("wheelsactive"), raw("wheelresult"));
+        let gems = raw("iadungeonsoulstones");
         if let Err(e) = state.update(answer) {
             // The new wheel answers with numbers of a new meaning.
             if won.is_none() {
                 return Err(e);
             }
+        }
+        if let Some(text) = gems.filter(|text| *text != self.gems) {
+            // sf-api 0.5.0 has names for 1 to 23.
+            let odd = |n: &u32| !(1..=23).contains(n);
+            if legendary::gem_offers(&text).iter().any(odd) {
+                crate::bot::runner::log(&format!("  unknown gems {text}"));
+            }
+            self.gems = text;
         }
         if let Some(text) = wheels {
             let offset = state.server_time().current() - Local::now().naive_local();

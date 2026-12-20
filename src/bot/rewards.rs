@@ -135,7 +135,7 @@ mod tests {
             }],
         ));
         assert_eq!(step(&gs, &mem), Some(wheel::spin(2)));
-        mem.refused.push(wheel::spin(2));
+        mem.refuse(super::super::tests::refusal(wheel::spin(2)));
         assert_eq!(step(&gs, &mem), None);
     }
 

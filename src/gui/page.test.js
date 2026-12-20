@@ -56,10 +56,10 @@ for(const[running,paused,on,word]of[[null,[],false,'steht'],[{Ann:{until:null}},
   assert.equal(page.all(e=>e.className==='acc')[0].childNodes[1].textContent,word);
   assert.deepEqual(['Ann','Bob','Cid'].map(id=>isOn(by('play_'+id))),[true,true,false])}
 // What blocks a character is red on its card and, for the open one, at the top.
-for(const[lang,words]of[['de',['Hängt fest: ','Taverne angehalten: ','Rucksack voll: ','Quests gewählt']],['en',['Stuck: ','Tavern stopped: ','Backpack full: ','set to quests']]]){
-  const s=state({Ann:{until:null}});s.characters.find(c=>c.id==='Ann').blocked=[{what:'stuck',why:'Look at the arena'},{what:'area',module:'Tavern',why:'x'},{what:'backpack',sells:false},{what:'mode',offers:'Quests'}];
-  const page=open(lang)(s),red=e=>e.all(x=>x.className==='warn');
-  for(const id of['now','crowd']){const list=red(page.all(e=>e.id===id)[0]).map(e=>e.textContent);assert.equal(list.length,4);
+for(const[lang,words]of[['de',['Hängt fest: ','Taverne macht kurz Pause: ','Rucksack voll: ','Quests gewählt','Festung: ausgelassen: Bogenschützen auf Stufe 135 verbessern (ein Gebäude']],['en',['Stuck: ','Tavern pauses for a moment: ','Backpack full: ','set to quests','Fortress: left out: Upgrade Archer to level 135 (Server']]]){
+  const s=state({Ann:{until:null}});s.characters.find(c=>c.id==='Ann').blocked=[{what:'stuck',why:'Look at the arena'},{what:'area',module:'Tavern',why:'x'},{what:'backpack',sells:false},{what:'mode',offers:'Quests'},{what:'skip',module:'Fortress',why:'Upgrade Archer to level 135: Server responded with error: need higher building2'}];
+  const page=open(lang)(s),red=e=>e.all(x=>/^warn/.test(x.className));
+  for(const id of['now','crowd']){const list=red(page.all(e=>e.id===id)[0]).map(e=>e.textContent);assert.equal(list.length,5);
     words.forEach((w,i)=>assert(list[i].includes(w),`${w}: ${list[i]}`))}
   // Everybody has a button to start over, but not while paused in a running bot.
   assert.deepEqual(['Ann','Bob','Cid','acc_a'].map(id=>off(page.all(e=>e.id==='again_'+id)[0])),[false,true,true,false])}

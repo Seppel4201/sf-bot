@@ -554,11 +554,15 @@ fn area_lines(k: &Known, play: &Settings, today: &Today) -> Value {
 
 /// What keeps the character from playing and needs the user.
 fn blockers(gs: &GameState, play: &Settings, today: &Today) -> Vec<Value> {
+    use crate::today::SKIPPED;
     let mut out: Vec<Value> = today
         .blocked
         .iter()
         .map(|(area, why)| match area.as_str() {
             crate::today::STUCK => json!({"what": "stuck", "why": why}),
+            _ if area.starts_with(SKIPPED) => {
+                json!({"what": "skip", "module": area[SKIPPED.len()..], "why": why})
+            }
             _ => json!({"what": "area", "module": area, "why": why}),
         })
         .collect();
@@ -1433,8 +1437,10 @@ mod tests {
         (play.quests, play.expeditions, play.dungeons, play.tower) = (false, false, false, false);
         assert!(what(&gs, &play, &today).is_empty());
         today.blocked.insert("Tavern".into(), "unknown".into());
+        today.blocked.insert("skip Fortress".into(), "x: y".into());
         today.blocked.insert(crate::today::STUCK.into(), "x".into());
-        assert_eq!(what(&gs, &play, &today), ["area", "stuck"]);
+        assert_eq!(what(&gs, &play, &today), ["area", "skip", "stuck"]);
+        assert_eq!(blockers(&gs, &play, &today)[1]["module"], "Fortress");
     }
 
     #[test]

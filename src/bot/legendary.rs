@@ -86,11 +86,53 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             Decision::WaitUntil(healed.max(now + Duration::minutes(1)), plan.reason)
         }
         Move::Stop => match status {
+            S::PickGem { .. } => unknown_gems(mem, now),
             S::Unavailable | S::Ended(_) | S::NotEntered(_) | S::TakeItem { .. } => {
                 nothing(plan.reason)
             }
             _ => Decision::Halt(plan.reason),
         },
+    }
+}
+
+const PICK_GEM: &str = "IADungeonSelectSoulStone";
+/// Picks a gem by its number, for those without a name in the library.
+fn gem(number: u32) -> Command {
+    Command::Custom {
+        cmd_name: PICK_GEM.into(),
+        arguments: vec![number.to_string()],
+    }
+}
+pub fn is_gem(cmd: &Command) -> bool {
+    matches!(cmd, Command::Custom { cmd_name, arguments } if cmd_name == PICK_GEM
+        && matches!(arguments.as_slice(), [n] if n.parse::<u32>().is_ok_and(|n| n > 0)))
+}
+/// The numbers of the gems on offer in `iadungeonsoulstones`: six values per
+/// gem, the first three are those we own.
+pub fn gem_offers(raw: &str) -> Vec<u32> {
+    let all: Vec<i64> = raw
+        .split('/')
+        .map(|v| v.trim().parse().unwrap_or(0))
+        .collect();
+    let types = all.as_chunks::<6>().0.iter().skip(3).map(|gem| gem[0]);
+    types
+        .filter_map(|t| u32::try_from(t).ok().filter(|t| *t > 0))
+        .collect()
+}
+
+/// A boss is beaten, but no gem with a name is there. Reported by a user, and
+/// another bot (Dejwwik/SFgame_bot) goes on without a gem then.
+fn unknown_gems(mem: &Memory, now: DateTime<Local>) -> Decision {
+    let asked = mem.asked.get(&super::Module::Legendary);
+    if let Some(number) = mem.gem_offers.first() {
+        act(format!("Take the unknown gem {number}"), gem(*number))
+    } else if asked.is_some_and(|t| now - *t < Duration::minutes(5)) {
+        act(
+            "No gem on offer, go on",
+            Command::LegendaryDungeonForcedContinue,
+        )
+    } else {
+        act("Ask again for the gems", Command::Update)
     }
 }
 
@@ -364,9 +406,11 @@ fn plan_room(
             Command::LegendaryDungeonMonsterCollectKey,
             "Collect what is left in the room",
         ),
-        RoomStatus::Special => stop(format!(
-            "Unhandled special stage in {typ:?} ({encounter:?})"
-        )),
+        // The same bot does this in every room but the one with the gems.
+        RoomStatus::Special => send(
+            Command::LegendaryDungeonForcedContinue,
+            format!("Special stage in {typ:?}, go on"),
+        ),
         RoomStatus::Entered => plan_entered(d, encounter, typ, ctx),
     }
 }
@@ -402,8 +446,9 @@ fn plan_entered(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType, c
         PigRoom | FlyingTube | RockPaperScissors | UndeadFiend | Valaraukar | WheelOfFortune
         | SpiderWeb | BetaRoom | KeyToFailureShop | RainbowRoom => leave("Risky room"),
 
-        // FloodedRoom is handled in plan_room before we get here.
-        FloodedRoom | RoomType::Unknown => stop("Unknown room type"),
+        RoomType::Unknown => leave("Unknown room"),
+        // Handled in plan_room before we get here.
+        FloodedRoom => stop("Flooded room"),
     }
 }
 
@@ -455,7 +500,10 @@ fn plan_encounter(
             Command::LegendaryDungeonEncounterLeave,
             format!("{encounter:?} is risky"),
         ),
-        Unknown => stop(format!("Unknown encounter in {typ:?}")),
+        Unknown => send(
+            Command::LegendaryDungeonEncounterLeave,
+            format!("Unknown encounter in {typ:?}"),
+        ),
     }
 }
 
@@ -750,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn risky_rooms_are_left_and_unknown_ones_stop() {
+    fn risky_and_unknown_rooms_are_left() {
         use RoomStatus::*;
         let d = dungeon(100, 0);
         let none = RoomEncounter::Unknown;
@@ -765,8 +813,18 @@ mod tests {
                 Move::Send(Command::LegendaryDungeonRoomLeave)
             );
         }
-        assert_eq!(room(&d, RoomType::Unknown, none, Entered), Move::Stop);
-        assert_eq!(room(&d, RoomType::Generic, none, Entered), Move::Stop);
+        assert_eq!(
+            room(&d, RoomType::Unknown, none, Entered),
+            Move::Send(Command::LegendaryDungeonRoomLeave)
+        );
+        assert_eq!(
+            room(&d, RoomType::Generic, none, Entered),
+            Move::Send(Command::LegendaryDungeonEncounterLeave)
+        );
+        assert_eq!(
+            room(&d, RoomType::SoulBath, none, Special),
+            Move::Send(Command::LegendaryDungeonForcedContinue)
+        );
         assert_eq!(
             room(&d, RoomType::Generic, RoomEncounter::MimicChest, Entered),
             Move::Send(Command::LegendaryDungeonEncounterLeave)
@@ -803,6 +861,71 @@ mod tests {
         );
         d.keys = 0;
         assert_eq!(shop(&d), Move::Send(Command::LegendaryDungeonRoomLeave));
+    }
+
+    /// Reported by a user: "No known gem on offer" stopped the event.
+    #[test]
+    fn a_boss_without_a_known_gem_is_no_dead_end() {
+        let mut gs = crate::bot::tests::state();
+        gs.character.level = 300;
+        let mut active = serde_json::to_value(dungeon(60, 1)).unwrap();
+        active["stage"] = "RoomSpecial".into();
+        active["room_type"] = "BossRoom".into();
+        let mut step = |offers: serde_json::Value, mem: &Memory| {
+            active["available_gems"] = offers;
+            gs.legendary_dungeon = serde_json::from_value(serde_json::json!({
+                "theme": "LordOfTheThings",
+                "start": "2026-01-01T00:00:00+01:00",
+                "end": "2099-01-01T00:00:00+01:00",
+                "close": "2099-01-02T00:00:00+01:00",
+                "active": active,
+            }))
+            .unwrap();
+            match decide(&gs, &crate::bot::tests::cfg(), mem, Local::now()) {
+                Decision::Do(a) => a.command,
+                d => panic!("{d:?}"),
+            }
+        };
+        let gem_of = |typ| {
+            serde_json::to_value(GemOfFate {
+                typ,
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let mut mem = Memory::default();
+        // Nothing there: ask once, then go on.
+        let none = serde_json::json!([]);
+        assert_eq!(step(none.clone(), &mem), Command::Update);
+        mem.asked
+            .insert(crate::bot::Module::Legendary, Local::now());
+        assert_eq!(step(none, &mem), Command::LegendaryDungeonForcedContinue);
+        // Only gems without a name: the first one, by its number.
+        let odd = gem_of(GemOfFateType::Unknown);
+        mem.gem_offers = vec![24, 25];
+        let cmd = step(serde_json::json!([odd, odd]), &mem);
+        assert_eq!(cmd, gem(24));
+        let cfg = crate::bot::tests::cfg();
+        assert!(crate::bot::is_allowed(&cmd, &cfg));
+        assert!(!crate::bot::is_allowed(&gem(0), &cfg));
+        // Mixed: the one we know.
+        let known = gem_of(GemOfFateType::LodeStone);
+        assert_eq!(
+            step(serde_json::json!([odd, known]), &mem),
+            Command::LegendaryDungeonPickGem {
+                gem_type: GemOfFateType::LodeStone
+            }
+        );
+    }
+
+    #[test]
+    fn the_numbers_of_the_offered_gems() {
+        let own = "1/1/25/10/-5/2/0/0/0/0/0/0/0/0/0/0/0/0";
+        assert_eq!(
+            gem_offers(&format!("{own}/24/1/5/0/0/0/0/0/0/0/0/0/7/1/5/0/0/0")),
+            [24, 7]
+        );
+        assert!(gem_offers(own).is_empty() && gem_offers("").is_empty());
     }
 
     #[test]

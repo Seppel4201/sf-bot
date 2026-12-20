@@ -23,7 +23,12 @@ pub mod watch;
 pub mod wheel;
 pub mod witch;
 
-use crate::{config::Config, mushrooms, settings::Settings, today::Today};
+use crate::{
+    config::Config,
+    mushrooms,
+    settings::Settings,
+    today::{Today, SKIPPED},
+};
 use chrono::{DateTime, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use sf_api::{
@@ -35,7 +40,7 @@ use sf_api::{
     },
     PlayerId,
 };
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// In the default priority order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -103,7 +108,7 @@ pub enum Decision {
     Nothing(String),
     /// Nobody and nothing good enough. Not worth another look for a while.
     Rest(String),
-    /// Unknown state. The module is switched off and the reason is logged.
+    /// Unknown state. The module pauses for a while and the user is told why.
     Halt(String),
 }
 
@@ -133,12 +138,22 @@ pub enum Lure {
     Found,
 }
 
+/// A step the server did not accept. It is left out for a while.
+#[derive(Debug, Clone)]
+pub struct Refusal {
+    pub command: Command,
+    pub module: Module,
+    pub text: String,
+    pub why: String,
+    pub at: DateTime<Local>,
+}
+/// Nearly every requirement takes longer than this, a building even days.
+const REFUSED: Duration = Duration::hours(3);
+
 /// What the bot remembers within one run.
 #[derive(Debug, Default)]
 pub struct Memory {
     pub disabled: HashSet<Module>,
-    /// When an event was switched off after trouble. It closes soon, so it gets another try.
-    pub event_off: HashMap<Module, DateTime<Local>>,
     pub arena_checked: Option<DateTime<Local>>,
     pub dungeons_checked: Option<DateTime<Local>>,
     pub viewed: HashSet<PlayerId>,
@@ -170,7 +185,11 @@ pub struct Memory {
     pub asked: HashMap<Module, DateTime<Local>>,
     /// Commands the server answered with an error. The late areas try something
     /// else then, because not every requirement is in the state.
-    pub refused: Vec<Command>,
+    pub refused: Vec<Refusal>,
+    /// Areas that rest because something went wrong, and what.
+    pub trouble: HashMap<Module, String>,
+    /// The raw types of the gems on offer in the Legendary Dungeon.
+    pub gem_offers: Vec<u32>,
     /// Unknown until the bot looked, and again after a spin.
     pub wheels: Option<(DateTime<Local>, Vec<wheel::Wheel>)>,
     /// Deliveries that were claimed in this run.
@@ -202,29 +221,45 @@ impl Memory {
         self.rest.get(&module).is_some_and(|(t, _)| *t > now)
     }
 
-    /// Off for the rest of the day. Events close soon and the tavern is most of
-    /// the XP, so these get another try every hour.
-    pub fn switch_off(&mut self, module: Module, now: DateTime<Local>) {
-        self.disabled.insert(module);
-        if matches!(
-            module,
-            Module::Legendary | Module::Hellevator | Module::WorldBoss | Module::Tavern
-        ) {
-            self.event_off.insert(module, now);
-        }
+    /// Trouble never ends an area for the day. It rests and gets another try.
+    pub fn pause(&mut self, module: Module, why: String, now: DateTime<Local>) {
+        self.trouble.insert(module, why.clone());
+        self.rest(module, why, now);
     }
-    pub fn retry_events(&mut self, now: DateTime<Local>) {
-        let off = &mut self.disabled;
-        self.event_off.retain(|module, at| {
-            let stays = now - *at < Duration::hours(1);
-            if !stays {
-                off.remove(module);
-            }
-            stays
-        });
+    pub fn refuse(&mut self, refusal: Refusal) {
+        self.refused.retain(|r| r.command != refusal.command);
+        self.refused.push(refusal);
     }
     pub fn refused(&self, cmd: &Command) -> bool {
-        self.refused.contains(cmd)
+        use Command::FortressBuildUnit as Train;
+        self.refused.iter().any(|r| match (&r.command, cmd) {
+            // The number changes with the wood, the reason does not.
+            (Train { unit: a, .. }, Train { unit: b, .. }) => a == b,
+            (a, b) => a == b,
+        })
+    }
+    /// Forgets what is over and lists the rest for the user.
+    pub fn troubles(&mut self, now: DateTime<Local>) -> BTreeMap<String, String> {
+        self.refused.retain(|r| now - r.at < REFUSED);
+        let rest = &self.rest;
+        self.trouble
+            .retain(|m, _| rest.get(m).is_some_and(|(t, _)| *t > now));
+        let mut out: BTreeMap<_, _> = self
+            .trouble
+            .iter()
+            .map(|(m, why)| (format!("{m:?}"), why.clone()))
+            .collect();
+        for r in self
+            .refused
+            .iter()
+            .filter(|r| !self.trouble.contains_key(&r.module))
+        {
+            out.insert(
+                format!("{SKIPPED}{:?}", r.module),
+                format!("{}: {}", r.text, r.why),
+            );
+        }
+        out
     }
 }
 
@@ -499,7 +534,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::ExpeditionSkipWait { typ } => *typ == TimeSkip::Glass,
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
-        C::Custom { .. } => wheel::is_free(cmd),
+        C::Custom { .. } => wheel::is_free(cmd) || legendary::is_gem(cmd),
         // The other two actions cost mushrooms.
         C::Blacksmith { action, .. } => matches!(
             action,
@@ -582,6 +617,16 @@ pub mod tests {
             sleep_to_hour: 0,
             play: Settings::all_on(),
             ..Config::default()
+        }
+    }
+
+    pub fn refusal(command: Command) -> Refusal {
+        Refusal {
+            command,
+            module: Module::Fortress,
+            text: "step".into(),
+            why: "no".into(),
+            at: Local::now(),
         }
     }
 
@@ -859,14 +904,31 @@ pub mod tests {
     }
 
     #[test]
-    fn an_event_gets_another_try_after_trouble() {
+    fn trouble_is_over_after_a_while() {
         let (mut mem, now) = (Memory::default(), Local::now());
-        mem.switch_off(Module::Legendary, now);
-        mem.switch_off(Module::Arena, now);
-        mem.retry_events(now + Duration::minutes(59));
-        assert!(mem.disabled.contains(&Module::Legendary));
-        mem.retry_events(now + Duration::minutes(61));
-        assert!(!mem.disabled.contains(&Module::Legendary));
-        assert!(mem.disabled.contains(&Module::Arena) && mem.event_off.is_empty());
+        mem.pause(Module::Arena, "x".into(), now);
+        mem.refuse(Refusal {
+            command: Command::FortressGemStoneSearch,
+            module: Module::Fortress,
+            text: "Search for a gem".into(),
+            why: "no".into(),
+            at: now,
+        });
+        let list = |mem: &mut Memory, minutes| {
+            let all = mem.troubles(now + Duration::minutes(minutes));
+            all.into_iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            list(&mut mem, 29),
+            ["Arena=x", "skip Fortress=Search for a gem: no"]
+        );
+        assert!(mem.rests(Module::Arena, now + Duration::minutes(29)));
+        assert!(!mem.rests(Module::Arena, now + Duration::minutes(31)));
+        assert_eq!(list(&mut mem, 31), ["skip Fortress=Search for a gem: no"]);
+        assert!(mem.refused(&Command::FortressGemStoneSearch));
+        assert!(list(&mut mem, 181).is_empty());
+        assert!(!mem.refused(&Command::FortressGemStoneSearch));
     }
 }
