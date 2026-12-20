@@ -46,7 +46,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .meter{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}
 .lines{grid-column:1/-1;margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:13px;display:grid;gap:3px}.lines>div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px}.lines dt{color:var(--dim)}.lines dd{margin:0;overflow-wrap:anywhere}.tick{font-variant-numeric:tabular-nums}
-#crowd{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));align-items:start}
+#crowd .tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));align-items:start}
+.acc{display:flex;gap:12px;align-items:center;cursor:pointer}.acc h3{flex:1;margin:14px 0 6px;overflow-wrap:anywhere}.onoff{display:flex;gap:10px;align-items:center}
 .missed{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;font-size:14px}
 .gauge{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin-top:8px;font-size:14px}.gauge .meter,.gauge small{grid-column:1/-1}.gauge small{color:var(--dim)}.gauge.busy .meter i{background:var(--dim)}
 .btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
@@ -189,10 +190,13 @@ window.closing=async()=>{
 let timer;const say=t=>{msg.textContent=tr(t);clearTimeout(timer);timer=setTimeout(()=>msg.textContent='',6000)};
 
 const who_=()=>S.state?C().name:'deinem Charakter';
-// Who plays when the bot starts. Only this browser remembers it.
-const team=()=>{let ids=[];try{ids=JSON.parse(localStorage.getItem('team'))||[]}catch(e){}ids=ids.filter(id=>S.characters.some(c=>c.id===id));return ids.length?ids:[S.id]};
+// Who plays is saved with each character, a rest with the account. The bot notices both.
+const plays=c=>!!c.settings.autoplay;
+const team=()=>{const ids=S.characters.filter(plays).map(c=>c.id);return ids.length?ids:S.id?[S.id]:[]};
+const rests=id=>(S.config.paused_accounts||[]).includes(id);
+const onAccount=id=>S.characters.filter(c=>c.account===id);
 const canPlay=c=>loginOf(c.account).state!=='out'&&S.config.accounts.some(a=>idOf(a)===c.account);
-const busy_=()=>{const ids=Object.keys(S.running||{});return S.running==null?'Bot steht':ids.length===1?'Bot läuft mit '+nameOf(ids[0]):ids.length?`Bot läuft mit ${ids.length} Charakteren`:'Bot läuft'};
+const busy_=()=>{const ids=Object.keys(S.running||{});return S.running==null?'Bot steht':ids.length===1?'Bot läuft mit '+nameOf(ids[0]):ids.length?`Bot läuft mit ${ids.length} Charakteren`:S.characters.some(c=>plays(c)&&!rests(c.account))?'Bot läuft':'Alles pausiert'};
 // The next one to play, if all of them wait.
 const pause_=()=>{const all=Object.values(S.running||{}).filter(d=>!d.off);return all.length&&all.every(d=>d.until&&Date.parse(d.until)>Date.now())?all.map(d=>d.until).sort((a,b)=>Date.parse(a)-Date.parse(b))[0]:null};
 const nameOf=id=>(S.characters.find(c=>c.id===id)||{name:id}).name;
@@ -254,27 +258,53 @@ function lines_(c){
   if(e)row('hellevator','Hellevator',[`Etage ${e.floor}`,[num(e.cards),' ','Schlüsselkarten'],e.until&&['nächste',' ',until_(e.until)]]);
   return rows.length>0&&h('dl',{className:'lines'},rows)}
 const short_=n=>n<1e6?num(n):Number(n).toLocaleString(LANG==='de'?'de-DE':'en-GB',{notation:'compact',maximumFractionDigits:1});
-// All characters side by side: what they do and how much thirst is left.
+// All characters side by side, by account: what they do and how much thirst is left.
 // The server puts the last one played first, here everyone keeps the place.
 function crowd(){
   if(!S.characters.length)return;
-  return[S.characters.length>1&&h('h3',{},'Alle Charaktere'),h('div',{className:'tiles',id:'crowd'},[...S.characters].sort((a,b)=>a.id<b.id?-1:1).map(c=>{const d=(S.running||{})[c.id];return h('div',{className:'tile'+(d&&d.off?' off':''),'data-key':c.id},h('b',{},c.name),h('span',{className:'dim'},!d?S.running!=null?'spielt nicht mit':'':d.off?'aus':d.until?'wartet':'spielt'),
-    d&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),thirst_(c),lines_(c))}))]}
+  const known=S.config.accounts.map(idOf),ids=[...known,...new Set(S.characters.map(c=>c.account).filter(a=>!known.includes(a)))].filter(a=>onAccount(a).length);
+  return h('div',{id:'crowd'},ids.map(a=>{
+    const on=S.running!=null&&!rests(a)&&onAccount(a).some(plays),box=h('input',{type:'checkbox',role:'switch',id:'acc_'+a,checked:on,disabled:!onAccount(a).some(canPlay),'aria-label':`Account ${a}`,onchange:()=>switchAccount(a,box.checked)});
+    return h('section',{'data-key':a},h('label',{className:'acc'},h('h3',{},`Account ${a}`),h('span',{className:'dim'},on?'spielt':S.running!=null||rests(a)?'pausiert':'steht'),box),
+      h('div',{className:'tiles'},onAccount(a).sort((x,y)=>x.id<y.id?-1:1).map(tile_)))}))}
+function tile_(c){
+  const d=(S.running||{})[c.id],on=plays(c)&&!rests(c.account),box=h('input',{type:'checkbox',role:'switch',id:'play_'+c.id,checked:plays(c),disabled:!canPlay(c),'aria-label':`${c.name} spielt mit`,onchange:()=>switchCharacter(c,box.checked)});
+  return h('div',{className:'tile'+(d&&d.off||!plays(c)?' off':''),'data-key':c.id},h('b',{},c.name),
+    h('span',{className:'onoff'},h('span',{className:'dim'},d&&!on?d.until||d.off?'pausiert':'wird pausiert':!plays(c)?'spielt nicht mit':S.running==null?'':!on?'pausiert':!d?'gleich dran':d.off?'aus':d.until?'wartet':'spielt'),box),
+    d&&on&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),thirst_(c),lines_(c))}
+const pauses=(ids,text)=>saved('pause',{paused:ids.filter(a=>S.config.accounts.some(x=>idOf(x)===a))},text);
+const PAUSED='Pausiert. Ein laufender Schritt wird noch fertig.';
+async function switchCharacter(c,on){
+  await saved('characters',{ids:[c.id],settings:{autoplay:on}},!on?S.running==null?'Spielt nicht mehr mit.':PAUSED:S.running==null?'Spielt mit, sobald der Bot läuft.':rests(c.account)?'Spielt mit, sobald der Account läuft.':'Spielt gleich mit.');load(true)}
+async function switchAccount(a,on){
+  const rest=S.config.paused_accounts||[];
+  if(!on)await pauses([...rest,a],PAUSED);
+  else if(S.running==null)await startBot(a);
+  else{const who=onAccount(a).filter(canPlay);
+    if(!who.some(plays)){if(!await ask(`Keiner spielt hier mit. ${who.map(c=>c.name).join(', ')} einschalten?`))return load(true);
+      if(!await send('characters',{ids:who.map(c=>c.id),settings:{autoplay:true}}))return load(true)}
+    await pauses(rest.filter(x=>x!==a),'Spielt gleich weiter.')}
+  load(true)}
 const atOnce=()=>{const c=S.config;return!c.parallel||c.max_parallel===1?'Alle gewählten kommen nacheinander dran.':c.max_parallel?`Höchstens ${c.max_parallel} spielen gleichzeitig, die anderen warten.`:'Alle gewählten spielen gleichzeitig.'};
 const clock=t=>new Date(t).toLocaleTimeString(LANG==='de'?'de-DE':'en-GB',{hour:'2-digit',minute:'2-digit'});
-async function startBot(){
-  const ids=team().filter(id=>canPlay(S.characters.find(c=>c.id===id)));
-  if(!ids.length)return say('Wähle mindestens einen Charakter, der angemeldet ist.');
-  if(!await ask(`Der Bot spielt jetzt wirklich mit ${ids.map(nameOf).join(', ')}, bis du stoppst. Verbrauchtes Gold kommt nicht zurück. Starten?`))return;
-  if(await send('start',{characters:ids})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
+// Everybody who is switched on, or with an account only the ones there.
+async function startBot(account){
+  const accounts=S.config.accounts.map(idOf),one=typeof account==='string',all=S.characters.filter(canPlay),here=one?onAccount(account).filter(canPlay):all.filter(c=>!rests(c.account)).some(plays)?all.filter(c=>!rests(c.account)):all;
+  const chosen_=here.filter(plays),who=chosen_.length?chosen_:one?here:here.filter(c=>c.id===S.id);
+  if(!who.length)return say('Wähle mindestens einen Charakter, der angemeldet ist.');
+  if(!await ask(`Der Bot spielt jetzt wirklich mit ${who.map(c=>c.name).join(', ')}, bis du stoppst. Verbrauchtes Gold kommt nicht zurück. Starten?`))return;
+  if(!chosen_.length&&!await send('characters',{ids:who.map(c=>c.id),settings:{autoplay:true}}))return;
+  const paused=accounts.filter(a=>one?a!==account:rests(a)&&!who.some(c=>c.account===a));
+  if(!await send('pause',{paused}))return;
+  if(await send('start',{characters:[]})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
   return[now_(),crowd(),running_(),h('div',{className:'tools'},
-    S.running==null?button('go','Bot starten',startBot,'go big',!S.state||isOut()&&!S.characters.some(canPlay))
+    S.running==null?button('go','Bot starten',()=>startBot(),'go big',!S.state||isOut()&&!S.characters.some(canPlay))
      :button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt big'),
     button('fresh','Spielstand holen',fetchNow,'',S.running!=null)),
    h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Er spielt, bis du stoppst. Ist nichts fällig, wartet er auf den nächsten Timer. ',lim&&button('toLimits','Limits ändern',()=>go('settings'),'small')),
-   S.characters.length>1&&[h('h3',{},'Wer spielt mit?'),h('p',{className:'dim'},atOnce(),' ',button('toParallel','Ändern',()=>go('settings'),'small')),S.characters.map(x=>{const box=h('input',{type:'checkbox',role:'switch',id:'play_'+x.id,checked:team().includes(x.id),disabled:S.running!=null||!canPlay(x),onchange:()=>{const ids=team().filter(i=>i!==x.id);if(box.checked)ids.push(x.id);if(!ids.length){box.checked=true;return say('Mindestens einer muss mitspielen.')}localStorage.setItem('team',JSON.stringify(ids))}});return h('label',{className:'row'},h('span',{},label(x)),box)})],
+   S.characters.length>1&&h('p',{className:'dim'},atOnce(),' ',button('toParallel','Ändern',()=>go('settings'),'small')),
    accountNote()]}
 // One tile per area: its switch, what it does next, and the way to its settings.
 const tiles=()=>MENU.map(([group,items])=>[group,items.filter(([id])=>PAGE_OF[id])]).filter(x=>x[1].length).map(([group,items])=>[h('h3',{},group),h('div',{className:'tiles'},items.map(([id,name])=>{
@@ -449,7 +479,7 @@ const DAYS={Mon:'Montag',Tue:'Dienstag',Wed:'Mittwoch',Thu:'Donnerstag',Fri:'Fre
 const GEM={best:'Der wertvollste',main:'Hauptattribut',constitution:'Ausdauer',luck:'Glück'};
 const FIELD={
 goal:['Ziel','Danach wählt der Bot Quests, Expeditionswege und Belohnungen','sel',{xp:'Erfahrung',gold:'Gold',balanced:'Ausgewogen'}],
-autoplay:['Beim Autostart mitspielen','Nur wichtig, wenn du den Bot mit den Vorlagen aus dem Ordner „autostart“ startest','bool'],
+autoplay:['Spielt mit','Derselbe Schalter wie in der Übersicht. Gilt auch für den Autostart','bool'],
 events_first:['Events zuerst','Laufende Events wie der Legendary Dungeon kommen vor allem anderen dran, weil sie enden','bool'],order:['Reihenfolge','Was oben steht, kommt zuerst dran','order',MOD],
 use_glasses:['Sanduhren nutzen','Überspringt Wartezeiten von Quests und Expeditionen','bool'],
 glass_min_secs:['Sanduhr erst ab (Sekunden)','Kürzere Wartezeiten wartet der Bot ab','int',{min:0,max:3600}],
@@ -787,7 +817,7 @@ const controlPage=(id,info,top)=>()=>{
      const mine=diff(f.read(),c.settings);
      if(!Object.keys(mine).length){dirty=false;draw();return say('Nichts geändert.')}
      saved('characters',{ids:[c.id],settings:mine},'Gespeichert.')},'go'),
-    button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
+    button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill({...presetOf(c.class),autoplay:c.settings.autoplay});say('Preset eingetragen. Noch speichern.')}),unsaved()),
    more_(f),h('h3',{},'Aktueller Stand'),id==='scrapbook'?info():live('info',info)]};
 const GLOBAL=[['Mehrere Charaktere',['parallel','max_parallel']],['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Programm',['server','gui_port']]];
 function settings(){
@@ -819,6 +849,8 @@ function accounts(){
 const me=()=>S.characters.find(c=>c.id===S.id);
 const label=c=>`${c.name} (${CLASS[c.class]||c.class}, ${c.server})`;
 const presetOf=k=>S.presets[k].own||S.presets[k].builtin;
+// Everything but who plays.
+const taste=({autoplay,...s})=>s;
 // All areas at once, the values in them stay.
 const quick=(id,text,on)=>button(id,text,async()=>{const c=me();if(await ask(on?`Bei ${c.name} alle Bereiche einschalten?`:`Bei ${c.name} alle Bereiche ausschalten?`))saved('characters',{ids:[c.id],settings:Object.fromEntries(S.areas.map(k=>[k,on]))},'Gespeichert.')});
 const offNow=()=>S.areas.filter(k=>!me().settings[k]);
@@ -827,18 +859,18 @@ function play(){
   const from=h('select',{id:'from'},others.map(x=>h('option',{value:x.id},label(x))));
   const to=others.map(x=>h('input',{type:'checkbox',id:'to_'+x.id,value:x.id,oninput:()=>dirty=true}));
   return[h('h2',{},'Ziel und Reihenfolge'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Alles Weitere stellst du auf der Seite des jeweiligen Bereichs ein.'),live_(),
-   f.rows,h('div',{className:'tools save'},button('save','Speichern',()=>{const out=diff(f.read(),c.settings);if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}saved('characters',{ids:[c.id],settings:out},'Gespeichert.')},'go'),button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill(presetOf(c.class));say('Preset eingetragen. Noch speichern.')}),unsaved()),
+   f.rows,h('div',{className:'tools save'},button('save','Speichern',()=>{const out=diff(f.read(),c.settings);if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}saved('characters',{ids:[c.id],settings:out},'Gespeichert.')},'go'),button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill({...presetOf(c.class),autoplay:c.settings.autoplay});say('Preset eingetragen. Noch speichern.')}),unsaved()),
    h('h3',{},'Schnellwahl'),h('p',{className:'dim'},'Schaltet nur die Bereiche um, alle anderen Werte bleiben.'),h('div',{className:'tools'},quick('allOn','Alles an',true),quick('allOff','Alles aus',false)),
    h('h3',{},'Alle Einstellungen auf einmal'),h('div',{className:'tools'},button('usePreset',`${cls}-Preset laden`,async()=>await ask(`Alle Einstellungen von ${c.name} durch das ${cls}-Preset ersetzen?`)&&saved('characters',{ids:[c.id],settings:presetOf(c.class)},'Preset geladen.')),
     button('asPreset',`Als ${cls}-Preset speichern`,async()=>await ask('Die gespeicherten Einstellungen als Preset für neue Charaktere dieser Klasse nehmen?')&&saved('preset',{class:c.class,settings:c.settings},'Preset gespeichert.')),
-    others.length>0&&[h('label',{},'Kopieren von',from),button('copyFrom','Übernehmen',async()=>await ask(`Alle Einstellungen von ${c.name} ersetzen?`)&&saved('characters',{ids:[c.id],settings:S.characters.find(x=>x.id===from.value).settings},'Kopiert.'))]),
+    others.length>0&&[h('label',{},'Kopieren von',from),button('copyFrom','Übernehmen',async()=>await ask(`Alle Einstellungen von ${c.name} ersetzen?`)&&saved('characters',{ids:[c.id],settings:taste(S.characters.find(x=>x.id===from.value).settings)},'Kopiert.'))]),
    h('h3',{},'Auf andere Charaktere kopieren'),others.length?[others.map((x,i)=>h('label',{className:'row'},h('span',{},label(x)),to[i])),
-    h('div',{className:'tools'},button('copyTo','Gespeicherte Werte kopieren',async()=>{const ids=to.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(await ask(`Einstellungen von ${c.name} auf ${ids.length} Charakter(e) kopieren? Deren Werte werden ersetzt.`))saved('characters',{ids,settings:c.settings},'Kopiert.')}))]
+    h('div',{className:'tools'},button('copyTo','Gespeicherte Werte kopieren',async()=>{const ids=to.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(await ask(`Einstellungen von ${c.name} auf ${ids.length} Charakter(e) kopieren? Deren Werte werden ersetzt.`))saved('characters',{ids,settings:taste(c.settings)},'Kopiert.')}))]
     :h('p',{className:'dim'},'Bisher ist nur ein Charakter bekannt. Weitere erscheinen nach „Spielstand holen“.')]}
 let presetClass=null;
 function presets(){
   const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],used=new Set();
-  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,[...x.keys,...x.extra||[]]])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
+  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,[...x.keys,...x.extra||[]]])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&x!=='autoplay'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
   return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
    h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:async e=>{if(dirty&&!await ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
    parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(([,f])=>f.ok())&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
@@ -890,9 +922,9 @@ function setup(){
        h('label',{className:'row'},h('span',{},'Art',h('small',{},'Ein S&F-Account enthält alle Charaktere, ein lokaler gilt nur auf einem Server')),type),
        h('label',{className:'row'},h('span',{},'Name',h('small',{},'Bei lokalen Accounts der Charaktername')),name),where,h('label',{className:'row'},h('span',{},'Passwort'),pw),
        h('div',{className:'tools'},button('wizNext','Anmelden',enter,'go'))]}
-    :n===2?()=>{const boxes=S.characters.map(x=>h('input',{type:'checkbox',role:'switch',id:'wiz_'+x.id,value:x.id,checked:localStorage.getItem('team')?team().includes(x.id):true}));
+    :n===2?()=>{const boxes=S.characters.map(x=>h('input',{type:'checkbox',role:'switch',id:'wiz_'+x.id,value:x.id,checked:S.characters.some(plays)?plays(x):true}));
       return[h('p',{},'Mit wem soll der Bot spielen?',' ',atOnce()),S.characters.map((x,i)=>h('label',{className:'row'},h('span',{},x.name,h('small',{},`${CLASS[x.class]||x.class}, Level ${x.level}, ${x.server}`)),boxes[i])),
-       h('div',{className:'tools'},next('Weiter',()=>{const ids=boxes.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');localStorage.setItem('team',JSON.stringify(ids));toStep(3)}),skip)]}
+       h('div',{className:'tools'},next('Weiter',async()=>{const ids=boxes.filter(b=>b.checked).map(b=>b.value),not=boxes.filter(b=>!b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(not.length&&!await send('characters',{ids:not,settings:{autoplay:false}}))return;if(await send('characters',{ids,settings:{autoplay:true}})){await load(true);toStep(3)}}),skip)]}
     :n===3?()=>{const f=form(['goal'],{goal:same('goal')},false);
       return[h('p',{},'Worauf soll der Bot hinarbeiten? Training, Ausrüstung und Tränke richten sich von selbst nach der Klasse.'),f.rows,h('div',{className:'tools'},next('Weiter',()=>save(f.read(),4)),back,skip)]}
     :n===4?()=>{const f=form(['silver_reserve_pct','silver_reserve'],{silver_reserve_pct:same('silver_reserve_pct'),silver_reserve:same('silver_reserve')},false);
@@ -961,7 +993,7 @@ for(const[name,items]of MENU)menu.append(h('details',{open:name==='Start'},h('su
 async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return false;dirty=false;loginResult=null;page=id;if(BOOK)BOOK.sort=true;history.replaceState(0,'','#'+id);draw();view.scrollTop=0;return true}
 // The search knows every page, setting, help text and a few buttons, in both languages.
 const both=t=>{const x=[t].flat(3).filter(y=>typeof y==='string').join('');return x?[x,keep_(x,en_)]:[]};
-const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['now']],['Spielstand holen','overview',['fresh']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
+const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['crowd']],['Spielstand holen','overview',['fresh']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
  ['Alle Bereiche an- oder ausschalten','play',['allOn']],['Einstellungen von einem anderen Charakter kopieren','play',['copyFrom','from']],['Klassen-Preset laden','play',['usePreset']],['Einrichtung noch einmal starten','accounts',['wizAgain']],['Sprache','',['lang']],['Farben','',['theme']],['Ansicht: einfach oder erweitert','',['mode']]];
 function findable(){
   const list=[],names=Object.fromEntries(MENU.flatMap(m=>m[1])),cls=S.state?C().class:'',seen=new Set();
@@ -1026,6 +1058,11 @@ function draw(){
 }
 let last='',chosen=localStorage.getItem('character')||'';
 pick.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){pick.value=S.id;return}dirty=false;chosen=pick.value;localStorage.setItem('character',chosen);pick.blur();load(true)};
+// Older versions kept in the browser who plays.
+async function adopt_(){
+  const old=localStorage.getItem('team');if(!old||!S.characters.length)return;
+  localStorage.removeItem('team');let ids=[];try{ids=JSON.parse(old).filter(id=>S.characters.some(c=>c.id===id))}catch(e){}
+  if(ids.length&&!S.characters.some(plays)&&await send('characters',{ids,settings:{autoplay:true}},true))load(true)}
 async function load(force){
   try{const r=await fetch('/api/status?character='+encodeURIComponent(chosen),{headers:HEAD});if(!r.ok)throw Error(await r.text());const t=await r.text();
     // Nothing new, only the clock goes on.
@@ -1034,7 +1071,7 @@ async function load(force){
     const e=document.activeElement,typing=/^(INPUT|SELECT)$/.test(e.tagName)&&e!==box_&&e.type!=='checkbox',old=S,was=shape();
     S=JSON.parse(t);const same=old&&was===shape();
     if(!force&&old&&(dirty||!same&&typing)){S=old;return}
-    last=t;if(same&&!force)refresh();else draw()
+    last=t;if(same&&!force)refresh();else draw();adopt_()
   }catch(e){who.textContent=tr('Keine Verbindung');say('GUI-Server antwortet nicht: '+e.message)}}
 document.documentElement.lang=LANG;
 for(const e of document.querySelectorAll('.look,#theme option,#mode option'))e.firstChild.data=tr(e.firstChild.data);

@@ -814,6 +814,39 @@ fn with_accounts(raw: &str, accounts: &[Account]) -> Result<String> {
     } else {
         doc["accounts"] = toml_edit::Item::ArrayOfTables(list);
     }
+    // One that comes back later does not start out paused.
+    let mut paused = Config::parse(raw)?.paused_accounts;
+    paused.retain(|id| accounts.iter().any(|a| a.id() == *id));
+    with_paused(&doc.to_string(), &paused)
+}
+
+#[derive(Deserialize)]
+struct PauseAccounts {
+    /// All that rest from now on. The others play.
+    paused: Vec<String>,
+}
+
+/// A running bot notices by itself and ends its step first.
+async fn pause_accounts(Json(new): Json<PauseAccounts>) -> Answer {
+    let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
+    let raw = fs::read_to_string("config.toml").map_err(|e| bad(e.into()))?;
+    let text = with_paused(&raw, &new.paused).map_err(bad)?;
+    save_config(&text).map_err(|e| bad(e.into()))?;
+    Ok(Json(json!({})))
+}
+
+fn with_paused(raw: &str, paused: &[String]) -> Result<String> {
+    let cfg = Config::parse(raw)?;
+    if let Some(id) = paused.iter().find(|id| cfg.account(id).is_none()) {
+        bail!("{id} is unknown");
+    }
+    let mut doc: toml_edit::DocumentMut = raw.parse()?;
+    if paused.is_empty() {
+        doc.remove("paused_accounts");
+    } else {
+        let list: toml_edit::Array = paused.iter().map(String::as_str).collect();
+        doc["paused_accounts"] = toml_edit::value(list);
+    }
     let text = doc.to_string();
     Config::parse(&text)?;
     Ok(text)
@@ -941,7 +974,7 @@ async fn remove_account(Json(old): Json<OldAccount>) -> Answer {
 
 #[derive(Deserialize)]
 struct Start {
-    /// They play until the bot is stopped.
+    /// They play until the bot is stopped. Empty: everybody who is switched on.
     characters: Vec<String>,
     /// Only this area of one character, until nothing is due there.
     only: Option<bot::Module>,
@@ -957,7 +990,7 @@ async fn start(Json(new): Json<Start>) -> Answer {
         return Err(fail(StatusCode::CONFLICT, "the bot is already running"));
     }
     let cfg = Config::load().map_err(|e| fail(StatusCode::BAD_REQUEST, format!("{e:#}")))?;
-    if new.characters.is_empty() {
+    if new.characters.is_empty() && new.only.is_some() {
         return Err(fail(StatusCode::BAD_REQUEST, "no character chosen"));
     }
     let (all, store) = (known(), Store::new("."));
@@ -969,6 +1002,10 @@ async fn start(Json(new): Json<Start>) -> Answer {
         if file.is_some_and(|f| login::is_out(&f.account)) {
             return Err(fail(StatusCode::CONFLICT, login::Problem::LoggedOut));
         }
+    }
+    // Who plays is decided by the switches, also while it runs.
+    if new.characters.is_empty() && crate::daemon::players(&cfg, &[]).is_empty() {
+        return Err(fail(StatusCode::BAD_REQUEST, "no character chosen"));
     }
     let mut args: Vec<String> = match new.only {
         Some(module) => {
@@ -1095,6 +1132,7 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/scrapbook", get(scrapbook))
         .route("/api/runs", get(runs))
         .route("/api/config", post(set_config))
+        .route("/api/pause", post(pause_accounts))
         .route("/api/login", post(log_in))
         .route("/api/logout", post(log_out))
         .route("/api/account/remove", post(remove_account))
@@ -1275,6 +1313,17 @@ mod tests {
     }
 
     #[test]
+    fn a_paused_account_stays_paused() {
+        let raw = "# mine\nmin_delay_secs = 4\n\n[[accounts]]\nname = \"a\"\n\n[[accounts]]\nname = \"b\"\n";
+        let text = with_paused(raw, &["b".into()]).unwrap();
+        let cfg = Config::parse(&text).unwrap();
+        assert!(cfg.is_paused("b") && !cfg.is_paused("a"));
+        assert!(text.contains("# mine") && cfg.accounts.len() == 2);
+        assert_eq!(with_paused(&text, &[]).unwrap(), raw);
+        assert!(with_paused(raw, &["c".into()]).is_err());
+    }
+
+    #[test]
     fn has_a_line_for_each_area_that_is_on() {
         let mut gs = bot::tests::state();
         gs.arena.fights_for_xp = 3;
@@ -1337,7 +1386,7 @@ mod tests {
                 .keys()
                 .cloned(),
         );
-        for key in keys.iter().filter(|k| *k != "accounts") {
+        for key in keys.iter().filter(|k| !k.ends_with("accounts")) {
             let field = ["['", "N('"].map(|start| format!("{key}:{start}"));
             assert!(field.iter().any(|f| PAGE.contains(f)), "{key} has no field");
             let used = ["'", "'~"].map(|start| format!("{start}{key}'"));

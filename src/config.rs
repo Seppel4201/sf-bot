@@ -19,6 +19,8 @@ pub struct Config {
     pub username: String,
     #[serde(skip_serializing)]
     pub more_accounts: Vec<String>,
+    /// Accounts whose characters rest until they are switched on again.
+    pub paused_accounts: Vec<String>,
     pub server: String,
     pub min_delay_secs: u64,
     pub max_delay_secs: u64,
@@ -55,6 +57,7 @@ impl Default for Config {
             accounts: Vec::new(),
             username: String::new(),
             more_accounts: Vec::new(),
+            paused_accounts: Vec::new(),
             server: String::new(),
             min_delay_secs: 3,
             max_delay_secs: 9,
@@ -135,6 +138,10 @@ impl Config {
 
     pub fn account(&self, id: &str) -> Option<&Account> {
         self.accounts.iter().find(|a| a.id() == id)
+    }
+
+    pub fn is_paused(&self, account: &str) -> bool {
+        self.paused_accounts.iter().any(|a| a == account)
     }
 
     pub fn check(&self) -> Result<()> {
