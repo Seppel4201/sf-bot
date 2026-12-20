@@ -7,7 +7,7 @@ use sf_api::{
 };
 
 /// Estimated silver price of the next point after `n` bought ones. Formula from
-/// HafisCZ/sf-tools (goldAttributeCost). Live prices of the first 14 points matched.
+/// HafisCZ/sf-tools (goldAttributeCost). Live prices up to the 101st point matched.
 pub fn cost(n: u32) -> u64 {
     let top = 1 + (n as usize).div_ceil(5);
     let mut curve: Vec<u64> = vec![0, 25, 50, 75];
@@ -19,12 +19,6 @@ pub fn cost(n: u32) -> u64 {
         .map(|i| curve[(1 + (n as usize + i) / 5).min(640)])
         .sum();
     let silver = 5 * (price / 5 / 5);
-    // From 10 gold up only whole gold is charged.
-    let silver = if silver >= 1_000 {
-        silver / 100 * 100
-    } else {
-        silver
-    };
     silver.min(1_000_000_000)
 }
 
@@ -107,8 +101,17 @@ mod tests {
         for (n, silver) in [(0, 25), (1, 30), (5, 50), (10, 75), (50, 380)] {
             assert_eq!(cost(n), silver, "n = {n}");
         }
-        assert_eq!(cost(100), 1_400);
-        assert_eq!(cost(1000), 2_905_700);
+        // Paid live.
+        for (n, silver) in [
+            (96, 1_310),
+            (97, 1_340),
+            (98, 1_370),
+            (99, 1_400),
+            (100, 1_430),
+        ] {
+            assert_eq!(cost(n), silver, "n = {n}");
+        }
+        assert_eq!(cost(1000), 2_905_790);
         for n in 0..3000 {
             assert!(cost(n + 1) >= cost(n), "n = {n}");
         }
