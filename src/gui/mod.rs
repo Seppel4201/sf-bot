@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sf_api::gamestate::{
     character::Class,
+    legendary_dungeon::LegendaryDungeonStatus,
     tavern::{CurrentAction, ExpeditionStage},
+    unlockables::HellevatorStatus,
     GameState,
 };
 use std::{
@@ -258,12 +260,15 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
             Some(f) => f,
             None => CharacterFile::new(&cfg.first_account(), store.preset(c.class).map_err(bad)?),
         };
+        let today = today(k);
         characters.push(json!({
             "id": k.id, "name": c.name, "class": c.class, "level": c.level,
             "silver": c.silver, "mushrooms": c.mushrooms, "saved": k.saved,
             "server": k.id.split_once('_').map(|(host, _)| host),
             "account": file.account, "settings": file.settings, "mushrooms_paid": file.mushrooms,
             "tavern": tavern(&k.gs), "events": events_of(&k.gs, &file.settings),
+            "today": {"steps": today.steps, "xp": today.xp, "silver": today.silver_earned},
+            "lines": area_lines(k, &file.settings, &today),
         }));
     }
     let mut presets = serde_json::Map::new();
@@ -345,6 +350,111 @@ fn tavern(gs: &GameState) -> Value {
         "thirst": t.thirst_for_adventure_sec,
         "beer": t.beer_drunk, "beer_max": t.beer_max, "busy": now,
     })
+}
+
+/// For which state and settings, and the answer.
+type Found = (DateTime<Local>, Settings, Value);
+
+/// The next dungeon takes a thousand fights to work out, so only for a new state.
+fn next_dungeon(k: &Known, play: &Settings) -> Value {
+    static KNOWN: Mutex<BTreeMap<String, Found>> = Mutex::new(BTreeMap::new());
+    let find = || {
+        bot::dungeons::next_target(&k.gs, play).map_or(Value::Null, |(chance, d, good)| {
+            json!({"name": settings::dungeon_key(d), "chance": chance, "good": good})
+        })
+    };
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    match known.get(&k.id) {
+        Some((saved, with, v)) if *saved == k.saved && with == play => v.clone(),
+        _ => {
+            let v = find();
+            known.insert(k.id.clone(), (k.saved, play.clone(), v.clone()));
+            v
+        }
+    }
+}
+
+/// What the overview says about each area that is unlocked and switched on.
+fn area_lines(k: &Known, play: &Settings, today: &Today) -> Value {
+    let (gs, now) = (&k.gs, Local::now());
+    let mem = bot::Memory {
+        today: today.clone(),
+        ..Default::default()
+    };
+    let mut out = serde_json::Map::new();
+    if play.dungeons || play.tower {
+        let next = next_dungeon(k, play);
+        if !next.is_null() || today.dungeon.is_some() {
+            let until = gs.dungeons.next_free_fight;
+            out.insert(
+                "dungeons".into(),
+                json!({"last": today.dungeon, "next": next, "until": until}),
+            );
+        }
+    }
+    let legendary = &gs.legendary_dungeon;
+    let high = gs.character.level >= bot::legendary::MIN_LEVEL;
+    if play.legendary && high && legendary.start.is_some_and(|t| t <= now) {
+        use LegendaryDungeonStatus as L;
+        let status = legendary.status();
+        let at = bot::runs::view(gs);
+        let what = match status {
+            L::Unavailable => None,
+            L::NotEntered(_) => Some(json!({"what": "new"})),
+            L::Ended(_) => Some(json!({"what": "over"})),
+            L::Healing { started, .. } => Some(json!({
+                "what": "heals", "until": started + bot::legendary::HEALING,
+            })),
+            _ => Some(json!({"what": "runs"})),
+        };
+        if let Some(mut v) = what {
+            v["floor"] = json!(at.as_ref().map(|a| a.floor));
+            v["life"] = json!(at.as_ref().map(|a| a.hp));
+            out.insert("legendary".into(), v);
+        }
+    }
+    if play.arena {
+        // The count in the state is the one of the day it was saved.
+        let fresh = k.saved.date_naive() == now.date_naive();
+        let seen = if fresh {
+            gs.arena.fights_for_xp.into()
+        } else {
+            0
+        };
+        let done = today.times(crate::today::ARENA).max(seen);
+        out.insert(
+            "arena".into(),
+            json!({"done": done, "of": play.arena_fights, "until": gs.arena.next_free_fight}),
+        );
+    }
+    if let Some(p) = gs.pets.as_ref().filter(|_| play.pets && play.pets_explore) {
+        out.insert("pets".into(), json!({"until": p.next_free_exploration}));
+    }
+    if let Some(f) = gs.fortress.as_ref().filter(|_| play.fortress) {
+        let building = f.building_upgrade.target.and(f.building_upgrade.finish);
+        let academy = play
+            .fortress_collect
+            .then(|| bot::fortress::academy(f, play, &mem, now));
+        out.insert(
+            "fortress".into(),
+            json!({"building": building, "gem": f.gem_search.finish, "academy": academy.flatten()}),
+        );
+    }
+    if let Some(u) = gs.underworld.as_ref().filter(|_| play.underworld) {
+        let building = u.upgrade_building.and(u.upgrade_finish);
+        let machine = bot::underworld::time_machine(u, play, &mem, now);
+        out.insert(
+            "underworld".into(),
+            json!({"building": building, "machine": machine}),
+        );
+    }
+    if let (true, HellevatorStatus::Active(h)) = (play.hellevator, gs.hellevator.status()) {
+        out.insert(
+            "hellevator".into(),
+            json!({"floor": h.current_floor, "cards": h.key_cards, "until": h.next_card_generated}),
+        );
+    }
+    Value::Object(out)
 }
 
 /// The state on disk, without a login.
@@ -1162,6 +1272,35 @@ mod tests {
             busy_until: now,
         };
         assert_eq!(length(&gs), 3 * 3600);
+    }
+
+    #[test]
+    fn has_a_line_for_each_area_that_is_on() {
+        let mut gs = bot::tests::state();
+        gs.arena.fights_for_xp = 3;
+        gs.fortress = Some(Default::default());
+        gs.dungeons.light[sf_api::gamestate::dungeons::LightDungeon::DesecratedCatacombs] =
+            sf_api::gamestate::dungeons::DungeonProgress::Open { finished: 0 };
+        let mut k = Known {
+            id: "lines".into(),
+            saved: Local::now(),
+            raw: Value::Null,
+            gs,
+        };
+        let (mut play, mut today) = (Settings::default(), Today::default());
+        let keys = |k: &Known, play: &Settings, today: &Today| -> Vec<String> {
+            let v = area_lines(k, play, today);
+            v.as_object().unwrap().keys().cloned().collect()
+        };
+        assert_eq!(keys(&k, &play, &today), ["arena", "dungeons", "fortress"]);
+        assert_eq!(area_lines(&k, &play, &today)["arena"]["done"], 3);
+        let next = &area_lines(&k, &play, &today)["dungeons"]["next"];
+        assert_eq!(next["name"], "Light_DesecratedCatacombs");
+        k.saved -= chrono::Duration::days(1);
+        assert_eq!(area_lines(&k, &play, &today)["arena"]["done"], 0);
+        (play.arena, play.fortress, play.dungeons, play.tower) = (false, false, false, false);
+        today.steps = 1;
+        assert!(keys(&k, &play, &today).is_empty());
     }
 
     #[test]

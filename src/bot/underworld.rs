@@ -19,7 +19,7 @@ fn payable(uw: &Underworld, c: &UnderworldCost, silver: u64) -> bool {
 }
 
 /// The next trip to the time machine: after the hours from the settings, or when it is full.
-fn time_machine(
+pub fn time_machine(
     uw: &Underworld,
     play: &Settings,
     mem: &Memory,

@@ -21,7 +21,7 @@ const CHEST_HP: f64 = 0.10;
 /// The wishing well costs gold. Skip it while we are poor.
 const MIN_SILVER_FOR_WELL: u64 = 1_000;
 /// From zero to full life, the same as in sf-api.
-const HEALING: Duration = Duration::hours(24);
+pub const HEALING: Duration = Duration::hours(24);
 /// From the publisher's FAQ (57-legendary-dungeon). The game state itself does
 /// not contain a requirement.
 pub const MIN_LEVEL: u16 = 50;

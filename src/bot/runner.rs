@@ -11,8 +11,8 @@ use crate::{
     config::Config,
     login::Problem,
     mushrooms,
-    settings::DungeonStyle,
-    today::{Today, ACADEMY, TIME_MACHINE},
+    settings::{dungeon_key, DungeonStyle},
+    today::{Fought, Today, ACADEMY, TIME_MACHINE},
 };
 use anyhow::bail;
 use chrono::Local;
@@ -20,6 +20,7 @@ use sf_api::{
     command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
         character::Mount,
+        dungeons::{Dungeon, LightDungeon},
         fortress::FortressResourceType,
         items::{GemSlot, ItemCommandIdent},
         legendary_dungeon::{DungeonEffect, LegendaryDungeonStatus},
@@ -873,6 +874,20 @@ async fn run_with_until_done<G: Game>(
                         if !is_lookup(&command) {
                             mem.today.count(&who, &gs.character);
                             mem.today.note(&command);
+                            let place = match &command {
+                                Command::FightDungeon { dungeon, .. } => Some(*dungeon),
+                                Command::FightTower { .. } => {
+                                    Some(Dungeon::Light(LightDungeon::Tower))
+                                }
+                                _ => None,
+                            };
+                            if let Some(d) = place {
+                                mem.today.dungeon = Some(Fought {
+                                    at: Local::now(),
+                                    name: dungeon_key(d),
+                                    won: gs.last_fight.as_ref().is_some_and(|f| f.has_player_won),
+                                });
+                            }
                             s.keep_today(&mem.today);
                         }
                         compare_training_cost(&command, &old, &new);

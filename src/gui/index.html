@@ -45,6 +45,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .facts strong{display:block;font-size:25px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
 .meter{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}
+.lines{grid-column:1/-1;margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:13px;display:grid;gap:3px}.lines>div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px}.lines dt{color:var(--dim)}.lines dd{margin:0;overflow-wrap:anywhere}.tick{font-variant-numeric:tabular-nums}
+#crowd{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));align-items:start}
 .missed{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;font-size:14px}
 .gauge{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin-top:8px;font-size:14px}.gauge .meter,.gauge small{grid-column:1/-1}.gauge small{color:var(--dim)}.gauge.busy .meter i{background:var(--dim)}
 .btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
@@ -106,7 +108,7 @@ dialog{background:var(--bg);color:var(--ink);border:1px solid var(--accent);bord
 const raw=new Set(['pre']);
 const h=(tag,attrs,...kids)=>{const e=document.createElement(tag);for(let[k,v]of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k==='placeholder'||k==='aria-label')v=tr(v);if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e&&k!=='list')e[k]=v;else e.setAttribute(k,v)}for(const c of kids.flat(9))if(c!=null&&c!==false)e.append(c.nodeType?c:raw.has(tag)?String(c):tr(c));return e};
 // Names from the game data: German if known, otherwise split into words.
-const name_=t=>LANG==='de'&&Object.hasOwn(DE_WORD,t)?DE_WORD[t]:t.replace(/([a-z])([A-Z])/g,'$1 $2');
+const name_=t=>LANG==='de'&&Object.hasOwn(DE_WORD,t)?DE_WORD[t]:t.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/([a-z])of /,'$1 of ');
 const num=n=>n==null?'–':Number(n).toLocaleString(LANG==='de'?'de-DE':'en-GB');
 const gold=n=>n==null?'–':money(n/100);
 const when=t=>t?new Date(t).toLocaleString(LANG==='de'?'de-DE':'en-GB',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'–';
@@ -227,14 +229,37 @@ function thirst_(c){
   const t=c.tavern,b=t.busy,left=Math.round(t.thirst/60),used=Math.max(0,100+20*t.beer-left),old=new Date(c.saved).toDateString()!==new Date().toDateString();
   const start=b&&Date.parse(b.start),end=b&&Date.parse(b.end),name=b&&{Quest:'Quest',Expedition:'Expedition',CityGuard:'Stadtwache'}[b.what];
   return[h('div',{className:'gauge thirst'},h('span',{},'Abenteuerlust'),h('span',{},`${left} von 100 Min. übrig`),meter(left,100),h('small',{},`${used} Min. verbraucht`,t.beer>0&&[', ',`${t.beer} von ${t.beer_max} Bier`],old&&[', ','Stand '+when(c.saved)])),
-   h('div',{className:'gauge busy'},h('span',{},name||'Taverne'),h('span',{},!b?'frei':b.floor!=null?`Etage ${b.floor} von 10`:end>Date.now()?`noch ${left_(b.end)}`:'fertig'),
+   h('div',{className:'gauge busy'},h('span',{},name||'Taverne'),h('span',{},!b?'frei':b.floor!=null?`Etage ${b.floor} von 10`:end>Date.now()?[until_(b.end,'noch'),b.what==='CityGuard'&&[' ',`(bis ${clock(b.end)})`]]:'fertig'),
     meter(!b?0:b.floor!=null?b.floor:Math.max(0,Date.now()-start),!b?1:b.floor!=null?10:end-start))]}
+// A clock that counts down by itself, see tick_.
+const clock_=t=>{const s=Math.ceil((Date.parse(t)-Date.now())/1000),p=n=>String(n).padStart(2,'0');
+  const d=Math.floor(s/86400),u=Math.floor(s/3600)%24,m=Math.floor(s/60)%60;return d?`${d} ${tr(d===1?'Tag':'Tage')} ${u}:${p(m)}:${p(s%60)}`:u?`${u}:${p(m)}:${p(s%60)}`:`${m}:${p(s%60)}`};
+const count_=(t,word)=>Date.parse(t)>Date.now()?`${tr(word)} ${clock_(t)}`:tr('jetzt');
+const until_=(t,word='in')=>h('time',{className:'tick','data-until':t,'data-word':word},count_(t,word));
+function tick_(){for(const e of document.querySelectorAll('.tick')){const t=count_(e.dataset.until,e.dataset.word);if(e.textContent!==t)e.textContent=t}}
+const place_=k=>{const[world,n]=k.split('_');return[name_(n),world==='Shadow'&&[' ',`(${tr('Schatten')})`]]};
+const dots=list=>list.filter(Boolean).flatMap((x,i)=>i?[' · ',x]:[x]);
+// One short line per area. The server leaves out what is locked or off.
+function lines_(c){
+  const l=c.lines||{},t=c.today,x=l.dungeons,g=l.legendary,a=l.arena,f=l.fortress,u=l.underworld,e=l.hellevator,rows=[];
+  const row=(id,name,list)=>{const k=dots(list);if(k.length)rows.push(h('div',{'data-key':id},h('dt',{},name),h('dd',{},k)))};
+  if(t)row('today','Heute',[`${t.steps} Aktionen`,['+',short_(t.xp),' ','XP'],['+',gold(t.silver),' ','Gold']]);
+  if(x)row('dungeons','Dungeon',[x.last&&['Zuletzt: ',place_(x.last.name),' ',x.last.won?'gewonnen':'verloren'],
+    x.next?x.next.good?['Nächster: ',place_(x.next.name),x.until&&[' ',until_(x.until)]]:['Nächster: ',place_(x.next.name),' ',`(nur ${Math.round(x.next.chance*100)} % Chance)`]:'Keiner offen']);
+  if(g)row('legendary','Legendary',[g.floor!=null&&g.what!=='new'&&`Etage ${g.floor} von 100`,g.what==='runs'&&`${Math.round(g.life)} % Leben`,g.what==='heals'&&['geheilt',' ',until_(g.until)],g.what==='new'&&'noch nicht betreten',g.what==='over'&&'Lauf beendet']);
+  if(a)row('arena','Arena',[`${a.done} von ${a.of} Kämpfen`,a.done<a.of&&a.until&&['nächster',' ',until_(a.until)]]);
+  if(l.pets)row('pets','Haustiere',[l.pets.until&&['Erkundung',' ',until_(l.pets.until)]]);
+  if(f)row('fortress','Festung',[f.academy&&['Akademie',' ',until_(f.academy)],f.building&&['Bau fertig',' ',until_(f.building)],f.gem&&['Edelstein',' ',until_(f.gem)]]);
+  if(u)row('underworld','Unterwelt',[u.machine&&['Zeitmaschine',' ',until_(u.machine)],u.building&&['Bau fertig',' ',until_(u.building)]]);
+  if(e)row('hellevator','Hellevator',[`Etage ${e.floor}`,[num(e.cards),' ','Schlüsselkarten'],e.until&&['nächste',' ',until_(e.until)]]);
+  return rows.length>0&&h('dl',{className:'lines'},rows)}
+const short_=n=>n<1e6?num(n):Number(n).toLocaleString(LANG==='de'?'de-DE':'en-GB',{notation:'compact',maximumFractionDigits:1});
 // All characters side by side: what they do and how much thirst is left.
 // The server puts the last one played first, here everyone keeps the place.
 function crowd(){
   if(!S.characters.length)return;
   return[S.characters.length>1&&h('h3',{},'Alle Charaktere'),h('div',{className:'tiles',id:'crowd'},[...S.characters].sort((a,b)=>a.id<b.id?-1:1).map(c=>{const d=(S.running||{})[c.id];return h('div',{className:'tile'+(d&&d.off?' off':''),'data-key':c.id},h('b',{},c.name),h('span',{className:'dim'},!d?S.running!=null?'spielt nicht mit':'':d.off?'aus':d.until?'wartet':'spielt'),
-    d&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),thirst_(c))}))]}
+    d&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),thirst_(c),lines_(c))}))]}
 const atOnce=()=>{const c=S.config;return!c.parallel||c.max_parallel===1?'Alle gewählten kommen nacheinander dran.':c.max_parallel?`Höchstens ${c.max_parallel} spielen gleichzeitig, die anderen warten.`:'Alle gewählten spielen gleichzeitig.'};
 const clock=t=>new Date(t).toLocaleTimeString(LANG==='de'?'de-DE':'en-GB',{hour:'2-digit',minute:'2-digit'});
 async function startBot(){
@@ -1019,7 +1044,7 @@ lang.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){lang.val
 detailed(localStorage.getItem('detailed')==='1');mode.onchange=()=>{detailed(mode.value==='1');mode.blur()};
 theme.value=localStorage.getItem('theme')||'';
 theme.onchange=()=>{localStorage.setItem('theme',theme.value);document.documentElement.dataset.theme=theme.value;theme.blur()};
-load();setInterval(load,4000);
+load();setInterval(load,4000);setInterval(tick_,1000);
 }
 </script>
 </body>
