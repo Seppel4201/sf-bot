@@ -45,6 +45,7 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 .facts strong{display:block;font-size:25px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
 .meter{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}
+.gauge{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin-top:8px;font-size:14px}.gauge .meter,.gauge small{grid-column:1/-1}.gauge small{color:var(--dim)}.gauge.busy .meter i{background:var(--dim)}
 .btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
 .btn.go{background:var(--accent);border-color:var(--accent);color:var(--on)}.btn:not(.go):not(.halt):hover:enabled{border-color:var(--accent)}.btn.halt{background:#b3261e;border-color:#b3261e;color:#fff}
 .btn.big{min-height:52px;padding:10px 34px;font-size:18px}
@@ -213,11 +214,20 @@ function running_(){
       h('p',{},{do:'Nächster Schritt: ',wait:'Wartet: ',halt:'Angehalten: '}[p.kind]||'Der Bot macht hier nichts: ',p.kind==='wait'?[be(p.text),' ',soon_(p.until)]:be(p.text||'')))}))]}
 // The last real step of a character, without time and number.
 const lastStep=id=>{const l=S.log.find(x=>tag_(x)===id&&/\[\d+\]/.test(x));return l&&beLog(untag(l)).replace(/^\S+ \S+ \[\d+\] [^:]+: /,'')};
-// What all characters of a running bot do, side by side.
+// The thirst for adventure and the quest, expedition or city guard, each with a bar.
+// 100 minutes a day, every beer adds 20.
+function thirst_(c){
+  const t=c.tavern,b=t.busy,left=Math.round(t.thirst/60),used=Math.max(0,100+20*t.beer-left),old=new Date(c.saved).toDateString()!==new Date().toDateString();
+  const start=b&&Date.parse(b.start),end=b&&Date.parse(b.end),name=b&&{Quest:'Quest',Expedition:'Expedition',CityGuard:'Stadtwache'}[b.what];
+  return[h('div',{className:'gauge thirst'},h('span',{},'Abenteuerlust'),h('span',{},`${left} von 100 Min. übrig`),meter(left,100),h('small',{},`${used} Min. verbraucht`,t.beer>0&&[', ',`${t.beer} von ${t.beer_max} Bier`],old&&[', ','Stand '+when(c.saved)])),
+   h('div',{className:'gauge busy'},h('span',{},name||'Taverne'),h('span',{},!b?'frei':b.floor!=null?`Etage ${b.floor} von 10`:end>Date.now()?`noch ${left_(b.end)}`:'fertig'),
+    meter(!b?0:b.floor!=null?b.floor:Math.max(0,Date.now()-start),!b?1:b.floor!=null?10:end-start))]}
+// All characters side by side: what they do and how much thirst is left.
+// The server puts the last one played first, here everyone keeps the place.
 function crowd(){
-  const all=Object.entries(S.running||{});if(all.length<2)return;
-  return[h('h3',{},'Alle Charaktere'),h('div',{className:'tiles',id:'crowd'},all.map(([id,d])=>h('div',{className:'tile'+(d.off?' off':'')},h('b',{},nameOf(id)),h('span',{className:'dim'},d.off?'aus':d.until?'wartet':'spielt'),
-    h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(id)||'Der Bot legt los.'))))]}
+  if(!S.characters.length)return;
+  return[S.characters.length>1&&h('h3',{},'Alle Charaktere'),h('div',{className:'tiles',id:'crowd'},[...S.characters].sort((a,b)=>a.id<b.id?-1:1).map(c=>{const d=(S.running||{})[c.id];return h('div',{className:'tile'+(d&&d.off?' off':''),'data-key':c.id},h('b',{},c.name),h('span',{className:'dim'},!d?S.running!=null?'spielt nicht mit':'':d.off?'aus':d.until?'wartet':'spielt'),
+    d&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),thirst_(c))}))]}
 const atOnce=()=>{const c=S.config;return!c.parallel||c.max_parallel===1?'Alle gewählten kommen nacheinander dran.':c.max_parallel?`Höchstens ${c.max_parallel} spielen gleichzeitig, die anderen warten.`:'Alle gewählten spielen gleichzeitig.'};
 const clock=t=>new Date(t).toLocaleTimeString(LANG==='de'?'de-DE':'en-GB',{hour:'2-digit',minute:'2-digit'});
 async function startBot(){
@@ -227,7 +237,7 @@ async function startBot(){
   if(await send('start',{characters:ids})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
-  return[now_(),running_(),crowd(),h('div',{className:'tools'},
+  return[now_(),crowd(),running_(),h('div',{className:'tools'},
     S.running==null?button('go','Bot starten',startBot,'go big',!S.state||isOut()&&!S.characters.some(canPlay))
      :button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt big'),
     button('fresh','Spielstand holen',fetchNow,'',S.running!=null)),
@@ -867,7 +877,6 @@ overview:()=>[loginResult&&resultBox(),live('all',()=>{const c=C(),t=S.state.tav
  h('h3',{},'Zuletzt passiert'),diary(10),
  S.characters.length>1&&[h('h3',{},'Deine Charaktere'),cards()],h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Gold',gold(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
  h('h3',{},`Erfahrung ${num(c.experience)} von ${num(c.next_level_xp)}`),meter(c.experience,c.next_level_xp),
- h('h3',{},`Abenteuerlust ${num(Math.round(t.thirst_for_adventure_sec/60))} von 100 Minuten`),meter(t.thirst_for_adventure_sec,6000),
  h('h3',{},'Attribute'),facts(Object.keys(c.attribute_basis).map(a=>[ATTR[a],num(c.attribute_basis[a]+c.attribute_additions[a])])),
  h('h3',{},'Aktive Tränke'),potions()]})],
 log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 600 Zeilen aus logs/bot.log.'),S.characters.length>1&&h('label',{className:'row'},h('span',{},'Zeigen'),h('select',{id:'logOf',onchange:e=>{only_=e.target.value;refresh()}},[['','Alle Charaktere'],...S.characters.map(c=>[c.id,label(c)])].map(([v,t])=>h('option',{value:v,selected:v===only_},t)))),live('log',()=>logBox(600))],
@@ -987,7 +996,8 @@ let last='',chosen=localStorage.getItem('character')||'';
 pick.onchange=async()=>{if(dirty&&!await ask('Änderungen verwerfen?')){pick.value=S.id;return}dirty=false;chosen=pick.value;localStorage.setItem('character',chosen);pick.blur();load(true)};
 async function load(force){
   try{const r=await fetch('/api/status?character='+encodeURIComponent(chosen),{headers:HEAD});if(!r.ok)throw Error(await r.text());const t=await r.text();
-    if(!force&&t===last)return;
+    // Nothing new, only the clock goes on.
+    if(!force&&t===last){if(page==='overview'&&!dirty&&document.getElementById('crowd'))refresh();return}
     // Do not rebuild the page under the user's hands.
     const e=document.activeElement,typing=/^(INPUT|SELECT)$/.test(e.tagName)&&e!==box_&&e.type!=='checkbox',old=S,was=shape();
     S=JSON.parse(t);const same=old&&was===shape();

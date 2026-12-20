@@ -35,3 +35,4 @@ for(const[q,id]of Object.entries(cases))assert.equal(first(q),id,`${q}: ${all(q)
 assert.deepEqual(all(''),[]);assert.deepEqual(all('xyzzyq'),[]);assert.deepEqual(all('  für '),[]);
 assert(!all('hell').includes('mount'));
 console.log('search: '+Object.keys(cases).length+' cases ok');
+require('./page.test.js');

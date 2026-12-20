@@ -1,0 +1,42 @@
+// The real page without a browser: the overview must show every character with bars.
+// Runs from search.test.js.
+const assert=require('assert'),fs=require('fs'),vm=require('vm'),path=require('path');
+const read=f=>fs.readFileSync(path.join(__dirname,f),'utf8');
+// Just enough of a document to build elements and read them again.
+class El{
+  constructor(tag){this.tagName=tag.toUpperCase();this.nodeName=this.tagName;this.nodeType=1;this.childNodes=[];this.attrs={};this.dataset={};this.className='';this.id='';this.style='';this.classList={add(){},remove(){},toggle(){}}}
+  append(...k){for(const c of k)this.childNodes.push(c&&c.nodeType?c:{nodeType:3,data:String(c),textContent:String(c)})}
+  replaceChildren(...k){this.childNodes=[];this.append(...k)}
+  setAttribute(k,v){this.attrs[k]=String(v)} getAttribute(k){return this.attrs[k]} toggleAttribute(){} addEventListener(){}
+  get lastChild(){return this.childNodes.at(-1)||new El('i')} get firstChild(){return this.childNodes[0]||new El('i')}
+  get textContent(){return this._t!=null?this._t:this.childNodes.map(c=>c.textContent).join('')} set textContent(v){this._t=v}
+  all(f){return this.childNodes.filter(c=>c.nodeType===1).flatMap(c=>[...(f(c)?[c]:[]),...c.all(f)])}
+  querySelector(){return new El('i')} querySelectorAll(){return[]}}
+function open(lang){
+  const ids={},doc={createElement:t=>new El(t),createTextNode:t=>({nodeType:3,data:t,textContent:t}),getElementById:i=>ids[i]||=new El('div'),querySelector:()=>new El('div'),querySelectorAll:()=>[],addEventListener(){},documentElement:new El('html'),body:new El('body'),activeElement:null};
+  const box=vm.createContext({document:doc,localStorage:{getItem:k=>k==='lang'?lang:null,setItem(){}},navigator:{language:lang,platform:''},location:{hash:'',search:''},history:{replaceState(){}},matchMedia:()=>({matches:false,addEventListener(){}}),addEventListener(){},setInterval(){},setTimeout(){},URLSearchParams,fetch:()=>new Promise(()=>{}),console});
+  box.window=box;
+  for(const id of[...read('index.html').matchAll(/ id="?([\w]+)"?/g)].map(m=>m[1]))box[id]=doc.getElementById(id);
+  const js=read('index.html').match(/<script>([\s\S]*?)<\/script>/g).pop().replace(/<\/?script>/g,'').trim();
+  vm.runInContext(read('lang.js'),box);vm.runInContext(read('search.js'),box);
+  // The page keeps its names in a block, the test looks in from its end.
+  assert(js.endsWith('}'));
+  vm.runInContext(js.slice(0,-1)+';globalThis.overview=s=>{S=s;return h("div",{},control())}}',box);
+  return box.overview}
+const min=n=>new Date(Date.now()+n*60000).toISOString();
+const who=(id,tavern)=>({id,name:id,class:'Mage',level:9,server:'s1',account:'a',saved:min(0),settings:{},tavern:{beer:0,beer_max:10,busy:null,...tavern}});
+const state=running=>({id:'Ann',state:null,running,plan:[],log:[],logins:{},events:[],config:{accounts:[],parallel:true,max_parallel:0},
+  characters:[who('Bob',{thirst:6000}),who('Ann',{thirst:3600,beer:1,busy:{what:'Quest',start:min(-5),end:min(15)}}),who('Cid',{thirst:0,busy:{what:'Expedition',floor:4}})]});
+const width=e=>Math.round(parseFloat((e.style||e.attrs.style).match(/width:([\d.]+)%/)[1]));
+for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 von 10 Bier','noch 15 Min.','Etage 4 von 10']],['en',['60 of 100 min left','60 min used','1 of 10 beers','15 min left','Floor 4 of 10']]])
+  for(const running of[null,{Ann:{until:null},Bob:{until:min(5),why:'quest'}}]){
+    const page=open(lang)(state(running)),crowd=page.all(e=>e.id==='crowd')[0];
+    assert(crowd,'the overview has no characters');
+    assert.equal(crowd.childNodes.length,3);
+    const bars=crowd.childNodes.map(t=>t.all(e=>e.className==='meter').map(m=>width(m.childNodes[0])));
+    assert.deepEqual(bars,[[60,25],[100,0],[0,40]],'thirst and progress');
+    for(const w of words)assert(crowd.textContent.includes(w),`${w}: ${crowd.textContent}`);
+    // Above the start button, so nobody has to look for it.
+    const order=page.all(e=>['crowd','go','halt'].includes(e.id)).map(e=>e.id);
+    assert.equal(order[0],'crowd')}
+console.log('page: overview with bars ok');
