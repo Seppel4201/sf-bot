@@ -2,6 +2,20 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## 0.3.0
+
+**Deutsch**
+
+- Autostart: Auf Wunsch startet der Bot mit dem Computer, ohne Fenster. Der Schalter ist unter Einstellungen > Accounts
+- Auto-Login pro Account: Diese Accounts loggen sich beim Programmstart ein und spielen ohne Klick. Bei Verbindungs- oder Serverproblemen versucht der Bot es immer wieder, statt den Account auszuschalten
+- Antwortet der Passwortspeicher des Systems nicht, gilt der Account nicht mehr als abgemeldet. Der Bot versucht es später noch einmal
+
+**English**
+
+- Autostart: the bot starts with the computer if you want, without a window. The switch is under Settings > Accounts
+- Auto login per account: these accounts log in when the program starts and play without a click. If the connection or the server has trouble, the bot keeps trying instead of switching the account off
+- If the password store of the system does not answer, the account no longer counts as logged out. The bot tries again later
+
 ## 0.2.3
 
 **Deutsch**

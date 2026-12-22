@@ -126,13 +126,25 @@ character stays off until the next start. The others go on. Only one character p
 the scrapbook, and its limit per hour counts for the whole server.
 
 Each character (`autoplay`) and each account (`paused_accounts` in `config.toml`) has a switch on the overview.
-They work while the bot runs and stay as they are after a restart. A pause lets the step under way finish.
+They work while the bot runs and stay as they are after a restart, except for accounts when auto login is used
+(see below). A pause lets the step under way finish.
 
 If a character goes round in circles, the bot logs it in again once and pauses it if that does not help (`watchdog`,
 `watchdog_minutes`, `watchdog_repeats`). **Reload** on the overview logs in again by hand.
 
-Nothing starts with the computer by itself. Examples for macOS, Windows and Linux are in
-[autostart](autostart/README.md).
+### Playing without a click
+
+Both are off until you switch them on under **Settings > Accounts > Play by itself**:
+
+- **Start with the computer** opens the program after you log in to your computer, without a window. The icon
+  next to the clock brings it up; on Linux it is minimized instead. The copy of the program you opened last is the one that starts.
+- **Auto login**, one switch per account (`auto_accounts` in `config.toml`): the account logs in with its stored
+  password and plays as soon as the program starts, also when you open it yourself. Accounts without it are paused
+  then, and one with it plays even if you had paused it before. No connection, server trouble or another login never
+  switch such an account off, the bot tries again after at most 4 hours. A wrong password still does after 3 tries, and so do missing
+  mushrooms.
+
+How this works on each system, and how to run only the daemon instead, is in [autostart](autostart/README.md).
 
 ### Updates
 

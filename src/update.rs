@@ -18,7 +18,7 @@ const SUMS: &str = "SHA256SUMS.txt";
 /// No release is nearly as big.
 const MAX_BYTES: u64 = 200_000_000;
 /// The new program waits for the old one to end if this is set.
-pub const RESTART: &str = "SF_BOT_RESTART";
+const RESTART: &str = "SF_BOT_RESTART";
 
 /// The file of a release for this computer, see release.yml.
 const ASSET: Option<&str> = if cfg!(all(windows, target_arch = "x86_64")) {
@@ -99,9 +99,14 @@ pub fn view() -> Value {
     })
 }
 
+/// The update started this program, not the user or the system.
+pub fn is_restart() -> bool {
+    env::var_os(RESTART).is_some()
+}
+
 /// Looks now and then every few hours. Runs next to the GUI.
 pub async fn watch() {
-    gui::resume().await;
+    gui::begin().await;
     loop {
         if Config::load().is_ok_and(|c| c.update_check) {
             if let Err(e) = check().await {

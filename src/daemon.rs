@@ -542,6 +542,7 @@ fn after_visit(id: &str, turn: &mut Turn, result: Result<runner::Pause>, cfg: &C
     if (result.is_ok() || problem.is_some()) && !cfg!(test) {
         login::note(&turn.account, problem);
     }
+    let problem_passes = problem.is_some_and(Problem::passes);
     let max_fails = match problem {
         // The same password will not get better.
         Some(Problem::Credentials | Problem::NoCharacters) => MAX_LOGINS,
@@ -582,7 +583,9 @@ fn after_visit(id: &str, turn: &mut Turn, result: Result<runner::Pause>, cfg: &C
             turn.due = Some(now + backoff(turn.fails) + jitter());
             turn.why = e.to_string();
             log(&format!("Problem: {e:#}"));
-            if turn.fails >= max_fails {
+            // Nobody is there to start it again, so it keeps trying.
+            let goes_on = cfg.is_auto(&turn.account) && problem_passes;
+            if turn.fails >= max_fails && !goes_on {
                 turn.off = true;
                 log("Off, too many errors in a row");
             } else {
@@ -811,6 +814,29 @@ mod tests {
         // Once everybody is off, the bot ends.
         world.ids = vec!["s1_a", "s2_c"];
         assert!(world.run(2, None).await.unwrap().is_ok());
+    }
+
+    #[test]
+    fn an_auto_login_outlives_long_trouble_but_not_a_wrong_password() {
+        let cfg = Config {
+            auto_accounts: vec!["auto".into()],
+            ..Config::default()
+        };
+        let gives_up = |account: &str, problem: Problem| {
+            let mut turn = Turn {
+                account: account.into(),
+                ..Turn::default()
+            };
+            for _ in 0..50 {
+                after_visit("s1_a", &mut turn, Err(problem.clone().into()), &cfg);
+            }
+            turn.off
+        };
+        for problem in [Problem::Network, Problem::Keyring, Problem::Conflict] {
+            assert!(!gives_up("auto", problem.clone()));
+            assert!(gives_up("other", problem));
+        }
+        assert!(gives_up("auto", Problem::Credentials));
     }
 
     #[tokio::test(start_paused = true)]

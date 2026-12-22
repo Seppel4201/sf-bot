@@ -4,6 +4,7 @@
     windows_subsystem = "windows"
 )]
 mod account;
+mod autostart;
 mod bot;
 mod config;
 mod creds;
@@ -40,8 +41,9 @@ async fn log_in(cfg: &Config, account: &Account) -> Result<Vec<Player>, Problem>
         return Err(Problem::LoggedOut);
     }
     let result = match creds::password_for(&id, cfg.accounts.len() == 1) {
-        Ok(pw) => login::sessions(account, &pw).await,
-        Err(_) => Err(Problem::LoggedOut),
+        Ok(Some(pw)) => login::sessions(account, &pw).await,
+        Ok(None) => Err(Problem::LoggedOut),
+        Err(_) => Err(Problem::Keyring),
     };
     login::note(&id, result.as_ref().err());
     let mut sessions = result?;
@@ -203,7 +205,8 @@ async fn check(cfg: &Config) -> Result<()> {
         }
         let id = account.id();
         let result = match creds::password_for(&id, cfg.accounts.len() == 1) {
-            Ok(pw) if !login::is_out(&id) => login::check(account, &pw).await,
+            Ok(Some(pw)) if !login::is_out(&id) => login::check(account, &pw).await,
+            Err(_) => Err(Problem::Keyring),
             _ => Err(Problem::LoggedOut),
         };
         login::note(&id, result.as_ref().err());
@@ -403,6 +406,7 @@ fn parse_run(args: &[String]) -> Result<(Limits, Option<String>)> {
 
 fn main() -> Result<()> {
     startup::console();
+    autostart::enter();
     #[cfg(all(windows, target_env = "gnu", feature = "window"))]
     webview2::protect();
     env_logger::init();
@@ -412,7 +416,7 @@ fn main() -> Result<()> {
     }
     startup::run(|| {
         #[cfg(feature = "window")]
-        if std::env::args().count() == 1 {
+        if startup::by_itself() {
             home::enter()?;
             return window::run();
         }
@@ -429,6 +433,7 @@ async fn start() -> Result<()> {
     match args.first().map(String::as_str) {
         // A double click starts the program without arguments.
         None | Some("--browser") => Box::pin(gui::serve(None, true)).await,
+        Some(autostart::FLAG) => Box::pin(gui::serve(None, false)).await,
         Some("--self-test") => Box::pin(gui::self_test()).await,
         Some("check") => Box::pin(check(&cfg)).await,
         Some("explore") => Box::pin(explore(&cfg, &args[1..])).await,

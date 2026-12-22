@@ -163,7 +163,7 @@ function still(f){
   f();view.scrollTop=mine&&a.isConnected?view.scrollTop+a.getBoundingClientRect().top-y:top}
 function refresh(){head();still(()=>{for(const[id,f]of LIVE){const e=document.getElementById('live_'+id);if(e)patch(e,h('div',{id:'live_'+id},f()))}});if(BOOK&&BOOK.el.isConnected)readBook()}
 // If this changes, the page is built again.
-const shape=()=>S&&JSON.stringify([S.id,!S.state,S.running!=null,S.config,S.logins,S.presets,[...loading],S.characters.map(c=>[c.id,c.name,c.account,c.settings,c.mushrooms_paid])]);
+const shape=()=>S&&JSON.stringify([S.id,!S.state,S.running!=null,S.config,S.autostart,S.logins,S.presets,[...loading],S.characters.map(c=>[c.id,c.name,c.account,c.settings,c.mushrooms_paid])]);
 const facts=list=>h('div',{className:'facts'},list.map(([k,v])=>h('div',{},h('strong',{},v),k)));
 const planOf=m=>S.plan.find(p=>p.module===m);
 // What an area waits for, as a thing that happens.
@@ -500,6 +500,7 @@ const FEATURES=[
 ['Einstellungen pro Charakter','ja','Jeder Bereich hat einen Schalter und eigene Werte. Presets für 13 Klassen, Kopieren zwischen Charakteren, mehrere Accounts.'],
 ['Login-Prüfung und Abmelden','ja','Prüft Name und Passwort sofort und zeigt den Grund, wenn es nicht klappt. Abmelden löscht das Passwort, die Einstellungen bleiben.'],
 ['Dauerbetrieb','teil','Spielt, bis du stoppst, alle Charaktere gleichzeitig oder nacheinander, und wartet dazwischen auf Timer. Weicht aus, wenn du selbst spielst.'],
+['Autostart und Auto-Login','teil','Startet auf Wunsch mit dem Computer und spielt mit den Accounts, die du auswählst. Unter Windows, macOS und Linux, noch wenig erprobt.'],
 ['Sammelalbum','teil','Zeigt den Fortschritt, schlägt Spieler nach und greift die mit den meisten fehlenden Items an.']];
 
 // Every setting of the bot, one entry each: title, hint, kind, range or options.
@@ -860,6 +861,18 @@ function settings(){
      if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
      saved('config',out,'Gespeichert.')},'go'),button('lookUpdate','Jetzt nach Updates suchen',lookUpdate),unsaved())]}
 const idOf=a=>a.type==='local'?a.name+'@'+a.server:a.name;
+// What the bot does without a click: start with the computer, and which accounts play then.
+function alone_(){
+  const row=(id,title,help,on,off,change)=>{const box=h('input',{type:'checkbox',role:'switch',id,checked:on,disabled:off,onchange:async()=>{const want=box.checked,text=await change(want);if(text){say(text);await load(true)}else box.checked=!want}});
+    return h('label',{className:'row'},h('span',{},title,h('small',{},help)),box)};
+  const auto=S.config.auto_accounts||[];
+  return h('section',{id:'alone'},
+    row('autostart','Mit dem Computer starten','Nach deiner Anmeldung am Computer, ohne Fenster. Du findest den Bot über sein Symbol in der Leiste',S.autostart,false,async on=>await send('autostart',on)&&(on?'Startet ab jetzt mit dem Computer.':'Startet nicht mehr mit dem Computer.')),
+    S.config.accounts.map(a=>{const id=idOf(a),on=auto.includes(id);
+      return row('auto_'+id,['Auto-Login: ',id],'Loggt sich ein und spielt, sobald das Programm startet. Bei Störungen versucht er es immer wieder',on,!on&&loginOf(id).state==='out',async want=>await send('auto',{accounts:want?[...auto,id]:auto.filter(x=>x!==id)})&&(want?'Spielt ab dem nächsten Programmstart von selbst.':'Spielt beim Programmstart nicht mehr von selbst.'))}),
+    auto.length>0&&S.config.accounts.length>auto.length&&h('p',{className:'dim'},'Accounts ohne Auto-Login sind nach dem Programmstart pausiert. Auf der Übersicht schaltest du sie dazu.'),
+    auto.length>0&&!S.autostart&&h('p',{className:'note'},'Damit nach einem Neustart alles von selbst läuft, schalte auch „Mit dem Computer starten“ ein.'),
+    S.autostart&&!auto.length&&S.config.accounts.length>0&&h('p',{className:'note'},'Das Programm startet mit dem Computer, aber ohne Auto-Login spielt noch kein Account von selbst.'))}
 function accounts(){
   const off=S.running!=null,on={oninput:()=>dirty=true,disabled:off},list=S.config.accounts;
   const name=h('input',{...on,id:'accName',autocomplete:'off'}),server=h('input',{...on,id:'accServer',placeholder:'s1.sfgame.eu',autocomplete:'off'}),pw=h('input',{...on,id:'accPassword',type:'password',autocomplete:'new-password'});
@@ -870,6 +883,7 @@ function accounts(){
      const again=h('input',{...on,id:'pw_'+id,type:'password',autocomplete:'current-password',placeholder:'Passwort','aria-label':'Passwort',onkeydown:e=>{if(e.key==='Enter')logIn(a,again)}});
      return[a.name,a.type==='local'?'Lokal':'S&F-Account',a.server||'alle',badge(id),
       out?h('div',{className:'again'},again,button('in_'+id,'Anmelden',()=>logIn(a,again),'go small',off)):button('out_'+id,'Abmelden',()=>logOut(id),'small'),button('rm_'+id,'Account entfernen',async()=>await ask(`Account ${id} und sein gespeichertes Passwort entfernen?`)&&saved('account/remove',{id},'Entfernt.'),'small',off)]}),'Noch kein Account. Füge unten deinen ersten hinzu.'),
+   h('h3',{},'Von selbst spielen'),alone_(),
    h('h3',{},'Deine Charaktere'),cards(),
    h('h3',{},'Account hinzufügen oder Passwort ändern'),
    h('label',{className:'row'},h('span',{},'Art',h('small',{},'Ein S&F-Account enthält alle Charaktere, ein lokaler gilt nur auf einem Server')),type),
@@ -961,7 +975,7 @@ function setup(){
     :n===4?()=>{const f=form(['silver_reserve_pct','silver_reserve'],{silver_reserve_pct:same('silver_reserve_pct'),silver_reserve:same('silver_reserve')},false);
       for(const e of f.rows.flat(9))e.classList&&e.classList.remove('adv');
       return[h('p',{},'Wie viel Gold soll liegen bleiben?'),f.rows,h('p',{className:'note'},h('b',{},'Pilze: '),'Der Bot gibt keine aus, solange du nichts änderst. Später geht das auf den Seiten „Pilze“ und „Reittier“.'),h('div',{className:'tools'},next('Weiter',()=>f.ok()&&save(f.read(),5)),back,skip)]}
-    :()=>[h('p',{},'Fertig. Der Bot spielt mit: ',h('b',{},chosen_.map(c=>c.name).join(', '))),h('p',{},'Auf der Übersicht startest du ihn mit „Bot starten“. Dort schaltest du auch einzelne Bereiche an und aus.'),
+    :()=>[h('p',{},'Fertig. Der Bot spielt mit: ',h('b',{},chosen_.map(c=>c.name).join(', '))),h('p',{},'Auf der Übersicht startest du ihn mit „Bot starten“. Dort schaltest du auch einzelne Bereiche an und aus.'),h('p',{},'Soll er künftig ohne dich loslegen?'),alone_(),
        h('div',{className:'tools'},button('wizNext','Zur Übersicht',()=>{chosen=chosen_[0].id;localStorage.setItem('character',chosen);toStep(0);load(true)},'go'),back)];
   return[h('h2',{},n===1?'Willkommen beim SF-Bot':'Einrichtung'),h('ol',{className:'steps'},STEPS.map((t,i)=>h('li',{className:i+1<n?'done':'','aria-current':i+1===n?'step':null},h('span',{},`${i+1}. `),t))),body()]}
 const PAGES={
@@ -1024,7 +1038,7 @@ for(const[name,items]of MENU)menu.append(h('details',{open:name==='Start'},h('su
 async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return false;dirty=false;loginResult=null;page=id;if(BOOK)BOOK.sort=true;history.replaceState(0,'','#'+id);draw();view.scrollTop=0;return true}
 // The search knows every page, setting, help text and a few buttons, in both languages.
 const both=t=>{const x=[t].flat(3).filter(y=>typeof y==='string').join('');return x?[x,keep_(x,en_)]:[]};
-const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['crowd']],['Spielstand holen','overview',['fresh']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
+const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['crowd']],['Spielstand holen','overview',['fresh']],['Autostart: mit dem Computer starten','accounts',['autostart']],['Auto-Login pro Account','accounts',['alone']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
  ['Alle Bereiche an- oder ausschalten','play',['allOn']],['Einstellungen von einem anderen Charakter kopieren','play',['copyFrom','from']],['Klassen-Preset laden','play',['usePreset']],['Einrichtung noch einmal starten','accounts',['wizAgain']],['Sprache','',['lang']],['Farben','',['theme']],['Ansicht: einfach oder erweitert','',['mode']]];
 function findable(){
   const list=[],names=Object.fromEntries(MENU.flatMap(m=>m[1])),cls=S.state?C().class:'',seen=new Set();

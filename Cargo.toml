@@ -1,6 +1,6 @@
 [package]
 name = "sf-bot"
-version = "0.2.3"
+version = "0.3.0"
 edition = "2021"
 description = "Shakes & Fidget bot on top of sf-api"
 license = "MIT"
@@ -43,6 +43,7 @@ winresource = "0.1"
 tray-icon = { version = "0.28", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+windows-registry = "0.101"
 keyring = { version = "3", features = ["windows-native"] }
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
