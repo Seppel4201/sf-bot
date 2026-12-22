@@ -21,6 +21,8 @@ pub struct Config {
     pub more_accounts: Vec<String>,
     /// Accounts whose characters rest until they are switched on again.
     pub paused_accounts: Vec<String>,
+    /// Accounts that play as soon as the program starts, without a click.
+    pub auto_accounts: Vec<String>,
     pub server: String,
     pub min_delay_secs: u64,
     pub max_delay_secs: u64,
@@ -64,6 +66,7 @@ impl Default for Config {
             username: String::new(),
             more_accounts: Vec::new(),
             paused_accounts: Vec::new(),
+            auto_accounts: Vec::new(),
             server: String::new(),
             min_delay_secs: 3,
             max_delay_secs: 9,
@@ -152,6 +155,10 @@ impl Config {
 
     pub fn is_paused(&self, account: &str) -> bool {
         self.paused_accounts.iter().any(|a| a == account)
+    }
+
+    pub fn is_auto(&self, account: &str) -> bool {
+        self.auto_accounts.iter().any(|a| a == account)
     }
 
     pub fn check(&self) -> Result<()> {

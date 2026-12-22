@@ -21,8 +21,8 @@ function open(lang){
   vm.runInContext(read('lang.js'),box);vm.runInContext(read('search.js'),box);
   // The page keeps its names in a block, the test looks in from its end.
   assert(js.endsWith('}'));
-  vm.runInContext(js.slice(0,-1)+';globalThis.overview=s=>{S=s;return h("div",{},control())}}',box);
-  return box.overview}
+  vm.runInContext(js.slice(0,-1)+';globalThis.overview=s=>{S=s;return h("div",{},control())};globalThis.alone=s=>{S=s;return alone_()}}',box);
+  box.overview.alone=box.alone;return box.overview}
 const min=n=>new Date(Date.now()+n*60000).toISOString();
 const who=(id,tavern,lines={})=>({lines,silver:{Ann:1084e6,Bob:12345}[id],today:{steps:2,xp:3,silver:400},id,name:id,class:'Mage',level:9,server:'s1',account:'a',saved:min(0),settings:{autoplay:id!=='Cid'},tavern:{beer:0,beer_max:10,busy:null,...tavern}});
 const lines={dungeons:{last:{name:'Light_MinesOfGloria',won:true,at:min(-60)},next:{name:'Shadow_ToxicTree',chance:.8,good:true},until:min(75)},
@@ -69,4 +69,12 @@ for(const[lang,words]of[['de',['Hängt fest: ','Taverne macht kurz Pause: ','Ruc
   assert(show(u).textContent.includes('Update verfügbar: Version 9.0.0')&&show(u).textContent.includes('<b>neu</b>')&&show(u).textContent.includes('Jetzt aktualisieren'));
   assert(show({...u,step:'ready'}).textContent.includes('Neu starten'));
   assert(show({...u,can_install:false}).textContent.includes('keine fertige Datei'))}
+// The switches for playing without a click: one for the computer, one per account.
+for(const lang of['de','en']){const show=(autostart,auto,logins={})=>{const s=state(null);return open(lang).alone({...s,autostart,logins,config:{...s.config,auto_accounts:auto}})};
+  const at=(p,id)=>p.all(e=>e.id===id)[0],p=show(false,['b'],{a:{state:'out'}});
+  assert.deepEqual(['autostart','auto_a','auto_b'].map(id=>isOn(at(p,id))),[false,false,true]);
+  assert.deepEqual(['autostart','auto_a','auto_b'].map(id=>off(at(p,id))),[false,true,false]);
+  assert(p.textContent.includes(lang==='de'?'schalte auch „Mit dem Computer starten“ ein':'also switch on “Start with the computer”'));
+  assert(show(true,[]).textContent.includes(lang==='de'?'ohne Auto-Login spielt noch kein Account':'without auto login no account plays'));
+  assert(lang==='de'||!/[äöüß]|Loggt|Accounts ohne/.test(p.textContent),p.textContent)}
 console.log('page: overview with bars ok');

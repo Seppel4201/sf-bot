@@ -44,6 +44,11 @@ pub fn note(text: &str) {
     let _ = write();
 }
 
+/// Started by a double click or by the system, so there is no console.
+pub fn by_itself() -> bool {
+    env::args().count() == 1 || crate::autostart::is_active()
+}
+
 /// Runs the program. Errors and panics end up on the screen and in the log.
 pub fn run(main: impl FnOnce() -> Result<()>) -> Result<()> {
     std::panic::set_hook(Box::new(|info| {
@@ -58,8 +63,8 @@ pub fn run(main: impl FnOnce() -> Result<()>) -> Result<()> {
     if let Err(e) = &result {
         let first = env::args().nth(1);
         match first.as_deref() {
-            // Started by a double click, so there is no console to read this.
-            None => {
+            // Nobody could read it on a console.
+            _ if by_itself() => {
                 note(&format!("ERROR: {e:#}"));
                 let text = format!("{e:#}\n\nDetails: {}", file().display());
                 #[cfg(feature = "window")]
@@ -77,7 +82,7 @@ pub fn run(main: impl FnOnce() -> Result<()>) -> Result<()> {
 }
 
 fn wait(text: &str) {
-    if cfg!(all(feature = "window", windows)) && env::args().count() == 1 {
+    if cfg!(all(feature = "window", windows)) && by_itself() {
         return;
     }
     eprintln!("\nError: {text}");

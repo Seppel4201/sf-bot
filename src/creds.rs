@@ -7,17 +7,21 @@ use anyhow::{bail, Context, Result};
 
 const SERVICE: &str = "sf-bot";
 
+/// None if there is no password. An error means that the keyring did not
+/// answer, for example because it is still locked right after the computer started.
 /// `only_account`: SF_PASSWORD is a single password, so it is used only if it
 /// can not go to the wrong account.
-pub fn password_for(account: &str, only_account: bool) -> Result<String> {
-    match stored(SERVICE, account) {
-        Ok(Some(pw)) => return Ok(pw),
-        Ok(None) => {}
-        Err(e) => log::warn!("system keyring: {e:#}"),
+pub fn password_for(account: &str, only_account: bool) -> Result<Option<String>> {
+    let found = stored(SERVICE, account);
+    if let Ok(Some(pw)) = found {
+        return Ok(Some(pw));
+    }
+    if let Err(e) = &found {
+        log::warn!("system keyring: {e:#}");
     }
     match std::env::var("SF_PASSWORD") {
-        Ok(pw) if only_account && !pw.is_empty() => Ok(pw),
-        _ => bail!("no password stored for {account}, add it in the GUI under accounts"),
+        Ok(pw) if only_account && !pw.is_empty() => Ok(Some(pw)),
+        _ => found,
     }
 }
 
@@ -51,8 +55,12 @@ fn security(args: &[&str]) -> Result<std::process::Output> {
 fn stored(service: &str, account: &str) -> Result<Option<String>> {
     let args = ["find-generic-password", "-s", service, "-a", account];
     let out = security(&[&args[..], &["-w"]].concat())?;
-    if !out.status.success() {
-        return Ok(None);
+    // The code of the tool for "there is no such entry".
+    const NOT_FOUND: i32 = 44;
+    match out.status.code() {
+        Some(0) => {}
+        Some(NOT_FOUND) => return Ok(None),
+        code => bail!("the keychain did not answer (code {code:?})"),
     }
     let pw = String::from_utf8(out.stdout)?;
     let pw = pw.strip_suffix('\n').unwrap_or(&pw).to_string();

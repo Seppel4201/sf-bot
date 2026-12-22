@@ -79,21 +79,52 @@ pub fn plays_by_itself() -> bool {
 pub fn resume_later() {
     let _ = fs::write(RESUME, "");
 }
-pub async fn resume() {
+/// Goes on after an update. Otherwise the accounts with auto login play right away.
+pub async fn begin() {
+    crate::autostart::refresh();
     let wanted = fs::remove_file(RESUME).is_ok();
-    // A start by hand after a failed restart is no promise to play.
-    if !wanted || std::env::var_os(crate::update::RESTART).is_none() {
-        return;
+    let result = match crate::update::is_restart() {
+        true if wanted => start_all().await,
+        // The user had stopped it before the update.
+        true => return,
+        false => auto_login().await,
+    };
+    if let Err(e) = result {
+        startup::note(&format!("the bot does not start by itself: {e:#}"));
     }
+}
+
+async fn start_all() -> Result<()> {
     let all = Start {
         characters: Vec::new(),
         only: None,
         once: false,
         target: None,
     };
-    if let Err((_, e)) = start(Json(all)).await {
-        startup::note(&format!("the bot does not go on: {e}"));
+    let started = start(Json(all)).await;
+    started.map(drop).map_err(|(_, e)| anyhow::anyhow!(e))
+}
+
+/// Accounts without auto login pause, the switch on the overview brings them back.
+async fn auto_login() -> Result<()> {
+    let raw = fs::read_to_string("config.toml")?;
+    let cfg = Config::parse(&raw)?;
+    // The bot can outlive the window.
+    if cfg.auto_accounts.is_empty() || is_running() {
+        return Ok(());
     }
+    let text = with_list(&raw, PAUSED, &others(&cfg))?;
+    if crate::daemon::players(&Config::parse(&text)?, &[]).is_empty() {
+        bail!("no character of the accounts with auto login can play");
+    }
+    save_config(&text)?;
+    bot::runner::log(&format!("Auto login: {}", cfg.auto_accounts.join(", ")));
+    start_all().await
+}
+
+fn others(cfg: &Config) -> Vec<String> {
+    let ids = cfg.accounts.iter().map(Account::id);
+    ids.filter(|id| !cfg.is_auto(id)).collect()
 }
 
 /// What a character of the active run does right now.
@@ -376,6 +407,7 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
     }
     let mut out = json!({
         "version": startup::version(), "update": crate::update::view(),
+        "autostart": crate::autostart::is_on(),
         "experimental": settings::EXPERIMENTAL, "areas": settings::AREAS,
         "dungeons": settings::dungeon_keys(),
         "running": running(), "logins": login::all(),
@@ -945,11 +977,19 @@ fn with_accounts(raw: &str, accounts: &[Account]) -> Result<String> {
     } else {
         doc["accounts"] = toml_edit::Item::ArrayOfTables(list);
     }
-    // One that comes back later does not start out paused.
-    let mut paused = Config::parse(raw)?.paused_accounts;
-    paused.retain(|id| accounts.iter().any(|a| a.id() == *id));
-    with_paused(&doc.to_string(), &paused)
+    // One that comes back later starts out like a new one.
+    let old = Config::parse(raw)?;
+    let mut text = doc.to_string();
+    for (key, mut ids) in [(PAUSED, old.paused_accounts), (AUTO, old.auto_accounts)] {
+        ids.retain(|id| accounts.iter().any(|a| a.id() == *id));
+        text = with_list(&text, key, &ids)?;
+    }
+    Ok(text)
 }
+
+/// Lists of accounts in config.toml.
+const PAUSED: &str = "paused_accounts";
+const AUTO: &str = "auto_accounts";
 
 #[derive(Deserialize)]
 struct PauseAccounts {
@@ -959,24 +999,45 @@ struct PauseAccounts {
 
 /// A running bot notices by itself and ends its step first.
 async fn pause_accounts(Json(new): Json<PauseAccounts>) -> Answer {
+    save_list(PAUSED, &new.paused)
+}
+
+#[derive(Deserialize)]
+struct AutoLogin {
+    /// All that play as soon as the program starts.
+    accounts: Vec<String>,
+}
+
+async fn auto_accounts(Json(new): Json<AutoLogin>) -> Answer {
+    save_list(AUTO, &new.accounts)
+}
+
+/// Start the program with the computer or not.
+async fn set_autostart(Json(on): Json<bool>) -> Answer {
+    crate::autostart::set(on)
+        .map_err(|e| fail(StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")))?;
+    Ok(Json(json!({})))
+}
+
+fn save_list(key: &str, ids: &[String]) -> Answer {
     let bad = |e: anyhow::Error| fail(StatusCode::BAD_REQUEST, format!("{e:#}"));
     let raw = fs::read_to_string("config.toml").map_err(|e| bad(e.into()))?;
-    let text = with_paused(&raw, &new.paused).map_err(bad)?;
+    let text = with_list(&raw, key, ids).map_err(bad)?;
     save_config(&text).map_err(|e| bad(e.into()))?;
     Ok(Json(json!({})))
 }
 
-fn with_paused(raw: &str, paused: &[String]) -> Result<String> {
+fn with_list(raw: &str, key: &str, ids: &[String]) -> Result<String> {
     let cfg = Config::parse(raw)?;
-    if let Some(id) = paused.iter().find(|id| cfg.account(id).is_none()) {
+    if let Some(id) = ids.iter().find(|id| cfg.account(id).is_none()) {
         bail!("{id} is unknown");
     }
     let mut doc: toml_edit::DocumentMut = raw.parse()?;
-    if paused.is_empty() {
-        doc.remove("paused_accounts");
+    if ids.is_empty() {
+        doc.remove(key);
     } else {
-        let list: toml_edit::Array = paused.iter().map(String::as_str).collect();
-        doc["paused_accounts"] = toml_edit::value(list);
+        let list: toml_edit::Array = ids.iter().map(String::as_str).collect();
+        doc[key] = toml_edit::value(list);
     }
     let text = doc.to_string();
     Config::parse(&text)?;
@@ -1264,7 +1325,7 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .truncate(false)
         .open(GUI_LOCK)?;
     // After an update the old program needs a moment to end.
-    if std::env::var_os(crate::update::RESTART).is_some() {
+    if crate::update::is_restart() {
         let start = std::time::Instant::now();
         while lock.try_lock().is_err() && start.elapsed() < std::time::Duration::from_secs(20) {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -1286,6 +1347,8 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .route("/api/runs", get(runs))
         .route("/api/config", post(set_config))
         .route("/api/pause", post(pause_accounts))
+        .route("/api/auto", post(auto_accounts))
+        .route("/api/autostart", post(set_autostart))
         .route("/api/login", post(log_in))
         .route("/api/logout", post(log_out))
         .route("/api/account/remove", post(remove_account))
@@ -1511,12 +1574,25 @@ mod tests {
     #[test]
     fn a_paused_account_stays_paused() {
         let raw = "# mine\nmin_delay_secs = 4\n\n[[accounts]]\nname = \"a\"\n\n[[accounts]]\nname = \"b\"\n";
-        let text = with_paused(raw, &["b".into()]).unwrap();
+        let text = with_list(raw, PAUSED, &["b".into()]).unwrap();
         let cfg = Config::parse(&text).unwrap();
         assert!(cfg.is_paused("b") && !cfg.is_paused("a"));
         assert!(text.contains("# mine") && cfg.accounts.len() == 2);
-        assert_eq!(with_paused(&text, &[]).unwrap(), raw);
-        assert!(with_paused(raw, &["c".into()]).is_err());
+        assert_eq!(with_list(&text, PAUSED, &[]).unwrap(), raw);
+        assert!(with_list(raw, PAUSED, &["c".into()]).is_err());
+    }
+
+    #[test]
+    fn only_accounts_with_auto_login_start_by_themselves() {
+        let raw = "[[accounts]]\nname = \"a\"\n\n[[accounts]]\nname = \"b\"\n";
+        assert!(Config::parse(raw).unwrap().auto_accounts.is_empty());
+        let text = with_list(raw, AUTO, &["b".into()]).unwrap();
+        let cfg = Config::parse(&text).unwrap();
+        assert!(cfg.is_auto("b") && !cfg.is_auto("a"));
+        assert_eq!(others(&cfg), ["a"]);
+        // A removed account does not come back with it.
+        let less = with_accounts(&text, &cfg.accounts[..1]).unwrap();
+        assert!(Config::parse(&less).unwrap().auto_accounts.is_empty());
     }
 
     #[test]

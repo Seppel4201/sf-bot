@@ -61,10 +61,11 @@ pub fn error(text: &str) {
         .show();
 }
 
-fn build_window(events: &EventLoopWindowTarget<Wish>) -> Result<Window> {
+fn build_window(events: &EventLoopWindowTarget<Wish>, visible: bool) -> Result<Window> {
     let title = format!("SF-Bot {}", env!("CARGO_PKG_VERSION"));
     let w = WindowBuilder::new()
         .with_title(title)
+        .with_visible(visible)
         .with_inner_size(LogicalSize::new(1180.0, 800.0))
         .with_min_inner_size(LogicalSize::new(420.0, 400.0))
         .with_window_icon(Icon::from_rgba(ICON.to_vec(), 64, 64).ok())
@@ -168,10 +169,12 @@ fn tray() -> Result<TrayIcon> {
 /// Never returns if the window opened, the process ends with it.
 pub fn run() -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
+    // Only the icon next to the clock. After an update someone is there.
+    let quiet = crate::autostart::is_active() && !crate::update::is_restart();
     let server = match rt.block_on(gui::open(None))? {
         gui::Opened::New(server) => server,
         gui::Opened::Old(url) => {
-            if !rt.block_on(gui::show_other(&url)) {
+            if !quiet && !rt.block_on(gui::show_other(&url)) {
                 open::that(url)?;
             }
             return Ok(());
@@ -201,7 +204,7 @@ pub fn run() -> Result<()> {
     })));
     #[cfg(target_os = "macos")]
     let _menu = mac_menu()?;
-    let window = build_window(&events).context("could not open a window")?;
+    let window = build_window(&events, !quiet).context("could not open a window")?;
     // Passwords never get here, only the choice of language and colors.
     let mut context = WebContext::new(Some(std::env::current_dir()?.join("webview")));
     let view = match build_view(&window, &mut context, &url) {
@@ -209,12 +212,18 @@ pub fn run() -> Result<()> {
         Err(e) => {
             startup::note(&format!("no web view: {e}"));
             window.set_visible(false);
-            error(&format!("{NO_VIEW}\n\n({e})"));
-            open::that(&url)?;
+            if !quiet {
+                error(&format!("{NO_VIEW}\n\n({e})"));
+                open::that(&url)?;
+            }
             None
         }
     };
-    startup::note("window is open");
+    startup::note(if quiet {
+        "started with the computer"
+    } else {
+        "window is open"
+    });
     #[cfg(not(target_os = "linux"))]
     let mut tray_icon = None;
 
@@ -243,11 +252,22 @@ pub fn run() -> Result<()> {
             }
         };
         match event {
-            #[cfg(not(target_os = "linux"))]
-            Event::NewEvents(tao::event::StartCause::Init) => match tray() {
-                Ok(t) => tray_icon = Some(t),
-                Err(e) => startup::note(&format!("no tray icon: {e:#}")),
-            },
+            Event::NewEvents(tao::event::StartCause::Init) => {
+                #[cfg(not(target_os = "linux"))]
+                match tray() {
+                    Ok(t) => tray_icon = Some(t),
+                    Err(e) => startup::note(&format!("no tray icon: {e:#}")),
+                }
+                #[cfg(not(target_os = "linux"))]
+                let hidden = tray_icon.is_some();
+                #[cfg(target_os = "linux")]
+                let hidden = false;
+                // Without the icon nobody could get it back.
+                if quiet && !hidden && view.is_some() {
+                    window.set_visible(true);
+                    window.set_minimized(true);
+                }
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..

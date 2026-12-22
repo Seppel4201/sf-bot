@@ -3736,7 +3736,7 @@ dependencies = [
 
 [[package]]
 name = "sf-bot"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3762,6 +3762,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tray-icon",
  "url",
+ "windows-registry",
  "winresource",
  "wry",
 ]

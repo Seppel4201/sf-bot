@@ -22,6 +22,8 @@ pub enum Problem {
     Network,
     NoCharacters,
     LoggedOut,
+    /// The password store of the system is locked or not there yet.
+    Keyring,
     /// Another login ended the session while the bot played.
     Conflict,
     /// Too many errors in a row while the bot played.
@@ -40,6 +42,7 @@ impl std::fmt::Display for Problem {
             Self::Network => "no connection, check your internet",
             Self::NoCharacters => "the login works, but the account has no characters",
             Self::LoggedOut => "the account is logged out",
+            Self::Keyring => "the password store of the system does not answer",
             Self::Conflict => "another login is active",
             Self::Errors => "server errors keep coming, stopping",
             Self::Other(e) => return write!(f, "the login failed: {e}"),
@@ -47,6 +50,16 @@ impl std::fmt::Display for Problem {
     }
 }
 impl std::error::Error for Problem {}
+
+impl Problem {
+    /// Gets better by itself. The rest needs the user.
+    pub fn passes(&self) -> bool {
+        !matches!(
+            self,
+            Self::Credentials | Self::NoCharacters | Self::LoggedOut
+        )
+    }
+}
 
 /// Who still answers after a failed login.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
