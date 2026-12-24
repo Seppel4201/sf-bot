@@ -32,11 +32,11 @@ const state=(running,paused=[])=>({id:'Ann',state:null,running,plan:[],log:[],lo
 const isOn=e=>e.checked===true||e.attrs.checked==='true'||e.attrs.checked==='';
 const off=e=>e.disabled===true||e.attrs.disabled==='true'||e.attrs.disabled==='';
 const width=e=>Math.round(parseFloat((e.style||e.attrs.style).match(/width:([\d.]+)%/)[1]));
-for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 von 10 Bier',/noch 1[45]:\d\d/,'Etage 4 von 10','Zuletzt: Mines Of Gloria gewonnen',/Nächster: Toxic Tree \(Schatten\) in 1:1[45]:\d\d/,'Etage 5 von 100 · 87 % Leben',/3 von 10 Kämpfen · nächster in [34]:\d\d/,/Akademie in 1:1[12]:\d\d/,'Zeitmaschine jetzt']],['en',['60 of 100 min left','60 min used','1 of 10 beers',/left: 1[45]:\d\d/,'Floor 4 of 10','Last: Mines Of Gloria won',/Next: Toxic Tree \(Shadow\) in 1:1[45]:\d\d/,'Floor 5 of 100 · 87% life']]])
+for(const[lang,words]of[['de',['60 / 100 Min.','1 / 10 Bier',/noch 1[45]:\d\d/,'Etage 4 / 10','Zuletzt: Mines Of Gloria gewonnen',/Toxic Tree \(Schatten\) in 1:1[45]:\d\d/,'Etage 5 von 100 · 87 % Leben',/3 von 10 Kämpfen · nächster in [34]:\d\d/,/Akademie in 1:1[12]:\d\d/,'Zeitmaschine jetzt']],['en',['60 / 100 min','1 / 10 beers',/left: 1[45]:\d\d/,'Floor 4 / 10','Last: Mines Of Gloria won',/Toxic Tree \(Shadow\) in 1:1[45]:\d\d/,'Floor 5 of 100 · 87% life']]])
   for(const running of[null,{Ann:{until:null},Bob:{until:min(5),why:'quest'}}]){
     const page=open(lang)(state(running)),crowd=page.all(e=>e.id==='crowd')[0];
     assert(crowd,'the overview has no characters');
-    const tiles=crowd.all(e=>e.className.startsWith('tile')&&e.className!=='tiles');
+    const tiles=crowd.all(e=>/^tile /.test(e.className));
     assert.equal(tiles.length,3);
     const bars=tiles.map(t=>t.all(e=>e.className==='meter').map(m=>width(m.childNodes[0])));
     assert.deepEqual(bars,[[60,25],[100,0],[0,40]],'thirst and progress');
@@ -44,23 +44,22 @@ for(const[lang,words]of[['de',['60 von 100 Min. übrig','60 Min. verbraucht','1 
     // Nothing is said about what is locked or off.
     assert.equal(crowd.all(e=>e.nodeName==='DL').map(e=>e.childNodes.length).join(),'7,2,2');
     // The gold of each one, a dash if it is not known.
-    assert.deepEqual(crowd.all(e=>e.attrs['data-key']==='gold').map(e=>e.childNodes[1].textContent),lang==='de'?['10,84 Mio.','123,45','–']:['10.84 m','123.45','–']);
+    assert.deepEqual(crowd.all(e=>e.attrs['data-key']==='gold').map(e=>e.childNodes[1].childNodes[0].textContent),lang==='de'?['10,84 Mio.','123,45','–']:['10.84 m','123.45','–']);
     assert(!crowd.all(e=>e.className==='warn').length,'a warning without a reason');
-    // Above the start button, so nobody has to look for it.
-    const order=page.all(e=>['crowd','go','halt'].includes(e.id)).map(e=>e.id);
-    assert.equal(order[0],'crowd')}
+    // Nothing but the accounts comes before the characters.
+    assert.equal(page.childNodes[0],crowd)}
 // One switch per account, and it says the truth.
 for(const[running,paused,on,word]of[[null,[],false,'steht'],[{Ann:{until:null}},[],true,'spielt'],[{},['a'],false,'pausiert'],[null,['a'],false,'pausiert']]){
   const page=open('de')(state(running,paused)),by=id=>page.all(e=>e.id===id)[0];
   assert.equal(isOn(by('acc_a')),on,word);assert(!by('acc_b'),'an account without characters');
   assert.equal(page.all(e=>e.className==='acc')[0].childNodes[1].textContent,word);
   assert.deepEqual(['Ann','Bob','Cid'].map(id=>isOn(by('play_'+id))),[true,true,false])}
-// What blocks a character is red on its card and, for the open one, at the top.
+// What blocks a character is red on its card.
 for(const[lang,words]of[['de',['Hängt fest: ','Taverne macht kurz Pause: ','Rucksack voll: ','Quests gewählt','Festung: ausgelassen: Bogenschützen auf Stufe 135 verbessern (ein Gebäude']],['en',['Stuck: ','Tavern pauses for a moment: ','Backpack full: ','set to quests','Fortress: left out: Upgrade Archer to level 135 (Server']]]){
   const s=state({Ann:{until:null}});s.characters.find(c=>c.id==='Ann').blocked=[{what:'stuck',why:'Look at the arena'},{what:'area',module:'Tavern',why:'x'},{what:'backpack',sells:false},{what:'mode',offers:'Quests'},{what:'skip',module:'Fortress',why:'Upgrade Archer to level 135: Server responded with error: need higher building2'}];
   const page=open(lang)(s),red=e=>e.all(x=>/^warn/.test(x.className));
-  for(const id of['now','crowd']){const list=red(page.all(e=>e.id===id)[0]).map(e=>e.textContent);assert.equal(list.length,5);
-    words.forEach((w,i)=>assert(list[i].includes(w),`${w}: ${list[i]}`))}
+  const list=red(page.all(e=>e.id==='crowd')[0]).map(e=>e.textContent);assert.equal(list.length,5);
+  words.forEach((w,i)=>assert(list[i].includes(w),`${w}: ${list[i]}`));
   // Everybody has a button to start over, but not while paused in a running bot.
   assert.deepEqual(['Ann','Bob','Cid','acc_a'].map(id=>off(page.all(e=>e.id==='again_'+id)[0])),[false,true,true,false])}
 // An update is offered, its notes are only text.

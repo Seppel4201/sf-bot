@@ -130,7 +130,7 @@ They work while the bot runs and stay as they are after a restart, except for ac
 (see below). A pause lets the step under way finish.
 
 If a character goes round in circles, the bot logs it in again once and pauses it if that does not help (`watchdog`,
-`watchdog_minutes`, `watchdog_repeats`). **Reload** on the overview logs in again by hand.
+`watchdog_minutes`, `watchdog_repeats`). **↻** on the overview logs in again by hand.
 
 ### Playing without a click
 
