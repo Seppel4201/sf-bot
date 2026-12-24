@@ -536,7 +536,7 @@ fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), Str
     }
 }
 
-fn compare_training_cost(cmd: &Command, old: &Snapshot, new: &Snapshot) {
+fn compare_training_cost(cmd: &Command, old: &Snapshot, new: &Snapshot, log_match: bool) {
     let Command::IncreaseAttribute { attribute, .. } = cmd else {
         return;
     };
@@ -546,10 +546,12 @@ fn compare_training_cost(cmd: &Command, old: &Snapshot, new: &Snapshot) {
     let guess = training::cost(old.bought[pos]);
     let real = old.silver.saturating_sub(new.silver);
     if guess == real {
-        log(&format!(
-            "  training cost {} matches the formula",
-            gold(real)
-        ));
+        if log_match {
+            log(&format!(
+                "  training cost {} matches the formula",
+                gold(real)
+            ));
+        }
     } else {
         log(&format!(
             "  WARNING training cost was {}, formula said {} (n = {})",
@@ -610,9 +612,36 @@ fn remember(mem: &mut Memory, cmd: &Command) {
     }
 }
 
-/// Between two points of training. One request buys one point, whatever number it
-/// asks for (tried live), so only a shorter pause makes it faster.
-const HELD_BUTTON_MS: std::ops::RangeInclusive<u64> = 300..=700;
+/// One request buys one point, whatever number it asks for (tried live). So the
+/// points of a series follow each other as fast as the server answers, and only
+/// this often the bot saves, reads the settings and looks at the other areas.
+const LOOK_UP: Duration = Duration::from_secs(1);
+
+/// Points of training in a row since the last look at everything else.
+struct Series {
+    since: Instant,
+    /// Not in the log and not on the disk yet.
+    points: u32,
+    silver: u64,
+}
+impl Series {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            points: 0,
+            silver: 0,
+        }
+    }
+}
+
+/// Saves what the points of a series left for later.
+fn finish<G: Game>(s: &G, mem: &Memory, series: Option<Series>) {
+    if let Some(Series { points, silver, .. }) = series.filter(|x| x.points > 0) {
+        log(&format!("  {points} more points for {}", gold(silver)));
+        s.keep_today(&mem.today);
+        s.save();
+    }
+}
 
 fn is_training(cmd: &Command) -> bool {
     matches!(cmd, Command::IncreaseAttribute { .. })
@@ -694,7 +723,9 @@ pub async fn run_with<G: Game>(
     mem: &mut Memory,
 ) -> anyhow::Result<Pause> {
     let mut search = None;
-    let end = run_with_until_done(s, cfg, limits, mem, &mut search).await;
+    let mut series = None;
+    let end = run_with_until_done(s, cfg, limits, mem, &mut search, &mut series).await;
+    finish(s, mem, series);
     // However it ended, what was looked up last is kept.
     if let Some(players) = mem
         .players
@@ -712,6 +743,7 @@ async fn run_with_until_done<G: Game>(
     limits: Limits,
     mem: &mut Memory,
     search: &mut Option<Search>,
+    series: &mut Option<Series>,
 ) -> anyhow::Result<Pause> {
     let mut on_disk = cfg.clone();
     let mut broken = false;
@@ -756,7 +788,13 @@ async fn run_with_until_done<G: Game>(
                 ..Pause::default()
             });
         }
-        match s.config() {
+        if series
+            .as_ref()
+            .is_some_and(|x| x.since.elapsed() >= LOOK_UP)
+        {
+            finish(s, mem, series.take());
+        }
+        match series.is_none().then(|| s.config()).flatten() {
             Some(Ok(new)) => {
                 if new != on_disk {
                     log("Settings changed");
@@ -878,10 +916,15 @@ async fn run_with_until_done<G: Game>(
             mem.learned = Some(s.learned());
         }
         let mut idle = Vec::new();
-        let (module, decision) = match limits.only {
+        let (module, decision) = match limits.only.or(series.as_ref().map(|_| Module::Training)) {
             Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
             None => next_action_with(gs, cfg, mem, now, |m, why, rest| idle.push((m, why, rest))),
         };
+        if series.is_some() && !matches!(decision, Decision::Do(_)) {
+            // Out of gold or at a limit, so it is the turn of the others.
+            finish(s, mem, series.take());
+            continue;
+        }
         // Looking at enemies and then not fighting needs an explanation.
         for (m, why, rest) in idle {
             let fights = matches!(m, Module::Arena | Module::Dungeons);
@@ -947,16 +990,15 @@ async fn run_with_until_done<G: Game>(
                     let (min, max) = (cfg.min_delay_secs, cfg.max_delay_secs);
                     let (min, max) = cfg.play.scrapbook_speed.pause(min, max);
                     pause_for(min, max).await;
-                } else if is_training(&command)
-                    && last.as_ref().is_some_and(|(before, _)| is_training(before))
+                } else if !(is_training(&command)
+                    && last.as_ref().is_some_and(|(before, _)| is_training(before)))
                 {
-                    // Like holding the button in the game.
-                    sleep(Duration::from_millis(fastrand::u64(HELD_BUTTON_MS))).await;
-                } else {
                     pause(cfg).await;
                 }
                 actions += 1;
-                log(&format!("[{actions}] {module:?}: {text}"));
+                if series.is_none() {
+                    log(&format!("[{actions}] {module:?}: {text}"));
+                }
                 last = Some((command.clone(), old.clone()));
                 if command == Command::ViewScrapbook {
                     mem.scrapbook_asked = true;
@@ -967,6 +1009,9 @@ async fn run_with_until_done<G: Game>(
                 let mut s_saved = false;
                 let mut stuck = false;
                 let sent = s.send(&command).await;
+                if sent.is_err() {
+                    finish(s, mem, series.take());
+                }
                 match sent.and_then(|()| s.state().ok_or("no state".into())) {
                     Ok(gs) => {
                         (error_row, offline, lost) = (0, 0, None);
@@ -1037,14 +1082,21 @@ async fn run_with_until_done<G: Game>(
                                     won: gs.last_fight.as_ref().is_some_and(|f| f.has_player_won),
                                 });
                             }
-                            s.keep_today(&mem.today);
+                            if series.is_none() {
+                                s.keep_today(&mem.today);
+                            }
                         }
-                        compare_training_cost(&command, &old, &new);
-                        log(&format!(
-                            "  level {} xp {} {} mushrooms {} glasses {} thirst {} basis {:?} mount {:?} {:?}",
-                            new.level, new.xp, gold(new.silver), new.mushrooms,
-                            new.glasses, new.thirst, new.basis, new.mount, new.action
-                        ));
+                        compare_training_cost(&command, &old, &new, series.is_none());
+                        if let Some(series) = series {
+                            series.points += 1;
+                            series.silver += old.silver.saturating_sub(new.silver);
+                        } else {
+                            log(&format!(
+                                "  level {} xp {} {} mushrooms {} glasses {} thirst {} basis {:?} mount {:?} {:?}",
+                                new.level, new.xp, gold(new.silver), new.mushrooms,
+                                new.glasses, new.thirst, new.basis, new.mount, new.action
+                            ));
+                        }
                         if module == Module::Legendary {
                             if let Some(line) = dungeon_line(gs) {
                                 log(&line);
@@ -1056,6 +1108,9 @@ async fn run_with_until_done<G: Game>(
                         if let Err(why) = check_effect(&command, &old, &new) {
                             log(&format!("{module:?} pauses: {why}"));
                             block(s, mem, module, format!("no effect: {text}"), now);
+                            finish(s, mem, series.take());
+                        } else if is_training(&command) {
+                            series.get_or_insert_with(Series::new);
                         }
                     }
                     // The step may have worked or not, so look again before the next one.
@@ -1153,7 +1208,9 @@ async fn run_with_until_done<G: Game>(
                     }
                 }
                 if s_saved {
-                    s.save();
+                    if series.as_ref().is_none_or(|x| x.points == 0) {
+                        s.save();
+                    }
                     if let Some(n) = steps.get_mut(&module).filter(|_| !is_lookup(&command)) {
                         *n = n.saturating_sub(1);
                     }
@@ -1250,6 +1307,12 @@ mod tests {
         list: String,
         /// How many players were known when the list was last kept.
         kept: std::cell::Cell<usize>,
+        /// How often the state was saved, and after how many commands.
+        saved: std::cell::Cell<(usize, usize)>,
+        /// How long an answer takes.
+        answer: Duration,
+        /// Training fails from this command on.
+        fail_from: Option<usize>,
     }
     impl Fake {
         fn new() -> Self {
@@ -1267,6 +1330,9 @@ mod tests {
                 people: vec![],
                 list: "{}".into(),
                 kept: Default::default(),
+                saved: Default::default(),
+                answer: Duration::ZERO,
+                fail_from: None,
             }
         }
         fn count(&self, f: fn(&Command) -> bool) -> usize {
@@ -1283,6 +1349,9 @@ mod tests {
         fn keep_players(&self, players: &Cache) {
             self.kept.set(players.queue.len());
         }
+        fn save(&self) {
+            self.saved.set((self.saved.get().0 + 1, self.sent.len()));
+        }
         fn state(&self) -> Option<&GameState> {
             self.logged_in.then_some(&self.gs)
         }
@@ -1291,8 +1360,10 @@ mod tests {
             (self.sent.len() >= *after).then(|| Ok(cfg.clone()))
         }
         async fn send(&mut self, cmd: &Command) -> Result<(), String> {
+            sleep(self.answer).await;
             self.sent.push(cmd.clone());
-            if (self.fail)(cmd) {
+            let late = self.fail_from.is_some_and(|n| self.sent.len() >= n);
+            if (self.fail)(cmd) || late && is_training(cmd) {
                 let error = (self.error)(self.sent.len());
                 self.logged_in = is_offline(error);
                 return Err(error.into());
@@ -1548,9 +1619,50 @@ mod tests {
         let start = Instant::now();
         run(&mut g, &live(), only).await.unwrap();
         assert_eq!(g.count(is_training), 21);
-        // The first one after a normal pause, twenty after a short one.
+        // The first one after a normal pause, the others as fast as the server.
         let secs = start.elapsed().as_secs_f32();
-        assert!((9.0..=23.0).contains(&secs), "{secs}");
+        assert!((3.0..=9.0).contains(&secs), "{secs}");
+        assert_eq!(g.saved.get().1, 21, "the last point is saved");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_long_series_looks_up_every_second() {
+        let mut g = Fake::new();
+        g.gs.character.silver = 50_000_000;
+        g.answer = Duration::from_millis(100);
+        let mut new = live();
+        new.play.training = false;
+        g.edit = Some((25, new));
+        let only = Limits {
+            only: Some(Module::Training),
+            ..limits(500, 60)
+        };
+        let mut mem = Memory::default();
+        run_with(&mut g, &live(), only, &mut mem).await.unwrap();
+        // Switched off in the middle, noticed at the next look.
+        let points = g.count(is_training);
+        assert!((25..=36).contains(&points), "{points}");
+        let (saves, sent) = g.saved.get();
+        assert!(saves <= 10, "{saves}");
+        assert_eq!(sent, g.sent.len());
+        assert_eq!(mem.today.steps as usize, points);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_error_ends_the_series() {
+        let mut g = Fake::new();
+        g.gs.character.silver = 50_000_000;
+        g.fail_from = Some(10);
+        let only = Limits {
+            only: Some(Module::Training),
+            ..limits(500, 60)
+        };
+        let mut mem = Memory::default();
+        run_with(&mut g, &live(), only, &mut mem).await.unwrap();
+        // Two errors pause the area, with nine points before them.
+        assert_eq!(g.count(is_training), 11);
+        assert_eq!(mem.today.steps, 9);
+        assert_eq!(mem.today.blocked["Training"], "fake error");
     }
 
     fn is_quest(c: &Command) -> bool {

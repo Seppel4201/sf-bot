@@ -23,7 +23,8 @@ cargo test --locked
 - If the server answers something unexpected, stop and log it. Do not guess.
 - Every setting has a control on the page, a short help text, a checked range and both languages
   (`src/gui/lang.js`). A test fails if a control is missing.
-- Commands have random pauses of at least three seconds between them.
+- Commands have random pauses of at least three seconds between them. Points of training in a row have none, that is
+  like holding the button in the game.
 
 ## Test data
 
