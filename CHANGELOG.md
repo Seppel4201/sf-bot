@@ -2,6 +2,16 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+**Deutsch**
+
+- Update: Der Neustart nach dem Einbauen klappt jetzt auch unter Windows. Bisher meldete die neue Version, eine andere sei noch offen, obwohl die alte schon beendet war
+
+**English**
+
+- Update: the restart after an update now works on Windows too. Until now the new version said that another one was still open, although the old one had already ended
+
 ## 0.3.1
 
 **Deutsch**
