@@ -10,6 +10,7 @@ The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md)
 - „Bot starten“ und „Bot stoppen“ stehen oben in der Leiste und sind auf jeder Seite da
 - Einstellungen stehen bei genug Platz in zwei Spalten, lange Reihenfolgen nebeneinander, Klassen-Presets sind nach Bereichen eingeklappt
 - Update: Der Neustart nach dem Einbauen klappt jetzt auch unter Windows. Bisher meldete die neue Version, eine andere sei noch offen, obwohl die alte schon beendet war
+- Übersicht: Die Schalter der Charaktere sind grau, solange ihr Account aus ist. Orange heißt jetzt: Der Account ist an und der Charakter spielt mit
 
 **English**
 
@@ -17,6 +18,7 @@ The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md)
 - "Start bot" and "Stop bot" are in the bar at the top, on every page
 - Settings use two columns if there is room, long orders run side by side, class presets are folded by area
 - Update: the restart after an update now works on Windows too. Until now the new version said that another one was still open, although the old one had already ended
+- Overview: the switches of the characters are grey while their account is off. Orange now means that the account is on and the character plays
 
 ## 0.3.1
 
