@@ -12,7 +12,7 @@ use sf_api::{
     session::{ServerConnection, Session},
     sso::SFAccount,
 };
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 pub struct Player {
     session: Session,
@@ -21,6 +21,8 @@ pub struct Player {
     wheels: Vec<Wheel>,
     /// The last answer about the gems in the Legendary Dungeon.
     gems: String,
+    /// The last answers about the Legendary Dungeon as the server sent them.
+    dungeon: BTreeMap<String, String>,
     /// The last answer did not arrive.
     offline: bool,
 }
@@ -36,6 +38,7 @@ impl Player {
             state,
             wheels: Vec::new(),
             gems: String::new(),
+            dungeon: BTreeMap::new(),
             offline: false,
         }
     }
@@ -83,6 +86,12 @@ impl Player {
         legendary::gem_offers(&self.gems)
     }
 
+    /// For reports about rooms and doors that the library has no name for.
+    pub fn raw_dungeon(&self) -> String {
+        let lines = self.dungeon.iter().map(|(k, v)| format!("{k}={v}"));
+        lines.collect::<Vec<_>>().join(" ")
+    }
+
     pub fn forget_players(&mut self) {
         if let Some(gs) = &mut self.state {
             gs.lookup.reset_lookups();
@@ -123,6 +132,12 @@ impl Player {
         let raw = |key| answer.values().get(key).map(|v| v.as_str().to_string());
         let (wheels, won) = (raw("wheelsactive"), raw("wheelresult"));
         let gems = raw("iadungeonsoulstones");
+        for (key, value) in answer.values() {
+            if key.starts_with("iadungeon") || matches!(*key, "iapendingitems" | "iamerchant") {
+                let value = value.as_str().to_string();
+                self.dungeon.insert((*key).to_string(), value);
+            }
+        }
         if let Err(e) = state.update(answer) {
             // The new wheel answers with numbers of a new meaning.
             if won.is_none() {
