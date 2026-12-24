@@ -268,11 +268,19 @@ async fn plan(cfg: &Config) -> Result<()> {
     Ok(())
 }
 
-/// Shows the next Legendary Dungeon move. Never sends a dungeon command.
-async fn dungeon(cfg: &Config) -> Result<()> {
+/// Shows the next Legendary Dungeon move, for all characters or only for those
+/// named like `f8.sfgame.net_name`. Never sends a dungeon command.
+async fn dungeon(cfg: &Config, only: &[String]) -> Result<()> {
     for (_, mut s) in login_all(cfg, &[]).await? {
         let host = host(&s);
-        let gs = update(&mut s).await?;
+        let name = id(&host, s.username()).to_lowercase();
+        // The others stay logged in wherever they play right now.
+        if !only.is_empty() && !only.iter().any(|o| o.to_lowercase() == name) {
+            continue;
+        }
+        update(&mut s).await?;
+        println!("  raw: {}", s.raw_dungeon());
+        let gs = s.game_state().context("no game state after the update")?;
         let ld = &gs.legendary_dungeon;
         let ctx = bot::legendary::Ctx::new(gs, cfg, None);
         let plan = bot::legendary::plan(&ld.status(), &ctx);
@@ -438,7 +446,7 @@ async fn start() -> Result<()> {
         Some("check") => Box::pin(check(&cfg)).await,
         Some("explore") => Box::pin(explore(&cfg, &args[1..])).await,
         Some("plan") => Box::pin(plan(&cfg)).await,
-        Some("dungeon") => Box::pin(dungeon(&cfg)).await,
+        Some("dungeon") => Box::pin(dungeon(&cfg, &args[1..])).await,
         Some("password") => match &args[1..] {
             [account] => {
                 creds::ask_and_store(account)?;

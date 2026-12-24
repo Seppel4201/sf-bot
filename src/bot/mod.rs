@@ -190,6 +190,10 @@ pub struct Memory {
     pub trouble: HashMap<Module, String>,
     /// The raw types of the gems on offer in the Legendary Dungeon.
     pub gem_offers: Vec<u32>,
+    /// The monster that came out of a corpse or chest in the current room.
+    pub ambush: Option<u16>,
+    /// What changed nothing in the current room of the Legendary Dungeon.
+    pub no_effect: Vec<Command>,
     /// Unknown until the bot looked, and again after a spin.
     pub wheels: Option<(DateTime<Local>, Vec<wheel::Wheel>)>,
     /// Deliveries that were claimed in this run.
