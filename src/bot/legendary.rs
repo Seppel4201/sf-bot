@@ -74,7 +74,7 @@ impl Ctx {
 pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     use LegendaryDungeonStatus as S;
     let ctx = Ctx::new(gs, cfg, mem.learned.as_ref());
-    let status = gs.legendary_dungeon.status();
+    let status = with_ambush(gs.legendary_dungeon.status(), mem.ambush);
     let plan = plan(&status, &ctx);
     match plan.next {
         Move::Send(command) if mem.no_effect.contains(&command) => {
@@ -101,6 +101,37 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             }
             _ => Decision::Halt(plan.reason),
         },
+    }
+}
+
+/// The value 23 of `iadungeon`, which the library skips. Seen live: a skeleton
+/// was used, -5001 stood there, the server ignored "collect" and "continue" and
+/// only took "escape".
+pub fn ambush(raw: &str) -> Option<u16> {
+    let value: i64 = raw.split('/').nth(23)?.trim().parse().ok()?;
+    u16::try_from(value.checked_neg()?).ok().filter(|m| *m > 0)
+}
+/// A monster that came out of something is played like one that was there before.
+fn with_ambush(
+    status: LegendaryDungeonStatus<'_>,
+    ambush: Option<u16>,
+) -> LegendaryDungeonStatus<'_> {
+    match (status, ambush) {
+        (
+            LegendaryDungeonStatus::Room {
+                dungeon,
+                status: RoomStatus::Interacted,
+                encounter,
+                typ: typ @ (RoomType::Generic | RoomType::Encounter),
+            },
+            Some(id),
+        ) if !matches!(encounter, RoomEncounter::Monster(_)) => LegendaryDungeonStatus::Room {
+            dungeon,
+            status: RoomStatus::Entered,
+            encounter: RoomEncounter::Monster(id),
+            typ,
+        },
+        (status, _) => status,
     }
 }
 
@@ -481,7 +512,7 @@ fn plan_entered(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType, c
 
         // The rooms behind the doors `Monster2` and `Monster3` have the numbers of
         // these doors, 2 and 3. The library only knows 1, 4 and 5. Seen live: the
-        // server ignores "leave" there.
+        // server ignores "leave" there, but fleeing works.
         RoomType::Unknown if matches!(encounter, RoomEncounter::Monster(_)) => {
             plan_encounter(d, encounter, typ, ctx.low_hp)
         }
@@ -832,6 +863,35 @@ mod tests {
         };
         assert_eq!(step(80), Move::Send(Command::LegendaryDungeonMonsterFight));
         assert_eq!(step(5), Move::Send(Command::LegendaryDungeonMonsterEscape));
+    }
+
+    /// Values of a real room, without the number of the run.
+    #[test]
+    fn a_monster_out_of_a_skeleton_is_a_monster() {
+        let raw = "0/0/2697/2697/8517286/0/0/0/102/0/0/0/0/0/10005/11/2/59/100/100/1/0/301/-5001/0";
+        assert_eq!(ambush(raw), Some(5001));
+        for raw in ["", "1/2", &raw.replace("-5001", "0"), &raw.replace("-", "")] {
+            assert_eq!(ambush(raw), None, "{raw}");
+        }
+        let step = |hp, encounter, ambush| {
+            let d = dungeon(hp, 0);
+            let room = S::Room {
+                dungeon: &d,
+                status: RoomStatus::Interacted,
+                encounter,
+                typ: RoomType::Encounter,
+            };
+            plan(&with_ambush(room, ambush), &ctx()).next
+        };
+        let skeleton = RoomEncounter::WarriorSkeleton;
+        let collect = Move::Send(Command::LegendaryDungeonMonsterCollectKey);
+        let fight = Move::Send(Command::LegendaryDungeonMonsterFight);
+        let flee = Move::Send(Command::LegendaryDungeonMonsterEscape);
+        assert_eq!(step(80, skeleton, Some(5001)), fight);
+        assert_eq!(step(5, skeleton, Some(5001)), flee);
+        assert_eq!(step(80, skeleton, None), collect);
+        // A beaten monster leaves something to collect.
+        assert_eq!(step(80, RoomEncounter::Monster(1), Some(1)), collect);
     }
 
     #[test]

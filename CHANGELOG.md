@@ -7,11 +7,13 @@ The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md)
 **Deutsch**
 
 - Legendary Dungeon: Die Räume hinter den Türen mit mittleren und schweren Monstern hielt der Bot für unbekannt und blieb darin stecken. Jetzt kämpft oder flieht er dort wie in jedem anderen Monsterraum
+- Legendary Dungeon: Wird aus einem Skelett oder einer Truhe ein Monster, erkennt der Bot das und kämpft oder flieht, statt stecken zu bleiben
 - Legendary Dungeon: Bleibt ein Schritt in einem Raum ohne Wirkung, versucht der Bot die anderen Wege hinaus, bevor er den Bereich pausiert
 
 **English**
 
 - Legendary Dungeon: the bot took the rooms behind the doors with medium and hard monsters for unknown ones and got stuck there. Now it fights or flees like in any other room with a monster
+- Legendary Dungeon: if a skeleton or a chest turns into a monster, the bot notices and fights or flees instead of getting stuck
 - Legendary Dungeon: if a step in a room has no effect, the bot tries the other ways out before it pauses the area
 
 ## 0.3.0

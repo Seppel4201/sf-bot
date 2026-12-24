@@ -60,6 +60,10 @@ pub trait Game {
     fn gem_offers(&self) -> Vec<u32> {
         Vec::new()
     }
+    /// The monster that came out of a corpse or chest in the Legendary Dungeon.
+    fn ambush(&self) -> Option<u16> {
+        None
+    }
     /// The last answers about the Legendary Dungeon, for the log.
     fn raw_dungeon(&self) -> String {
         String::new()
@@ -111,6 +115,9 @@ impl Game for Player {
     }
     fn gem_offers(&self) -> Vec<u32> {
         Player::gem_offers(self)
+    }
+    fn ambush(&self) -> Option<u16> {
+        Player::ambush(self)
     }
     fn raw_dungeon(&self) -> String {
         Player::raw_dungeon(self)
@@ -824,6 +831,7 @@ async fn run_with_until_done<G: Game>(
             mem.today.blocked.clear();
         }
         mem.gem_offers = s.gem_offers();
+        mem.ambush = s.ambush();
         note_troubles(s, mem, now);
         let before = mem.today.clone();
         mem.today.see(gs, now);

@@ -90,6 +90,10 @@ impl Player {
         legendary::gem_offers(&self.gems)
     }
 
+    pub fn ambush(&self) -> Option<u16> {
+        legendary::ambush(self.dungeon.get("iadungeon")?)
+    }
+
     /// Most of it only comes with the login and after a step in the dungeon, not
     /// with every update.
     fn note_dungeon(&mut self, answer: &Response) {
