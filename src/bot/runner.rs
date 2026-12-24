@@ -612,10 +612,15 @@ fn remember(mem: &mut Memory, cmd: &Command) {
     }
 }
 
-/// One request buys one point, whatever number it asks for (tried live). So the
-/// points of a series follow each other as fast as the server answers, and only
-/// this often the bot saves, reads the settings and looks at the other areas.
+/// One request buys one point, whatever number it asks for, and several at the same
+/// time are refused (both tried live). So the points of a series follow each other as
+/// fast as the server answers, about 50 ms, and only this often the bot saves, reads
+/// the settings and looks at the other areas.
 const LOOK_UP: Duration = Duration::from_secs(1);
+
+/// The server may find a series too fast. So often in a row the bot looks again and
+/// goes on slower, then it counts as an error.
+const TOO_FAST: u32 = 3;
 
 /// Points of training in a row since the last look at everything else.
 struct Series {
@@ -757,6 +762,9 @@ async fn run_with_until_done<G: Game>(
     // Answers that did not arrive since the last step that worked.
     let mut offline = 0;
     let mut lost: Option<Command> = None;
+    // Between two points of training, once the server found it too fast.
+    let mut gap = Duration::ZERO;
+    let mut too_fast = 0;
     let mut actions = 0;
     let mut steps: HashMap<Module, u32> = limits.steps.iter().copied().collect();
     let mut last: Option<(Command, Snapshot)> = None;
@@ -990,9 +998,11 @@ async fn run_with_until_done<G: Game>(
                     let (min, max) = (cfg.min_delay_secs, cfg.max_delay_secs);
                     let (min, max) = cfg.play.scrapbook_speed.pause(min, max);
                     pause_for(min, max).await;
-                } else if !(is_training(&command)
-                    && last.as_ref().is_some_and(|(before, _)| is_training(before)))
+                } else if is_training(&command)
+                    && last.as_ref().is_some_and(|(before, _)| is_training(before))
                 {
+                    sleep(gap).await;
+                } else {
                     pause(cfg).await;
                 }
                 actions += 1;
@@ -1110,6 +1120,7 @@ async fn run_with_until_done<G: Game>(
                             block(s, mem, module, format!("no effect: {text}"), now);
                             finish(s, mem, series.take());
                         } else if is_training(&command) {
+                            too_fast = 0;
                             series.get_or_insert_with(Series::new);
                         }
                     }
@@ -1123,6 +1134,13 @@ async fn run_with_until_done<G: Game>(
                         let time = Duration::from_secs(*secs).min(time_left());
                         nap(s, cfg, time, &limits.leave).await;
                         (refresh, last, lost) = (true, None, Some(command));
+                        continue;
+                    }
+                    Err(e) if is_training(&command) && is_busy(&e) && too_fast < TOO_FAST => {
+                        too_fast += 1;
+                        gap = (gap * 2).max(Duration::from_millis(250));
+                        log(&format!("  {e}, training goes on slower"));
+                        (refresh, last) = (true, None);
                         continue;
                     }
                     // A player who is gone, or too many questions. Nothing is wrong.
@@ -1313,6 +1331,8 @@ mod tests {
         answer: Duration,
         /// Training fails from this command on.
         fail_from: Option<usize>,
+        /// Training is refused at this command, but the session goes on.
+        busy: fn(usize) -> bool,
     }
     impl Fake {
         fn new() -> Self {
@@ -1333,6 +1353,7 @@ mod tests {
                 saved: Default::default(),
                 answer: Duration::ZERO,
                 fail_from: None,
+                busy: |_| false,
             }
         }
         fn count(&self, f: fn(&Command) -> bool) -> usize {
@@ -1363,6 +1384,9 @@ mod tests {
             sleep(self.answer).await;
             self.sent.push(cmd.clone());
             let late = self.fail_from.is_some_and(|n| self.sent.len() >= n);
+            if is_training(cmd) && (self.busy)(self.sent.len()) {
+                return Err((self.error)(self.sent.len()).into());
+            }
             if (self.fail)(cmd) || late && is_training(cmd) {
                 let error = (self.error)(self.sent.len());
                 self.logged_in = is_offline(error);
@@ -1663,6 +1687,32 @@ mod tests {
         assert_eq!(g.count(is_training), 11);
         assert_eq!(mem.today.steps, 9);
         assert_eq!(mem.today.blocked["Training"], "fake error");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn too_fast_for_the_server_means_slower_not_a_pause() {
+        let run_busy = |busy: fn(usize) -> bool| async move {
+            let mut g = Fake::new();
+            g.gs.character.silver = 50_000_000;
+            g.busy = busy;
+            g.error = |_| "Server responded with error: cannot do this right now";
+            let only = Limits {
+                only: Some(Module::Training),
+                ..limits(100, 60)
+            };
+            let mut mem = Memory::default();
+            run_with(&mut g, &live(), only, &mut mem).await.unwrap();
+            (g, mem)
+        };
+        let (g, mem) = run_busy(|n| n % 20 == 0).await;
+        assert!(mem.today.blocked.is_empty(), "{:?}", mem.today.blocked);
+        assert!(mem.today.steps >= 90, "{}", mem.today.steps);
+        let at = g.sent.iter().position(|c| *c == Command::Update);
+        assert_eq!(at, Some(20), "looks again first");
+        // If it never gets through, it is an error like any other.
+        let (g, mem) = run_busy(|_| true).await;
+        assert!(mem.today.blocked.contains_key("Training"));
+        assert_eq!(g.count(is_training), TOO_FAST as usize + 2);
     }
 
     fn is_quest(c: &Command) -> bool {
