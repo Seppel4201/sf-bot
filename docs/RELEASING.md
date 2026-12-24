@@ -1,7 +1,7 @@
 # Releasing
 
 1. Set the version in `Cargo.toml`, run `cargo check` so that `Cargo.lock` follows, write what is new into
-   `CHANGELOG.md` under `## X.Y.Z`, and bring that to `main`. The program shows this text when it offers the update.
+   `CHANGELOG.md` under `## X.Y.Z` (what waits under `## Unreleased` moves there), and bring that to `main`. The program shows this text when it offers the update.
 2. Tag that commit: `git tag vX.Y.Z` and `git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` tests and builds for Windows, macOS (both kinds of processors) and Linux, starts each
    program once with `--version` and `--self-test`, and makes a release with `SHA256SUMS.txt`. It stops if the tag and the version differ or the notes are missing.

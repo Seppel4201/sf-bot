@@ -1314,6 +1314,19 @@ pub enum Opened {
     Old(String),
 }
 
+/// False if someone else still has the lock after that time. Windows refuses a
+/// second lock on the same file even to its owner, so never lock again after this.
+async fn lock_within(file: &fs::File, longest: std::time::Duration) -> bool {
+    let start = std::time::Instant::now();
+    while file.try_lock().is_err() {
+        if start.elapsed() >= longest {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    true
+}
+
 pub async fn open(port: Option<u16>) -> Result<Opened> {
     let version = startup::version();
     let folder = std::env::current_dir()?;
@@ -1325,13 +1338,11 @@ pub async fn open(port: Option<u16>) -> Result<Opened> {
         .truncate(false)
         .open(GUI_LOCK)?;
     // After an update the old program needs a moment to end.
-    if crate::update::is_restart() {
-        let start = std::time::Instant::now();
-        while lock.try_lock().is_err() && start.elapsed() < std::time::Duration::from_secs(20) {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-    }
-    if lock.try_lock().is_err() {
+    let patience = std::time::Duration::from_secs(match crate::update::is_restart() {
+        true => 20,
+        false => 0,
+    });
+    if !lock_within(&lock, patience).await {
         // Otherwise a new download would show the old program without a word.
         if fs::read_to_string(GUI_VERSION).unwrap_or_default() != version {
             bail!("another version of sf-bot is still open. Close its window, then start this one again");
@@ -1464,6 +1475,26 @@ mod tests {
     fn change(key: &str, value: Value) -> Result<String> {
         let new = serde_json::Map::from_iter([(key.to_string(), value)]);
         edit_config(include_str!("../../config.example.toml"), &new)
+    }
+
+    #[tokio::test]
+    async fn waits_until_the_old_program_has_ended() {
+        use std::time::Duration;
+        let path = std::env::temp_dir().join(format!("sf-bot-lock-{}", std::process::id()));
+        let file = || fs::File::create(&path).unwrap();
+        let (old, new) = (file(), file());
+        assert!(lock_within(&old, Duration::ZERO).await);
+        assert!(!lock_within(&new, Duration::from_millis(150)).await);
+        let end = async {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            drop(old);
+        };
+        let (got, ()) = tokio::join!(lock_within(&new, Duration::from_secs(20)), end);
+        assert!(got);
+        // It really has the lock.
+        assert!(!lock_within(&file(), Duration::ZERO).await);
+        drop(new);
+        fs::remove_file(&path).unwrap();
     }
 
     #[test]
