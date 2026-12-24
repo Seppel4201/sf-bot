@@ -53,7 +53,10 @@ for(const[running,paused,on,word]of[[null,[],false,'steht'],[{Ann:{until:null}},
   const page=open('de')(state(running,paused)),by=id=>page.all(e=>e.id===id)[0];
   assert.equal(isOn(by('acc_a')),on,word);assert(!by('acc_b'),'an account without characters');
   assert.equal(page.all(e=>e.className==='acc')[0].childNodes[1].textContent,word);
-  assert.deepEqual(['Ann','Bob','Cid'].map(id=>isOn(by('play_'+id))),[true,true,false])}
+  assert.deepEqual(['Ann','Bob','Cid'].map(id=>isOn(by('play_'+id))),[true,true,false]);
+  // Grey while the account is off, but still there to choose who plays.
+  assert.deepEqual(['Ann','Bob','Cid'].map(id=>/idle/.test(by('play_'+id).className)),[!on,!on,false],word);
+  assert(['Ann','Bob'].every(id=>!off(by('play_'+id))))}
 // What blocks a character is red on its card.
 for(const[lang,words]of[['de',['Hängt fest: ','Taverne macht kurz Pause: ','Rucksack voll: ','Quests gewählt','Festung: ausgelassen: Bogenschützen auf Stufe 135 verbessern (ein Gebäude']],['en',['Stuck: ','Tavern pauses for a moment: ','Backpack full: ','set to quests','Fortress: left out: Upgrade Archer to level 135 (Server']]]){
   const s=state({Ann:{until:null}});s.characters.find(c=>c.id==='Ann').blocked=[{what:'stuck',why:'Look at the arena'},{what:'area',module:'Tavern',why:'x'},{what:'backpack',sells:false},{what:'mode',offers:'Quests'},{what:'skip',module:'Fortress',why:'Upgrade Archer to level 135: Server responded with error: need higher building2'}];
