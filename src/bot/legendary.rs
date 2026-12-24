@@ -77,6 +77,15 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     let status = gs.legendary_dungeon.status();
     let plan = plan(&status, &ctx);
     match plan.next {
+        Move::Send(command) if mem.no_effect.contains(&command) => {
+            match other_way(&status, &mem.no_effect) {
+                Some(other) => act(
+                    format!("No effect, try something else: {}", plan.reason),
+                    other,
+                ),
+                None => Decision::Halt(format!("Nothing helps in this room: {}", plan.reason)),
+            }
+        }
         Move::Send(command) => act(plan.reason, command),
         Move::Wait => {
             let healed = match status {
@@ -93,6 +102,30 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
             _ => Decision::Halt(plan.reason),
         },
     }
+}
+
+/// The next thing to try in a room where the planned step changed nothing. The
+/// server ignores what does not fit. A fight may cost the run, so it comes last.
+fn other_way(status: &LegendaryDungeonStatus<'_>, tried: &[Command]) -> Option<Command> {
+    use Command as C;
+    let LegendaryDungeonStatus::Room { typ, encounter, .. } = status else {
+        return None;
+    };
+    // Leaving a flooded room is deadly.
+    if *typ == RoomType::FloodedRoom {
+        return None;
+    }
+    let fight = matches!(encounter, RoomEncounter::Monster(_));
+    [
+        C::LegendaryDungeonForcedContinue,
+        C::LegendaryDungeonMonsterCollectKey,
+        C::LegendaryDungeonMonsterEscape,
+        C::LegendaryDungeonEncounterLeave,
+        C::LegendaryDungeonRoomLeave,
+    ]
+    .into_iter()
+    .chain(fight.then_some(C::LegendaryDungeonMonsterFight))
+    .find(|c| !tried.contains(c))
 }
 
 const PICK_GEM: &str = "IADungeonSelectSoulStone";
@@ -446,6 +479,12 @@ fn plan_entered(d: &LegendaryDungeon, encounter: RoomEncounter, typ: RoomType, c
         PigRoom | FlyingTube | RockPaperScissors | UndeadFiend | Valaraukar | WheelOfFortune
         | SpiderWeb | BetaRoom | KeyToFailureShop | RainbowRoom => leave("Risky room"),
 
+        // The rooms behind the doors `Monster2` and `Monster3` have the numbers of
+        // these doors, 2 and 3. The library only knows 1, 4 and 5. Seen live: the
+        // server ignores "leave" there.
+        RoomType::Unknown if matches!(encounter, RoomEncounter::Monster(_)) => {
+            plan_encounter(d, encounter, typ, ctx.low_hp)
+        }
         RoomType::Unknown => leave("Unknown room"),
         // Handled in plan_room before we get here.
         FloodedRoom => stop("Flooded room"),
@@ -777,6 +816,49 @@ mod tests {
             room(&high, g, Monster(1), Interacted),
             Move::Send(Command::LegendaryDungeonMonsterCollectKey)
         );
+    }
+
+    /// Reported by a user: "leave" does nothing in room 2, there is a monster.
+    #[test]
+    fn a_monster_in_an_unknown_room_is_a_monster() {
+        use RoomEncounter::Monster;
+        let step = |hp| {
+            room(
+                &dungeon(hp, 0),
+                RoomType::Unknown,
+                Monster(5003),
+                RoomStatus::Entered,
+            )
+        };
+        assert_eq!(step(80), Move::Send(Command::LegendaryDungeonMonsterFight));
+        assert_eq!(step(5), Move::Send(Command::LegendaryDungeonMonsterEscape));
+    }
+
+    #[test]
+    fn tries_everything_else_before_it_gives_up() {
+        use Command as C;
+        let d = dungeon(5, 0);
+        let status = |typ, encounter| S::Room {
+            dungeon: &d,
+            status: RoomStatus::Interacted,
+            encounter,
+            typ,
+        };
+        let all = |status: S<'_>| {
+            let mut tried = Vec::new();
+            while let Some(c) = other_way(&status, &tried) {
+                tried.push(c);
+            }
+            tried
+        };
+        let chest = all(status(RoomType::Encounter, RoomEncounter::WarriorSkeleton));
+        assert_eq!(chest[0], C::LegendaryDungeonForcedContinue);
+        assert!(!chest.contains(&C::LegendaryDungeonMonsterFight));
+        let monster = all(status(RoomType::Generic, RoomEncounter::Monster(1)));
+        assert_eq!(monster.last(), Some(&C::LegendaryDungeonMonsterFight));
+        assert!(all(status(RoomType::FloodedRoom, RoomEncounter::Unknown)).is_empty());
+        let cfg = crate::bot::tests::cfg();
+        assert!(monster.iter().all(|c| crate::bot::is_allowed(c, &cfg)));
     }
 
     #[test]

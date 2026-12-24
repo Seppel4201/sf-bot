@@ -60,6 +60,10 @@ pub trait Game {
     fn gem_offers(&self) -> Vec<u32> {
         Vec::new()
     }
+    /// The last answers about the Legendary Dungeon, for the log.
+    fn raw_dungeon(&self) -> String {
+        String::new()
+    }
     /// What is known about the other players of this server.
     fn players(&self) -> Cache {
         Cache::default()
@@ -107,6 +111,9 @@ impl Game for Player {
     }
     fn gem_offers(&self) -> Vec<u32> {
         Player::gem_offers(self)
+    }
+    fn raw_dungeon(&self) -> String {
+        Player::raw_dungeon(self)
     }
     fn players(&self) -> Cache {
         Cache::load(self.server_url().host_str().unwrap_or("server"))
@@ -988,6 +995,14 @@ async fn run_with_until_done<G: Game>(
                         {
                             mem.rest.clear();
                         }
+                        if module == Module::Legendary {
+                            if new != old {
+                                mem.no_effect.clear();
+                            } else if !is_lookup(&command) {
+                                log(&format!("  no effect, raw: {}", s.raw_dungeon()));
+                                mem.no_effect.push(command.clone());
+                            }
+                        }
                         if new != old {
                             mem.watch.calm();
                         } else if module != Module::Scrapbook {
@@ -1076,6 +1091,9 @@ async fn run_with_until_done<G: Game>(
                         *n += 1;
                         log(&format!("  ERROR {n} in {module:?}: {e}"));
                         let trouble = *n >= 2;
+                        if module == Module::Legendary && !is_offline(&e) && !is_lookup(&command) {
+                            mem.no_effect.push(command.clone());
+                        }
                         if limits.visit && is_conflict(&e) {
                             return Err(Problem::Conflict.into());
                         }
@@ -1155,6 +1173,10 @@ async fn run_with_until_done<G: Game>(
             }
             (Some(module), Decision::Halt(why)) => {
                 log(&format!("{module:?} stops, unknown state: {why}"));
+                if module == Module::Legendary {
+                    // The next visit tries it all again.
+                    mem.no_effect.clear();
+                }
                 block(s, mem, module, why, now);
             }
             (_, Decision::WaitUntil(t, why)) => {
@@ -1767,6 +1789,47 @@ mod tests {
         };
         remember(&mut mem, &done);
         assert!(mem.refused.is_empty());
+    }
+
+    /// Reported by a user: one ignored step in a room paused the whole dungeon.
+    #[tokio::test(start_paused = true)]
+    async fn an_ignored_step_in_the_dungeon_is_followed_by_another_one() {
+        use sf_api::gamestate::legendary_dungeon::LegendaryDungeon;
+        let mut active = serde_json::to_value(LegendaryDungeon::default()).unwrap();
+        for (key, value) in [
+            ("stage", serde_json::json!("RoomInteracted")),
+            ("room_type", serde_json::json!("Encounter")),
+            ("encounter", serde_json::json!("WarriorSkeleton")),
+            ("max_hp", serde_json::json!(100)),
+        ] {
+            active[key] = value;
+        }
+        let mut g = Fake::new();
+        g.gs.legendary_dungeon = serde_json::from_value(serde_json::json!({
+            "theme": "LordOfTheThings",
+            "start": "2026-01-01T00:00:00+01:00",
+            "end": "2099-01-01T00:00:00+01:00",
+            "close": "2099-01-02T00:00:00+01:00",
+            "active": active,
+        }))
+        .unwrap();
+        let only = Limits {
+            only: Some(Module::Legendary),
+            ..limits(5, 60)
+        };
+        let mut mem = Memory::default();
+        run_with(&mut g, &live(), only, &mut mem).await.unwrap();
+        // The fake ignores everything, so each one is tried once.
+        assert_eq!(
+            g.sent,
+            [
+                Command::LegendaryDungeonMonsterCollectKey,
+                Command::LegendaryDungeonForcedContinue,
+                Command::LegendaryDungeonMonsterEscape,
+                Command::LegendaryDungeonEncounterLeave,
+                Command::LegendaryDungeonRoomLeave,
+            ]
+        );
     }
 
     #[tokio::test(start_paused = true)]

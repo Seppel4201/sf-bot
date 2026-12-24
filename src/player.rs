@@ -9,6 +9,7 @@ use sf_api::{
     command::Command,
     error::SFError,
     gamestate::GameState,
+    response::Response,
     session::{ServerConnection, Session},
     sso::SFAccount,
 };
@@ -46,9 +47,12 @@ impl Player {
     pub async fn login(name: &str, password: &str, server: &str) -> Result<Self, SFError> {
         let server = ServerConnection::new(server).ok_or(SFError::ConnectionError)?;
         let mut session = Session::new(name, password, server);
-        let state = Box::new(GameState::new(session.login().await?)?);
+        let answer = session.login().await?;
+        let mut player = Self::new(session, None);
+        player.note_dungeon(&answer);
+        player.state = Some(Box::new(GameState::new(answer)?));
         short_sleep().await;
-        Ok(Self::new(session, Some(state)))
+        Ok(player)
     }
 
     /// All characters of an S&F account. They log in with their first command.
@@ -86,6 +90,27 @@ impl Player {
         legendary::gem_offers(&self.gems)
     }
 
+    /// Most of it only comes with the login and after a step in the dungeon, not
+    /// with every update.
+    fn note_dungeon(&mut self, answer: &Response) {
+        for (key, value) in answer.values() {
+            if key.starts_with("iadungeon") || matches!(*key, "iapendingitems" | "iamerchant") {
+                let value = value.as_str().to_string();
+                self.dungeon.insert((*key).to_string(), value);
+            }
+        }
+        let gems = answer.values().get("iadungeonsoulstones");
+        let gems = gems.map(|v| v.as_str().to_string());
+        if let Some(text) = gems.filter(|text| *text != self.gems) {
+            // sf-api 0.5.0 has names for 1 to 23.
+            let odd = |n: &u32| !(1..=23).contains(n);
+            if legendary::gem_offers(&text).iter().any(odd) {
+                crate::bot::runner::log(&format!("  unknown gems {text}"));
+            }
+            self.gems = text;
+        }
+    }
+
     /// For reports about rooms and doors that the library has no name for.
     pub fn raw_dungeon(&self) -> String {
         let lines = self.dungeon.iter().map(|(k, v)| format!("{k}={v}"));
@@ -106,7 +131,9 @@ impl Player {
         let mut state = match self.state.take() {
             Some(state) => state,
             None => {
-                let state = Box::new(GameState::new(self.session.login().await?)?);
+                let answer = self.session.login().await?;
+                self.note_dungeon(&answer);
+                let state = Box::new(GameState::new(answer)?);
                 short_sleep().await;
                 state
             }
@@ -131,26 +158,12 @@ impl Player {
         self.offline = false;
         let raw = |key| answer.values().get(key).map(|v| v.as_str().to_string());
         let (wheels, won) = (raw("wheelsactive"), raw("wheelresult"));
-        let gems = raw("iadungeonsoulstones");
-        for (key, value) in answer.values() {
-            if key.starts_with("iadungeon") || matches!(*key, "iapendingitems" | "iamerchant") {
-                let value = value.as_str().to_string();
-                self.dungeon.insert((*key).to_string(), value);
-            }
-        }
+        self.note_dungeon(&answer);
         if let Err(e) = state.update(answer) {
             // The new wheel answers with numbers of a new meaning.
             if won.is_none() {
                 return Err(e);
             }
-        }
-        if let Some(text) = gems.filter(|text| *text != self.gems) {
-            // sf-api 0.5.0 has names for 1 to 23.
-            let odd = |n: &u32| !(1..=23).contains(n);
-            if legendary::gem_offers(&text).iter().any(odd) {
-                crate::bot::runner::log(&format!("  unknown gems {text}"));
-            }
-            self.gems = text;
         }
         if let Some(text) = wheels {
             let offset = state.server_time().current() - Local::now().naive_local();
