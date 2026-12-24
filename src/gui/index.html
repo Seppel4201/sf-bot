@@ -9,92 +9,98 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
-body{display:grid;grid-template-columns:250px minmax(0,1fr);background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
-nav{background:var(--side);border-right:1px solid var(--line);overflow-y:auto;padding:18px 10px 24px}
-nav h1{font-size:19px;margin:0 10px 2px}
-nav .who{margin:0 10px 14px;font-size:13px;color:var(--dim)}
-#find{margin:0 10px 12px;width:calc(100% - 20px)}#found h4{margin:12px 10px 2px;font-size:13px;color:var(--dim)}#found button{display:block;padding-left:10px}#found button small{display:block;color:var(--dim);font-size:12px;line-height:1.35}#found p{margin:8px 10px;color:var(--dim);font-size:13px}
+body{display:grid;grid-template-columns:216px minmax(0,1fr);background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+nav{background:var(--side);border-right:1px solid var(--line);overflow-y:auto;padding:10px 6px}
+nav h1{font-size:16px;margin:0 8px 4px}
+nav .who{margin:0 8px 8px;font-size:13px;color:var(--dim)}
+#find{margin:0 8px 6px;width:calc(100% - 16px)}#found h4{margin:12px 10px 2px;font-size:13px;color:var(--dim)}#found button{display:block;padding-left:10px}#found button small{display:block;color:var(--dim);font-size:12px;line-height:1.35}#found p{margin:8px 10px;color:var(--dim);font-size:13px}
 .hit{animation:hit 2.4s ease-out}@keyframes hit{0%,60%{background:var(--hover);box-shadow:0 0 0 6px var(--hover)}}@media(prefers-reduced-motion:reduce){.hit{animation:none;outline:3px solid var(--accent)}}
-#pick{margin:0 10px 12px;width:calc(100% - 20px)}
-#looks{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
-.look{display:block;margin:0 10px 12px;font-size:13px;color:var(--dim)}
-nav details{margin-bottom:4px}
-nav summary{cursor:pointer;padding:8px 10px;font-weight:600;border-radius:6px}
-nav button{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:7px 10px 7px 26px;border-radius:6px;cursor:pointer}
+#pick{margin:0 8px 6px;width:calc(100% - 16px)}
+#looks{border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.look{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:center;margin:0 8px 4px;font-size:13px;color:var(--dim)}
+nav summary{cursor:pointer;padding:5px 8px;font-weight:600;border-radius:6px}
+nav button{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:4px 8px 4px 22px;border-radius:6px;cursor:pointer}
 nav button:hover,nav summary:hover{background:var(--hover)}
 nav button i{font-style:normal;font-size:12px;color:var(--dim)}nav button i.on{color:var(--link)}nav button[aria-current] i{color:var(--on)!important}
 nav button[aria-current]{background:var(--accent);color:var(--on);font-weight:600}
 main{display:flex;flex-direction:column;overflow:hidden}
-#bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:10px 26px;border-bottom:1px solid var(--line);background:var(--soft)}
+#bar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-height:42px;padding:4px 16px;border-bottom:1px solid var(--line);background:var(--soft)}
 #bar b{font-variant-numeric:tabular-nums}
 #bar .grow{flex:1}
-#view{overflow:auto;padding:22px 26px 48px;flex:1}
-#view>*{max-width:1000px}#view{overflow-anchor:none}#log span{display:block}#log span:empty::before{content:' '}
-h2.part{margin-top:34px;font-size:22px}
-h2{font-size:27px;line-height:1.15;margin:0 0 6px}
-h3{font-size:17px;margin:28px 0 8px}
-.tile p.soft.warn,.soft.warn{color:var(--warn)}.tile p.warn,.warn{color:var(--bad);font-weight:600;overflow-wrap:anywhere}.again_{grid-column:1/-1;justify-self:end}.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
+#view{overflow:auto;padding:12px 16px 20px;flex:1}
+#view:not(.wide_)>*{max-width:1200px}#view{overflow-anchor:none}#log span{display:block}#log span:empty::before{content:' '}
+h2{font-size:20px;line-height:1.2;margin:0 0 4px}
+h3{font-size:15px;margin:16px 0 4px}p{margin:6px 0}
+.tile p.soft.warn,.soft.warn{color:var(--warn)}.tile p.warn,.warn{color:var(--bad);font-weight:600;overflow-wrap:anywhere}.dim{color:var(--dim)}.ok{color:var(--ok)}.bad{color:var(--bad)}
 .dot::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:currentColor;margin-right:7px}
 table{border-collapse:collapse;width:100%}
 .wrap{overflow-x:auto}
-th,td{text-align:left;padding:8px 14px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-size:13px;color:var(--dim);font-weight:600}
+th,td{text-align:left;padding:4px 14px 4px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--dim);font-weight:600}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-.facts{display:flex;flex-wrap:wrap;gap:14px 40px;margin:16px 0}
-.facts div{font-size:13px;color:var(--dim)}
-.facts strong{display:block;font-size:25px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
-.meter{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.facts{display:flex;flex-wrap:wrap;gap:8px 26px;margin:8px 0}
+.facts div{font-size:12px;color:var(--dim)}
+.facts strong{display:block;font-size:17px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.meter{height:6px;background:var(--line);border-radius:5px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--accent)}
-.lines{grid-column:1/-1;margin:10px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:13px;display:grid;gap:3px}.lines>div{display:grid;grid-template-columns:78px minmax(0,1fr);gap:8px}.lines dt{color:var(--dim)}.lines dd{margin:0;overflow-wrap:anywhere}.tick{font-variant-numeric:tabular-nums}
-#crowd .tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));align-items:start}
-.acc{display:flex;gap:12px;align-items:center;cursor:pointer}.acc h3{flex:1;margin:14px 0 6px;overflow-wrap:anywhere}.onoff{display:flex;gap:10px;align-items:center}
+.lines{margin:6px 0 0;padding-top:5px;border-top:1px solid var(--line);font-size:12px;line-height:1.4;display:grid;gap:1px}.lines>div{display:grid;grid-template-columns:66px minmax(0,1fr);gap:4px}.lines dd span{display:block}.lines dt{color:var(--dim)}.lines dd{margin:0;overflow-wrap:anywhere}.tick{font-variant-numeric:tabular-nums}
+#crowd .tiles{grid-template-columns:repeat(auto-fill,minmax(min(100%,295px),1fr));margin:6px 0 0}
+.accs{display:flex;flex-wrap:wrap;gap:4px 26px;align-items:center}.accs section{display:flex;gap:10px;align-items:center}
+.acc{display:flex;gap:8px;align-items:center;cursor:pointer}.acc h3{margin:0;font-size:14px;overflow-wrap:anywhere}.onoff{display:flex;gap:6px;align-items:center}
+.tile.char{display:block;padding:7px 10px}.tile.char.mine{border-color:var(--accent)}.char .top{display:flex;gap:6px;align-items:center;font-size:12px}.char .open{flex:1;padding:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.char p{font-size:12px;line-height:1.35}.char .bars{margin-top:2px}.char p:not(.warn),.char p.soft{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn.icon{min-height:22px;padding:0 6px;font-size:14px;line-height:1}
+.events{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.events>div{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:2px 10px;font-size:12px}.events .open{border:0;background:none;color:inherit;font:inherit;font-weight:600;padding:2px 0;cursor:pointer}.events .open:hover{color:var(--link)}.events .btn{min-height:22px;padding:0 8px;font-size:12px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:12px;border-bottom:1px solid var(--line)}.tabs h2{font-size:15px;margin:0 10px 0 0}.tabs [role=tab]{border:0;border-bottom:3px solid transparent;background:none;color:var(--dim);font:inherit;font-weight:600;padding:5px 10px;cursor:pointer}.tabs [role=tab]:hover{color:var(--ink)}.tabs [aria-selected=true]{color:var(--ink);border-color:var(--accent)}.tabs .grow{flex:1}.tabs .btn{margin-bottom:3px}
+#now{display:flex;flex-wrap:wrap;gap:0 18px;margin:6px 0;font-size:13px}
+.areas{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:5px}.areas .tile{padding:3px 8px;border-radius:7px;gap:0 6px}.areas .open{padding:0;font-size:13px}.areas .open,.areas p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.areas p{font-size:11.5px;line-height:1.35}.areas .due p{color:var(--ink)}.areas input[type=checkbox]{width:30px;height:18px}.areas input[type=checkbox]::after{top:2px;left:2px;width:12px;height:12px}.areas input[type=checkbox]:checked::after{left:14px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:0 28px}.form>h4,.form>p,.form>div,.form>.row.main{grid-column:1/-1}.form>.row.tall:not(.wide){grid-column:auto}
+.head{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}.head p{margin:0}.hand{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0}.hand .note{flex:1 1 300px;margin:0}.hand .tools{margin:0}
 .news{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font:inherit;font-size:13px}
-.missed{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:8px;font-size:14px}
-.gauge{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 10px;margin-top:8px;font-size:14px}.gauge .meter,.gauge small{grid-column:1/-1}.gauge small{color:var(--dim)}.gauge.busy .meter i{background:var(--dim)}
-.btn{min-height:38px;padding:6px 16px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
+.missed{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center}
+.gauge{display:grid;grid-template-columns:78px minmax(30px,1fr) auto;gap:0 8px;align-items:center;font-size:12px}.gauge.busy .meter i{background:var(--dim)}
+.btn{min-height:32px;padding:4px 13px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:600;cursor:pointer}
 .btn.go{background:var(--accent);border-color:var(--accent);color:var(--on)}.btn:not(.go):not(.halt):hover:enabled{border-color:var(--accent)}.btn.halt{background:#b3261e;border-color:#b3261e;color:#fff}
-.btn.big{min-height:52px;padding:10px 34px;font-size:18px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 :focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font:13px/1.55 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.row{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
-.row span small{display:block;color:var(--dim)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:12px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.row span small{display:block;color:var(--dim);font-size:12px;line-height:1.3}.row:has(>input[type=checkbox]){grid-template-columns:minmax(0,1fr) 40px}
 .row[hidden]{display:none}
-input,select{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
-input[type=checkbox]{appearance:none;position:relative;width:46px;height:26px;padding:0;justify-self:end;border-radius:13px;border:1px solid var(--dim);background:var(--soft);cursor:pointer}
-input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--dim)}
-input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}input[type=checkbox]:checked::after{left:23px;background:var(--on)}
+input,select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+input[type=checkbox]{appearance:none;position:relative;flex:none;width:38px;height:22px;padding:0;justify-self:end;border-radius:11px;border:1px solid var(--dim);background:var(--soft);cursor:pointer}
+input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--dim)}
+input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}input[type=checkbox]:checked::after{left:19px;background:var(--on)}
 input[type=range]{padding:0;border:0;accent-color:var(--accent)}
 input:invalid{border-color:var(--bad)}
 .slide{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:8px;align-items:center}.slide output{text-align:right;font-variant-numeric:tabular-nums}
 .row.main{font-weight:600}.row.main small{font-weight:400}
 .row.tall{align-items:start}
-.sort{list-style:none;margin:0;padding:0}.sort li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:3px 0}
-.btn.small{min-height:30px;padding:2px 10px;font-size:13px}
-.mounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0}.pick{display:grid;gap:2px;text-align:left;font:inherit;font-size:13px;color:inherit;background:var(--soft);border:2px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}.pick b{font-size:17px}.pick:hover{border-color:var(--accent)}.pick.shroom{border-color:var(--bad)}.pick[aria-pressed=true]{background:var(--hover);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.pick .state_{font-weight:600;color:var(--link)}
-.mushbox{border:2px solid var(--bad);border-radius:8px;padding:4px 16px 8px;margin:22px 0}.mushbox h3{margin-top:12px;color:var(--bad)}
-.kind{border-bottom:1px solid var(--line)}.kind summary{cursor:pointer;padding:12px 0}.kind summary small{margin-left:10px;color:var(--dim)}.kind[open]{padding-bottom:14px}.kind>.row{margin-left:18px}.kind>p{margin:0 0 4px 18px}
-.several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}.row.wide{display:block}.row.wide>:last-child{margin-top:10px}.wide .several{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 24px}.several .num{justify-content:space-between}.several .num input{width:80px;height:auto}.rule{display:grid;grid-template-columns:minmax(0,1fr) auto 80px;gap:8px;align-items:center;padding:4px 0 4px 18px}h4{font-size:15px;margin:24px 0 2px;color:var(--link)}body:not(.detailed) .adv{display:none}
-.save{position:sticky;bottom:-48px;background:var(--bg);padding:12px 0;align-items:center}
-.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:14px 0}
+.sort{list-style:none;margin:0;padding:0;columns:220px;column-gap:28px;counter-reset:n}.sort li>span::before{counter-increment:n;content:counter(n)". ";color:var(--dim)}.sort li{break-inside:avoid;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;align-items:center;padding:1px 0}
+.btn.small{min-height:26px;padding:1px 9px;font-size:12px}
+.mounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0}.pick{display:grid;gap:2px;text-align:left;font:inherit;font-size:13px;color:inherit;background:var(--soft);border:2px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer}.pick b{font-size:15px}.pick:hover{border-color:var(--accent)}.pick.shroom{border-color:var(--bad)}.pick[aria-pressed=true]{background:var(--hover);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.pick .state_{font-weight:600;color:var(--link)}
+.mushbox{border:2px solid var(--bad);border-radius:8px;padding:2px 14px 6px;margin:10px 0}.mushbox h3{margin-top:8px;color:var(--bad)}
+.kind{border-bottom:1px solid var(--line)}.kind summary{cursor:pointer;padding:6px 0}.kind summary small{margin-left:10px;color:var(--dim)}.kind[open]{padding-bottom:8px}.kind>.form{margin-left:18px}.kind>p{margin:0 0 4px 18px}
+.several{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px 12px}.several label{display:flex;gap:8px;align-items:center}.several input{appearance:auto;width:18px;height:18px;accent-color:var(--accent);flex:none}.several input::after{content:none}.row.wide{display:block}.row.wide>:last-child{margin-top:4px}.wide .several{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 24px}.several .num{justify-content:space-between}.several .num input{width:80px;height:auto}.rule{display:grid;grid-template-columns:minmax(0,1fr) auto 80px;gap:8px;align-items:center;padding:4px 0 4px 18px}h4{font-size:14px;margin:12px 0 0;color:var(--link)}body:not(.detailed) .adv{display:none}
+.save{position:sticky;bottom:-20px;background:var(--bg);padding:8px 0;align-items:center;z-index:1}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:8px 0}
 .tools label{font-size:13px;color:var(--dim)}.tools input{display:block;width:130px}
-.note{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:12px 14px;margin:14px 0}
+.note{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:6px 10px;margin:8px 0}
 .alarm{border:2px solid var(--bad)}.again{display:flex;gap:8px;min-width:220px}.again .btn,td>.btn{flex:none;white-space:nowrap}
-.who .card{cursor:default}.who .face{width:38px;height:38px}.who .tools{margin:8px 0 0;gap:8px}.who .btn{width:auto;margin:0;text-align:center}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:14px 0}
-.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin:8px 0 18px}
+.who .card{cursor:default;padding:7px 9px;gap:9px}.who .face{width:30px;height:30px;font-size:15px}.card.mine .what{font-size:12px;gap:0}.who .tools{margin:5px 0 0;gap:6px}.who .btn{width:auto;margin:0;text-align:center}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin:8px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin:8px 0}
 .tile{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.tile.off{background:none}.tile .open{border:0;background:none;color:inherit;font:inherit;font-weight:600;text-align:left;padding:4px 0;cursor:pointer}.tile .open:hover{color:var(--link)}.tile p{grid-column:1/-1;margin:0;font-size:13px;color:var(--dim)}
-.diary{list-style:none;margin:0;padding:0}.diary li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}.diary time{color:var(--dim);font-variant-numeric:tabular-nums}
+.diary{list-style:none;margin:0;padding:0}.diary li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:2px 0;border-bottom:1px solid var(--line)}.diary time{color:var(--dim);font-variant-numeric:tabular-nums}
 .steps{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:10px 0 20px;padding:0;color:var(--dim);font-size:13px}.steps [aria-current]{color:var(--ink);font-weight:700}.steps .done{color:var(--ok)}
-.card{display:flex;gap:12px;text-align:left;font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer}.card:hover,.card.mine{border-color:var(--accent)}
-.card .face{flex:none;width:44px;height:44px;border-radius:50%;background:var(--accent);color:var(--on);display:grid;place-items:center;font-size:20px;font-weight:700}
-.card .what{display:grid;gap:2px;font-size:13px;color:var(--dim);min-width:0;overflow-wrap:anywhere}.card .what b{font-size:16px;color:var(--ink)}.state{display:flex;gap:7px;align-items:baseline}.state i{flex:none;width:10px;height:10px;border-radius:50%;background:#8a8a8a}.state.on i{background:#2e9e4f}.state.err i{background:var(--bad)}.state.err{color:var(--bad)}.state.load i{background:var(--accent);animation:blink 1s infinite alternate}.state.on span,.state.load span{color:var(--ink);font-weight:600}@keyframes blink{to{opacity:.25}}
+.card{display:flex;gap:12px;text-align:left;font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:9px 11px;cursor:pointer}.card:hover,.card.mine{border-color:var(--accent)}
+.card .face{flex:none;width:34px;height:34px;border-radius:50%;background:var(--accent);color:var(--on);display:grid;place-items:center;font-size:16px;font-weight:700}
+.card .what{display:grid;gap:0;font-size:12px;color:var(--dim);min-width:0;overflow-wrap:anywhere}.card .what b{font-size:14px;color:var(--ink)}.state{display:flex;gap:7px;align-items:baseline}.state i{flex:none;width:8px;height:8px;border-radius:50%;background:#8a8a8a}.state.on i{background:#2e9e4f}.state.err i{background:var(--bad)}.state.err{color:var(--bad)}.state.load i{background:var(--accent);animation:blink 1s infinite alternate}.state.on span,.state.load span{color:var(--ink);font-weight:600}@keyframes blink{to{opacity:.25}}
 .spin{display:inline-block;width:14px;height:14px;margin-right:8px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;vertical-align:-2px;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}
-.exp{font-style:normal;font-size:11px;font-weight:600;border:1px solid currentColor;border-radius:4px;padding:1px 5px;margin-left:8px;vertical-align:middle;white-space:nowrap;opacity:.8;flex:none;align-self:center}
+.exp{font-style:normal;font-size:10px;font-weight:600;border:1px solid currentColor;border-radius:4px;padding:0 4px;margin-left:6px;vertical-align:middle;white-space:nowrap;opacity:.8;flex:none;align-self:center}
 dialog{background:var(--bg);color:var(--ink);border:1px solid var(--accent);border-radius:12px;padding:20px 24px;max-width:min(520px,90vw);font:inherit}dialog::backdrop{background:rgba(0,0,0,.55)}
 #msg{position:fixed;right:20px;bottom:20px;background:var(--ink);color:var(--bg);border-left:5px solid var(--accent);padding:12px 16px;border-radius:8px;max-width:420px}
 #msg:empty{display:none}
-@media(max-width:720px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{max-height:38vh}#view,#bar{padding-inline:16px}.row{grid-template-columns:minmax(0,1fr) 150px}.row.tall{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}nav{max-height:38vh}#view,#bar{padding-inline:10px}.row{grid-template-columns:minmax(0,1fr) 150px}.row.tall{grid-template-columns:minmax(0,1fr)}}
 </style>
 <script>document.documentElement.dataset.theme=localStorage.getItem('theme')||''</script>
 </head>
@@ -222,7 +228,7 @@ function now_(){
   const todo=(S.plan||[]).filter(p=>p.kind==='do'&&p.module!=='Scrapbook'||p.kind==='wait').sort((a,b)=>(a.kind==='wait')-(b.kind==='wait')||(a.kind==='wait'?at(a)-at(b):0)),first=todo[0];
   const then=todo.find(p=>p!==first&&p.kind==='wait');
   const row=(id,t,...x)=>h('div',{id:'now_'+id},h('b',{},t),' ',x);
-  return h('div',{id:'now',className:'note plain'},warn_(me()),
+  return h('div',{id:'now'},
     row('is','Jetzt:',!on?'Der Bot steht.':!w?Object.keys(S.running).length?'Dieser Charakter spielt gerade nicht mit.':'Der Bot legt los.':w.off?['Angehalten bis zum nächsten Start: ',be(w.why)]:waits?'Der Bot wartet.':w.until?'Ist gleich an der Reihe.':last||'Der Bot legt los.'),
     waits?row('next','Als Nächstes:',what_({kind:'wait',text:w.why,until:w.until}))
      :first?row('next',on?'Als Nächstes:':'Nach dem Start:',what_(first)):row('next','Als Nächstes:','Gerade steht nichts an. Der Bot sieht regelmäßig nach.'),
@@ -238,9 +244,8 @@ function missed_(module){
   return h('div',{className:'missed'},h('span',{},`Ausgeschaltet bei: ${names}`),button('allow_'+module,'Dort einschalten',async()=>{if(await ask(`${title} bei ${names} einschalten?`))saved('characters',{ids:off.map(c=>c.id),settings:{[EVENT_KEY[module]]:true}},'Gespeichert.')},'small'))}
 function running_(){
   if(!(S.events||[]).length)return;
-  return[h('h3',{},'Laufende Events'),h('div',{className:'tiles',id:'events'},S.events.map(e=>{const[page_,title]=EVENT[e.module],p=(S.plan||[]).find(p=>p.module===e.module)||{};
-    return h('div',{className:'tile'+(p.kind==='nothing'?' off':'')},h('button',{className:'open',id:'event_'+page_,onclick:()=>go(page_)},title),h('span',{className:'dim'},`endet in ${left_(e.end)}`),
-      h('p',{},{do:'Nächster Schritt: ',wait:'Wartet: ',halt:'Angehalten: '}[p.kind]||'Der Bot macht hier nichts: ',p.kind==='wait'?[be(p.text),' ',soon_(p.until)]:be(p.text||'')),missed_(e.module))}))]}
+  return h('div',{className:'events',id:'events'},S.events.map(e=>{const[page_,title]=EVENT[e.module];
+    return h('div',{},h('button',{className:'open',id:'event_'+page_,onclick:()=>go(page_)},title),h('span',{className:'dim'},`endet in ${left_(e.end)}`),missed_(e.module))}))}
 // The last real step of a character, without time and number.
 const lastStep=id=>{const l=S.log.find(x=>tag_(x)===id&&/\[\d+\]/.test(x));return l&&beLog(untag(l)).replace(/^\S+ \S+ \[\d+\] [^:]+: /,'')};
 // The thirst for adventure and the quest, expedition or city guard, each with a bar.
@@ -248,9 +253,10 @@ const lastStep=id=>{const l=S.log.find(x=>tag_(x)===id&&/\[\d+\]/.test(x));retur
 function thirst_(c){
   const t=c.tavern,b=t.busy,left=Math.round(t.thirst/60),used=Math.max(0,100+20*t.beer-left),old=new Date(c.saved).toDateString()!==new Date().toDateString();
   const start=b&&Date.parse(b.start),end=b&&Date.parse(b.end),name=b&&{Quest:'Quest',Expedition:'Expedition',CityGuard:'Stadtwache'}[b.what];
-  return[h('div',{className:'gauge thirst'},h('span',{},'Abenteuerlust'),h('span',{},`${left} von 100 Min. übrig`),meter(left,100),h('small',{},`${used} Min. verbraucht`,t.beer>0&&[', ',`${t.beer} von ${t.beer_max} Bier`],old&&[', ','Stand '+when(c.saved)])),
-   h('div',{className:'gauge busy'},h('span',{},name||'Taverne'),h('span',{},!b?'frei':b.floor!=null?`Etage ${b.floor} von 10`:end>Date.now()?[until_(b.end,'noch'),b.what==='CityGuard'&&[' ',`(bis ${clock(b.end)})`]]:'fertig'),
-    meter(!b?0:b.floor!=null?b.floor:Math.max(0,Date.now()-start),!b?1:b.floor!=null?10:end-start))]}
+  const now=!b?'frei':b.floor!=null?`Etage ${b.floor} / 10`:end>Date.now()?until_(b.end,'noch'):'fertig';
+  return h('div',{className:'bars'},
+   h('div',{className:'gauge thirst',title:tr(`${used} Min. verbraucht`)},h('span',{},'Abenteuerlust'),meter(left,100),h('span',{},`${left} / 100 Min.`,t.beer>0&&[' · ',`${t.beer} / ${t.beer_max} Bier`],old&&[' · ','Stand '+when(c.saved)])),
+   h('div',{className:'gauge busy',title:b&&b.what==='CityGuard'&&b.end?tr(`(bis ${clock(b.end)})`):null},h('span',{},name||'Taverne'),meter(!b?0:b.floor!=null?b.floor:Math.max(0,Date.now()-start),!b?1:b.floor!=null?10:end-start),h('span',{},now)))}
 // A clock that counts down by itself, see tick_.
 const clock_=t=>{const s=Math.ceil((Date.parse(t)-Date.now())/1000),p=n=>String(n).padStart(2,'0');
   const d=Math.floor(s/86400),u=Math.floor(s/3600)%24,m=Math.floor(s/60)%60;return d?`${d} ${tr(d===1?'Tag':'Tage')} ${u}:${p(m)}:${p(s%60)}`:u?`${u}:${p(m)}:${p(s%60)}`:`${m}:${p(s%60)}`};
@@ -263,15 +269,16 @@ const dots=list=>list.filter(Boolean).flatMap((x,i)=>i?[' · ',x]:[x]);
 function lines_(c){
   const l=c.lines||{},t=c.today,x=l.dungeons,g=l.legendary,a=l.arena,f=l.fortress,u=l.underworld,e=l.hellevator,rows=[];
   const row=(id,name,list)=>{const k=dots(list);if(k.length)rows.push(h('div',{'data-key':id},h('dt',{},name),h('dd',{},k)))};
-  row('gold','Gold',[h('b',{},gold(c.silver))]);
-  if(t)row('today','Heute',[`${t.steps} Aktionen`,['+',short_(t.xp),' ','XP'],['+',gold(t.silver),' ','Gold']]);
-  if(x)row('dungeons','Dungeon',[x.last&&['Zuletzt: ',place_(x.last.name),' ',x.last.won?'gewonnen':'verloren'],
-    x.next?x.next.good?['Nächster: ',place_(x.next.name),x.until&&[' ',until_(x.until)]]:['Nächster: ',place_(x.next.name),' ',`(nur ${Math.round(x.next.chance*100)} % Chance)`]:'Keiner offen']);
+  row('gold','Gold',[h('b',{},gold(c.silver)),t&&['heute',' ','+',gold(t.silver)]]);
+  if(t)row('today','Heute',[`${t.steps} Aktionen`,['+',short_(t.xp),' ','XP']]);
+  // Two lines: what comes next and how the last one went.
+  if(x)row('dungeons','Dungeon',[[h('span',{},x.next?[place_(x.next.name),x.next.good?x.until&&[' ',until_(x.until)]:[' ',`(nur ${Math.round(x.next.chance*100)} %)`]]:'Keiner offen'),
+    x.last&&h('span',{className:'dim'},'Zuletzt: ',place_(x.last.name),' ',x.last.won?'gewonnen':'verloren')]]);
   if(g)row('legendary','Legendary',[g.floor!=null&&g.what!=='new'&&`Etage ${g.floor} von 100`,g.what==='runs'&&`${Math.round(g.life)} % Leben`,g.what==='heals'&&['geheilt',' ',until_(g.until)],g.what==='new'&&'noch nicht betreten',g.what==='over'&&'Lauf beendet']);
   if(a)row('arena','Arena',[`${a.done} von ${a.of} Kämpfen`,a.done<a.of&&a.until&&['nächster',' ',until_(a.until)]]);
   if(l.pets)row('pets','Haustiere',[l.pets.until&&['Erkundung',' ',until_(l.pets.until)]]);
-  if(f)row('fortress','Festung',[f.academy&&['Akademie',' ',until_(f.academy)],f.building&&['Bau fertig',' ',until_(f.building)],f.gem&&['Edelstein',' ',until_(f.gem)]]);
-  if(u)row('underworld','Unterwelt',[u.machine&&['Zeitmaschine',' ',until_(u.machine)],u.building&&['Bau fertig',' ',until_(u.building)]]);
+  if(f)row('fortress','Festung',[f.academy&&['Akademie',' ',until_(f.academy)],f.building&&['Bau',' ',until_(f.building)],f.gem&&['Edelstein',' ',until_(f.gem)]]);
+  if(u)row('underworld','Unterwelt',[u.machine&&['Zeitmaschine',' ',until_(u.machine)],u.building&&['Bau',' ',until_(u.building)]]);
   if(e)row('hellevator','Hellevator',[`Etage ${e.floor}`,[num(e.cards),' ','Schlüsselkarten'],e.until&&['nächste',' ',until_(e.until)]]);
   return rows.length>0&&h('dl',{className:'lines'},rows)}
 const short_=n=>n<1e6?num(n):Number(n).toLocaleString(LANG==='de'?'de-DE':'en-GB',{notation:'compact',maximumFractionDigits:1});
@@ -280,28 +287,30 @@ const short_=n=>n<1e6?num(n):Number(n).toLocaleString(LANG==='de'?'de-DE':'en-GB
 function crowd(){
   if(!S.characters.length)return;
   const known=S.config.accounts.map(idOf),ids=[...known,...new Set(S.characters.map(c=>c.account).filter(a=>!known.includes(a)))].filter(a=>onAccount(a).length);
-  return h('div',{id:'crowd'},ids.map(a=>{
+  const place=c=>ids.indexOf(c.account);
+  return h('div',{id:'crowd'},h('div',{className:'accs'},ids.map(a=>{
     const on=S.running!=null&&!rests(a)&&onAccount(a).some(plays),box=h('input',{type:'checkbox',role:'switch',id:'acc_'+a,checked:on,disabled:!onAccount(a).some(canPlay),'aria-label':`Account ${a}`,onchange:()=>switchAccount(a,box.checked)});
     return h('section',{'data-key':a},h('label',{className:'acc'},h('h3',{},`Account ${a}`),h('span',{className:'dim'},on?'spielt':S.running!=null||rests(a)?'pausiert':'steht'),box),
-      onAccount(a).length>1&&again_('acc_'+a,onAccount(a),!onAccount(a).some(c=>canPlay(c)&&(S.running==null||S.running[c.id])),'Alle neu laden'),
-      h('div',{className:'tiles'},onAccount(a).sort((x,y)=>x.id<y.id?-1:1).map(tile_)))}))}
+      onAccount(a).length>1&&again_('acc_'+a,onAccount(a),!onAccount(a).some(c=>canPlay(c)&&(S.running==null||S.running[c.id])),'Alle neu laden'))})),
+    h('div',{className:'tiles'},[...S.characters].sort((x,y)=>place(x)-place(y)||(x.id<y.id?-1:1)).map(c=>tile_(c,ids.length>1))))}
 // The step and the answer of the server are two lines of the log.
 const skip_=t=>{const i=t.indexOf(': Server responded');return i<0?be(t):be(t.slice(0,i))+' ('+be(t.slice(i+2))+')'};
 // In red what keeps a character from playing, in yellow a single step that is left out.
 function warn_(c){
-  return((c||{}).blocked||[]).map(b=>h('p',{className:b.what==='skip'?'warn soft':'warn','data-key':'warn_'+b.what+(b.module||'')},{
-    stuck:()=>['Hängt fest: ',be(b.why),'. ','„Neu laden“ versucht es noch einmal.'],
+  return((c||{}).blocked||[]).map(b=>h('p',{className:b.what==='skip'?'warn soft':'warn',title:b.what==='skip'?skip_(b.why):null,'data-key':'warn_'+b.what+(b.module||'')},{
+    stuck:()=>['Hängt fest: ',be(b.why),'. ','↻ versucht es noch einmal.'],
     area:()=>[MOD[b.module]||b.module,' ','macht kurz Pause: ',be(b.why)],
     skip:()=>[MOD[b.module]||b.module,': ','ausgelassen: ',skip_(b.why)],
     backpack:()=>['Rucksack voll: Dungeons und Quests mit Gegenstand fallen aus.',' ',b.sells?'Was noch drin ist, ist geschützt. Bitte schaffe Platz.':'Schaffe Platz oder schalte das Verkaufen ein.'],
     mode:()=>[b.offers==='Quests'?'Im Spiel sind für heute Quests gewählt, hier sind sie aber aus.':'Im Spiel sind für heute Expeditionen gewählt, hier sind sie aber aus.']}[b.what]()))}
 // For a character that goes round in circles.
-const again_=(id,list,off,text='Neu laden')=>button('again_'+id,text,async()=>{const r=await send('reload',{characters:list.map(c=>c.id)});if(r){say(r.running?'Wird neu geladen, sobald der laufende Schritt fertig ist.':'Lädt den Spielstand neu …');setTimeout(()=>load(true),3000)}},'small again_',off);
-function tile_(c){
+const again_=(id,list,off,text)=>button('again_'+id,text||'↻',async()=>{const r=await send('reload',{characters:list.map(c=>c.id)});if(r){say(r.running?'Wird neu geladen, sobald der laufende Schritt fertig ist.':'Lädt den Spielstand neu …');setTimeout(()=>load(true),3000)}},text?'small':'icon',off,text?null:`${list[0].name} neu laden`);
+function tile_(c,several){
   const d=(S.running||{})[c.id],on=plays(c)&&!rests(c.account),box=h('input',{type:'checkbox',role:'switch',id:'play_'+c.id,checked:plays(c),disabled:!canPlay(c),'aria-label':`${c.name} spielt mit`,onchange:()=>switchCharacter(c,box.checked)});
-  return h('div',{className:'tile'+(d&&d.off||!plays(c)?' off':''),'data-key':c.id},h('b',{},c.name),
-    h('span',{className:'onoff'},h('span',{className:'dim'},d&&!on?d.until||d.off?'pausiert':'wird pausiert':!plays(c)?'spielt nicht mit':S.running==null?'':!on?'pausiert':!d?'gleich dran':d.off?'aus':d.until?'wartet':'spielt'),box),
-    d&&on&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),warn_(c),thirst_(c),lines_(c),again_(c.id,[c],!canPlay(c)||S.running!=null&&!d))}
+  return h('div',{className:'tile char'+(d&&d.off||!plays(c)?' off':'')+(c.id===S.id?' mine':''),'data-key':c.id},
+    h('div',{className:'top'},h('button',{type:'button',id:'show_'+c.id,className:'open','aria-pressed':String(c.id===S.id),title:[c.name,`Level ${c.level}`,c.server,several&&c.account].filter(Boolean).join(', '),onclick:()=>show_(c.id)},c.name,h('small',{className:'dim'},' ',num(c.level))),
+      h('span',{className:'dim'},d&&!on?d.until||d.off?'pausiert':'wird pausiert':!plays(c)?'spielt nicht mit':S.running==null?'':!on?'pausiert':!d?'gleich dran':d.off?'aus':d.until?'wartet':'spielt'),again_(c.id,[c],!canPlay(c)||S.running!=null&&!d),box),
+    d&&on&&h('p',{},d.off?be(d.why):d.until?d.why?what_({kind:'wait',text:d.why,until:d.until}):['Nächster Besuch ',soon_(d.until)]:lastStep(c.id)||'Der Bot legt los.'),warn_(c),thirst_(c),lines_(c))}
 const pauses=(ids,text)=>saved('pause',{paused:ids.filter(a=>S.config.accounts.some(x=>idOf(x)===a))},text);
 const PAUSED='Pausiert. Ein laufender Schritt wird noch fertig.';
 async function switchCharacter(c,on){
@@ -329,18 +338,30 @@ async function startBot(account){
   if(await send('start',{characters:[]})){say('Bot startet …');setTimeout(()=>load(true),2500)}}
 function control(){
   const c=S.config,lim=[c.limit_actions&&num(c.limit_actions)+' Aktionen',c.limit_minutes&&num(c.limit_minutes)+' Minuten'].filter(Boolean).join(' oder ');
-  return[update_(),now_(),crowd(),running_(),h('div',{className:'tools'},
-    S.running==null?button('go','Bot starten',()=>startBot(),'go big',!S.state||isOut()&&!S.characters.some(canPlay))
-     :button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt big'),
-    button('fresh','Spielstand holen',fetchNow,'',S.running!=null)),
-   h('p',{className:'dim'},lim?`Ein Start endet spätestens nach ${lim}. `:'Er spielt, bis du stoppst. Ist nichts fällig, wartet er auf den nächsten Timer. ',lim&&button('toLimits','Limits ändern',()=>go('settings'),'small')),
-   S.characters.length>1&&h('p',{className:'dim'},atOnce(),' ',button('toParallel','Ändern',()=>go('settings'),'small')),
-   accountNote()]}
+  return[update_(),accountNote(),crowd(),running_(),lim&&h('p',{className:'dim'},`Ein Start endet spätestens nach ${lim}. `,button('toLimits','Limits ändern',()=>go('settings'),'small'))]}
+// In the bar at the top, so it is there on every page.
+const power=()=>S.running!=null?button('halt','Bot stoppen',async()=>{if(await send('stop')){say('Bot wird beendet …');setTimeout(()=>load(true),1500)}},'halt')
+  :S.characters.length>0&&button('go','Bot starten',()=>startBot(),'go',!S.characters.some(canPlay));
+// Below the characters: more about the open one, one part at a time.
+const PARTS=[['areas','Bereiche'],['state','Heute und Werte'],['diary','Zuletzt passiert']];
+let part=localStorage.getItem('part');if(!PARTS.some(p=>p[0]===part))part='areas';
+const showPart=id=>{part=id;localStorage.setItem('part',id);refresh();document.getElementById('part_'+id).focus({preventScroll:true})};
+const turnPart=e=>{const n={ArrowRight:1,ArrowLeft:-1}[e.key];if(!n)return;e.preventDefault();showPart(PARTS[(PARTS.findIndex(p=>p[0]===part)+n+PARTS.length)%PARTS.length][0])};
+const opened=()=>[h('div',{className:'tabs'},h('h2',{},C().name),h('div',{role:'tablist','aria-label':'Mehr zum Charakter'},PARTS.map(([id,t])=>h('button',{type:'button',role:'tab',id:'part_'+id,'aria-selected':String(id===part),'aria-controls':'part',tabIndex:id===part?0:-1,onclick:()=>showPart(id),onkeydown:turnPart},t))),h('span',{className:'grow'}),
+   part==='areas'&&[quick('allOn','Alles an',true),quick('allOff','Alles aus',false)]),now_(),
+  h('div',{id:'part',role:'tabpanel','aria-labelledby':'part_'+part,'data-key':part},{areas:tiles,state:state_,diary:()=>diary(20)}[part]())];
+const state_=()=>{const c=C(),t=S.state.tavern;return[todayFacts(),
+ h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Gold',gold(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–'],...Object.keys(c.attribute_basis).map(a=>[ATTR[a],num(c.attribute_basis[a]+c.attribute_additions[a])])]),
+ h('h3',{},`Erfahrung ${num(c.experience)} von ${num(c.next_level_xp)}`),meter(c.experience,c.next_level_xp),
+ h('h3',{},'Aktive Tränke'),potions()]};
+// The same without the introduction, for the small tiles.
+const brief_=m=>{const p=planOf(m);return p.kind==='halt'?['Angehalten: ',be(p.text)]:p.kind==='nothing'?be(p.text):what_(p)};
 // One tile per area: its switch, what it does next, and the way to its settings.
-const tiles=()=>MENU.map(([group,items])=>[group,items.filter(([id])=>PAGE_OF[id])]).filter(x=>x[1].length).map(([group,items])=>[h('h3',{},group),h('div',{className:'tiles'},items.map(([id,name])=>{
+const tiles=()=>h('div',{className:'areas'},MENU.flatMap(m=>m[1]).filter(([id])=>PAGE_OF[id]).map(([id,name])=>{
   const p=PAGE_OF[id],k=p.keys[0],c=me(),on=c.settings[k];
   const box=h('input',{type:'checkbox',role:'switch',id:'area_'+k,checked:on,'aria-label':name,onchange:async()=>{if(await send('characters',{ids:[c.id],settings:{[k]:box.checked}})){say(box.checked?'Eingeschaltet.':'Ausgeschaltet.');load(true)}else box.checked=!box.checked}});
-  return h('div',{className:'tile'+(on?'':' off')},h('button',{type:'button',id:'open_'+id,className:'open',onclick:()=>go(id)},name,untested(k)),box,h('p',{},on?id==='potions'&&!c.settings.items?'Wartet: Dafür muss auch „Ausrüstung“ an sein.':line_(p.area):'Aus'))}))]);
+  const text=h('p',{},on?id==='potions'&&!c.settings.items?'Wartet: Dafür muss auch „Ausrüstung“ an sein.':brief_(p.area):'Aus');text.title=text.textContent;
+  return h('div',{className:'tile'+(!on?' off':planOf(p.area).kind==='nothing'?'':' due')},h('button',{type:'button',id:'open_'+id,className:'open',title:tr(name)+(S.experimental.includes(k)?` (${tr('Experimentell')})`:''),onclick:()=>go(id)},name),box,text)}));
 // What happened, without the numbers for the log.
 // Looking something up is no news.
 const diary=n=>{const l=S.log.filter(x=>!tag_(x)||tag_(x)===S.id).map(untag).filter(x=>!/ \[\d+\] \w+: (Look|Load|Refresh|Read) /.test(x)&&/ (\[\d+\] \w+:|Start:|End:|ERROR|STOPPED)/.test(x)).slice(0,n);
@@ -379,7 +400,8 @@ async function logOut(id){
   if(!await ask(`${id} abmelden? Ein laufender Bot wird gestoppt und das gespeicherte Passwort gelöscht. Einstellungen bleiben.`))return;
   say('Wird abgemeldet …');if(await send('logout',{id})){dirty=false;loginResult=null;say('Abgemeldet.');load(true)}}
 // One card per character that was loaded.
-const card=c=>h('button',{id:'card_'+c.id,className:'card'+(c.id===S.id?' mine':''),onclick:async()=>{if(dirty&&!await ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;chosen=c.id;localStorage.setItem('character',c.id);page='overview';history.replaceState(0,'','#overview');load(true)}},
+const show_=async id=>{if(dirty&&!await ask('Änderungen verwerfen?'))return;dirty=false;loginResult=null;chosen=id;localStorage.setItem('character',id);page='overview';history.replaceState(0,'','#overview');load(true)};
+const card=c=>h('button',{id:'card_'+c.id,className:'card'+(c.id===S.id?' mine':''),onclick:()=>show_(c.id)},
   face(c),
   h('span',{className:'what'},h('b',{},c.name),h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),h('span',{},c.server),h('span',{},h('span',{},gold(c.silver),' Gold'),', ',h('span',{},num(c.mushrooms),' Pilze')),
    h('span',{},'Geladen: ',when(c.saved)),badge(c.account)));
@@ -408,8 +430,8 @@ function byHand(module,on){
   const p=planOf(module),off=S.running!=null||isOut()||!on,run=once=>async()=>{
     if(!await ask(once?`Jetzt wirklich einen Schritt spielen (${MOD[module]})? Geplant: ${be(planOf(module).text)}`:`Jetzt wirklich alles Fällige spielen (${MOD[module]})? Das kann mehrere Schritte und Gold kosten.`))return;
     if(await send('start',{characters:[S.id],only:module,once})){say('Wird ausgeführt …');setTimeout(()=>load(true),4000);setTimeout(()=>load(true),15000)}};
-  return[h('p',{className:'note',id:'line'},on?line_(module):'Dieser Bereich ist aus.'),accountNote(),
-   on&&h('div',{className:'tools'},button('once','Diesen Schritt jetzt ausführen',run(true),'',off||p.kind!=='do'),button('allDue','Alles Fällige hier erledigen',run(false),'',off||p.kind!=='do'))]}
+  return[accountNote(),h('div',{className:'hand'},h('p',{className:'note',id:'line'},on?line_(module):'Dieser Bereich ist aus.'),
+   on&&h('div',{className:'tools'},button('once','Diesen Schritt jetzt ausführen',run(true),'',off||p.kind!=='do'),button('allDue','Alles Fällige hier erledigen',run(false),'',off||p.kind!=='do')))]}
 // Progress, the list of players and who to fight next. The box lives on while the
 // page is rebuilt, and the order of the list stays until someone sorts it again.
 let BOOK=null;
@@ -744,7 +766,8 @@ function sorter(key,names,start,off,changed){
   const paint=()=>box.replaceChildren(...now.map((x,i)=>h('li',{},h('span',{},names[x]||x),button(`up_${key}_${x}`,'▲',()=>move(i,-1),'small',off||!i,(names[x]||x)+' nach oben'),button(`down_${key}_${x}`,'▼',()=>move(i,1),'small',off||i===now.length-1,(names[x]||x)+' nach unten'))));
   now=[...now];paint();
   return{el:box,get:()=>now,set:v=>{now=[...v];paint()}}}
-const untested=k=>S.experimental.includes(k)&&h('i',{className:'exp'},'Experimentell');
+const untested=k=>S.experimental.includes(k)&&h('i',{className:'exp',title:tr('Experimentell')},'Exp.');
+const grid_=(...rows)=>h('div',{className:'form'},rows);
 // One box per kind of potion. The names of the kinds depend on the class.
 const SIZE={small:'Klein',medium:'Mittel',large:'Groß'};
 const RULE={
@@ -757,7 +780,7 @@ function potionRules(start,off,changed,cls){
   const all=KINDS.map(([kind,why])=>{
     const f=form(Object.keys(RULE).filter(k=>k in start[kind]),start[kind],off,RULE,'',kind+'_',changed),line=h('small',{});
     const tell=()=>{const v=f.read();line.textContent=tr(v.drink?v.buy?'trinken und kaufen':'nur trinken, nicht kaufen':v.sell?'wird verkauft':'aus')};tell();
-    const box=h('details',{className:'kind',id:'kind_'+kind,oninput:tell},h('summary',{},h('b',{},name[kind]),line),h('p',{className:'dim'},why),f.rows);
+    const box=h('details',{className:'kind',id:'kind_'+kind,oninput:tell},h('summary',{},h('b',{},name[kind]),line),h('p',{className:'dim'},why),grid_(f.rows));
     return[kind,f,tell,box]});
   return{el:h('div',{},all.map(x=>x[3])),get:()=>Object.fromEntries(all.map(([k,f])=>[k,f.read()])),set:v=>{for(const[k,f,tell]of all){f.fill(v[k]);tell()}},ok:()=>all.every(([,f,,box])=>{if(!f.ok(true)){box.open=true;return f.ok()}return true})}}
 // Some of several, as a list of small switches.
@@ -791,7 +814,7 @@ function form(list,values,off,fields=FIELD,cls='',pre='',told){
     const adv=mark[0]==='~',k=adv?mark.slice(1):mark;keys.push(k);const hide=adv&&same(k)?' adv':'';
     const[t0,d,kind,o={}]=fields[k],t=titleOf(k,t0,cls),v=values[k],on={oninput:changed,id:'set_'+pre+k,disabled:!!off};
     if(kind==='potions'){f[k]=potionRules(v,!!off,changed,cls);return f[k].el}
-    if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+(kind==='set'&&Object.values(o).some(x=>x.length>30)?' wide':'')+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
+    if(kind==='order'||kind==='set'){const s=(kind==='set'?several:sorter)(k,o,v,!!off,changed);f[k]={get:s.get,set:s.set};return h('div',{className:'row tall'+(Object.keys(o).length>6||kind==='set'&&Object.values(o).some(x=>x.length>30)?' wide':'')+hide},h('span',{},t,d&&h('small',{},d)),s.el)}
     if(kind==='levels'||kind==='dungeons'){f[k]=kind==='levels'?levels(k,o,v,!!off,changed):dungeonRules(k,v,!!off,changed);return h('div',{className:'row tall wide'+hide},h('span',{},t,d&&h('small',{},d)),f[k].el)}
     let el,show=null;
     if(kind==='bool')el=h('input',{...on,type:'checkbox',checked:v,role:'switch'});
@@ -809,10 +832,10 @@ function form(list,values,off,fields=FIELD,cls='',pre='',told){
     fill:v=>{for(const k of keys)f[k].set(v[k]);changed()},
     // False if something is out of range. The browser shows where.
     ok:quiet=>{const bad=keys.find(k=>f[k].ok?!f[k].ok():f[k].el&&f[k].el[quiet===true?'checkValidity':'reportValidity']&&!f[k].el[quiet===true?'checkValidity':'reportValidity']());if(bad)return false;if(total()!==undefined&&total()!==100){say('Die Verteilung muss zusammen 100 % ergeben.');return false}return true}}}
-const button=(id,text,onclick,cls,off,label)=>h('button',{id,type:'button',className:'btn '+(cls||''),disabled:!!off,onclick,'aria-label':label},text);
+const button=(id,text,onclick,cls,off,label)=>h('button',{id,type:'button',className:'btn '+(cls||''),disabled:!!off,onclick,'aria-label':label,title:label&&tr(label)},text);
 const saved=async(path,body,text)=>{if(await send(path,body)){dirty=false;if(BOOK)BOOK.at=0;say(text);await load(true)}};
 const halted=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Zum Ändern erst stoppen.');
-const live_=()=>S.running!=null&&h('p',{className:'note'},'Der Bot läuft. Änderungen gelten ab seiner nächsten Entscheidung.');
+const live_=()=>S.running!=null&&h('p',{className:'dim'},'Der Bot läuft. Änderungen gelten ab seiner nächsten Entscheidung.');
 // Rare settings are hidden until someone asks for them.
 const isDetailed=()=>document.body.classList.contains('detailed');
 const detailed=on=>{document.body.classList.toggle('detailed',on);localStorage.setItem('detailed',on?'1':'');mode.value=on?'1':'';for(const b of document.querySelectorAll('.more'))b.textContent=tr(on?'Weniger Einstellungen zeigen':'Alle Einstellungen zeigen')};
@@ -838,12 +861,12 @@ function mushrooms(){
    h('p',{className:'note'},h('b',{},now.per_day?'Der Bot darf Pilze ausgeben. ':'Der Bot gibt hier keine Pilze aus. '),'Dafür braucht es immer beides: ein Budget am Tag und eine Zahl bei der Aktion. Fehlen mehr Pilze als eingeplant, hört der Bot sofort auf.'),
    h('p',{className:'dim'},'Reittiere zählen hier nicht mit. Tiger und Drache wählst du auf der Seite „Reittier“, nur „Nie unter“ gilt auch dort.'),
    h('p',{className:'note'},h('b',{},'Experimentell: '),'Keine dieser Aktionen lief bisher im echten Spiel. Die Preise für Bier, Arena, Laden, Glücksrad, Edelstein und Hellevator stehen in der Playa-FAQ, die anderen sind angenommen.'),
-   h('div',{className:'mushbox'},parts.map(([n,f])=>[h('h3',{},n),f.rows])),
+   h('div',{className:'mushbox'},parts.map(([n,f])=>[h('h3',{},n),grid_(f.rows)])),
    h('div',{className:'tools save'},button('save','Speichern',()=>allow(parts.map(x=>x[1])),'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
 // A page with switch, settings, buttons and below that what is going on.
 const controlPage=(id,info,top)=>()=>{
   const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings,false,FIELD,c.class);
-  return[h('h2',{},p.title,untested(p.keys[0])),live_(),live('hand',()=>byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena&&c.settings.scrapbook:c.settings[p.keys[0]])),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),top?[f.rows[0],live('top',top),f.rows.slice(1)]:f.rows,
+  return[h('div',{className:'head'},h('h2',{},p.title,untested(p.keys[0])),live_()),live('hand',()=>byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena&&c.settings.scrapbook:c.settings[p.keys[0]])),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),top?[f.rows[0],live('top',top),grid_(f.rows.slice(1))]:grid_(f.rows),
    h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!f.ok())return;
      const mine=diff(f.read(),c.settings);
@@ -854,8 +877,8 @@ const controlPage=(id,info,top)=>()=>{
 const GLOBAL=[['Mehrere Charaktere',['parallel','max_parallel']],['Limits, wenn du welche willst',['limit_actions','limit_minutes']],['Pausen',['min_delay_secs','max_delay_secs','sleep_from_hour','sleep_to_hour']],['Wartezeiten',['daemon_check_minutes']],['Wenn der Bot hängt',['watchdog','watchdog_minutes','watchdog_repeats']],['Programm',['update_check','server','gui_port']]];
 function settings(){
   const parts=GLOBAL.map(([t,keys])=>[t,form(keys,S.config)]);
-  return[h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.'),live('update',update_),live_(),
-   parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('save','Speichern',async()=>{
+  return[h('div',{className:'head'},h('h2',{},'Einstellungen'),h('p',{className:'dim'},'Gelten für alle Charaktere.')),live('update',update_),live_(),
+   parts.map(([t,f])=>[h('h3',{},t),grid_(f.rows)]),h('div',{className:'tools save'},button('save','Speichern',async()=>{
      if(!parts.every(([,f])=>f.ok()))return;
      const out=diff(Object.assign({},...parts.map(([,f])=>f.read())),S.config);
      if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
@@ -904,21 +927,23 @@ function play(){
   const from=h('select',{id:'from'},others.map(x=>h('option',{value:x.id},label(x))));
   const to=others.map(x=>h('input',{type:'checkbox',id:'to_'+x.id,value:x.id,oninput:()=>dirty=true}));
   return[h('h2',{},'Ziel und Reihenfolge'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Alles Weitere stellst du auf der Seite des jeweiligen Bereichs ein.'),live_(),
-   f.rows,h('div',{className:'tools save'},button('save','Speichern',()=>{const out=diff(f.read(),c.settings);if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}saved('characters',{ids:[c.id],settings:out},'Gespeichert.')},'go'),button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill({...presetOf(c.class),autoplay:c.settings.autoplay});say('Preset eingetragen. Noch speichern.')}),unsaved()),
+   grid_(f.rows),h('div',{className:'tools save'},button('save','Speichern',()=>{const out=diff(f.read(),c.settings);if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}saved('characters',{ids:[c.id],settings:out},'Gespeichert.')},'go'),button('reset','Auf Klassen-Preset zurücksetzen',()=>{f.fill({...presetOf(c.class),autoplay:c.settings.autoplay});say('Preset eingetragen. Noch speichern.')}),unsaved()),
    h('h3',{},'Schnellwahl'),h('p',{className:'dim'},'Schaltet nur die Bereiche um, alle anderen Werte bleiben.'),h('div',{className:'tools'},quick('allOn','Alles an',true),quick('allOff','Alles aus',false)),
    h('h3',{},'Alle Einstellungen auf einmal'),h('div',{className:'tools'},button('usePreset',`${cls}-Preset laden`,async()=>await ask(`Alle Einstellungen von ${c.name} durch das ${cls}-Preset ersetzen?`)&&saved('characters',{ids:[c.id],settings:presetOf(c.class)},'Preset geladen.')),
     button('asPreset',`Als ${cls}-Preset speichern`,async()=>await ask('Die gespeicherten Einstellungen als Preset für neue Charaktere dieser Klasse nehmen?')&&saved('preset',{class:c.class,settings:c.settings},'Preset gespeichert.')),
     others.length>0&&[h('label',{},'Kopieren von',from),button('copyFrom','Übernehmen',async()=>await ask(`Alle Einstellungen von ${c.name} ersetzen?`)&&saved('characters',{ids:[c.id],settings:taste(S.characters.find(x=>x.id===from.value).settings)},'Kopiert.'))]),
-   h('h3',{},'Auf andere Charaktere kopieren'),others.length?[others.map((x,i)=>h('label',{className:'row'},h('span',{},label(x)),to[i])),
+   h('h3',{},'Auf andere Charaktere kopieren'),others.length?[grid_(others.map((x,i)=>h('label',{className:'row'},h('span',{},label(x)),to[i]))),
     h('div',{className:'tools'},button('copyTo','Gespeicherte Werte kopieren',async()=>{const ids=to.filter(b=>b.checked).map(b=>b.value);if(!ids.length)return say('Wähle mindestens einen Charakter.');if(await ask(`Einstellungen von ${c.name} auf ${ids.length} Charakter(e) kopieren? Deren Werte werden ersetzt.`))saved('characters',{ids,settings:taste(c.settings)},'Kopiert.')}))]
     :h('p',{className:'dim'},'Bisher ist nur ein Charakter bekannt. Weitere erscheinen nach „Spielstand holen“.')]}
 let presetClass=null;
 function presets(){
   const k=presetClass||(S.state?C().class:'Warrior'),p=S.presets[k],used=new Set();
-  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,[...x.keys,...x.extra||[]]])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&x!=='autoplay'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>[t,form(keys,presetOf(k),false,FIELD,k)]);
+  const parts=[['Ziel und Reihenfolge',PLAY],...Object.values(PAGE_OF).map(x=>[x.title,[...x.keys,...x.extra||[]]])].map(([t,keys])=>[t,keys.filter(x=>x[0]!=='#'&&x!=='autoplay'&&!used.has(x.replace('~',''))&&used.add(x.replace('~','')))]).map(([t,keys])=>{const f=form(keys,presetOf(k),false,FIELD,k);return[t,f,h('details',{className:'kind'},h('summary',{},h('b',{},t)),grid_(f.rows))]});
+  // A closed part can not show what is wrong in it.
+  const fine=([,f,box])=>{if(f.ok(true))return true;box.open=true;return f.ok()};
   return[h('h2',{},'Klassen-Presets'),h('p',{className:'dim'},'Ein neuer Charakter bekommt beim ersten Login das Preset seiner Klasse. Änderungen hier wirken nicht auf Charaktere, die es schon gibt.'),
    h('label',{className:'row'},h('span',{},'Klasse',h('small',{},p.own?'Eigenes Preset':'Mitgeliefertes Preset')),h('select',{id:'class',onchange:async e=>{if(dirty&&!await ask('Änderungen verwerfen?')){e.target.value=k;return}dirty=false;presetClass=e.target.value;draw()}},Object.keys(S.presets).map(x=>h('option',{value:x,selected:x===k},CLASS[x]||x)))),
-   parts.map(([t,f])=>[h('h3',{},t),f.rows]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(([,f])=>f.ok())&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
+   parts.map(x=>x[2]),h('div',{className:'tools save'},button('savePreset','Preset speichern',()=>parts.every(fine)&&saved('preset',{class:k,settings:Object.assign({},...parts.map(([,f])=>f.read()))},'Preset gespeichert.'),'go'),
     button('dropPreset','Mitgeliefertes wiederherstellen',async()=>await ask('Dein eigenes Preset für diese Klasse verwerfen?')&&saved('preset',{class:k,settings:null},'Wiederhergestellt.'),'',!p.own),unsaved())]}
 
 const gemRows=()=>Object.entries(C().equipment).filter(e=>e[1]).map(([s,i])=>[SLOT[s],itemName(i),socket(i)]);
@@ -979,15 +1004,7 @@ function setup(){
        h('div',{className:'tools'},button('wizNext','Zur Übersicht',()=>{chosen=chosen_[0].id;localStorage.setItem('character',chosen);toStep(0);load(true)},'go'),back)];
   return[h('h2',{},n===1?'Willkommen beim SF-Bot':'Einrichtung'),h('ol',{className:'steps'},STEPS.map((t,i)=>h('li',{className:i+1<n?'done':'','aria-current':i+1===n?'step':null},h('span',{},`${i+1}. `),t))),body()]}
 const PAGES={
-overview:()=>[loginResult&&resultBox(),live('all',()=>{const c=C(),t=S.state.tavern;return[h('h2',{},c.name),h('p',{className:'dim'},`${CLASS[c.class]||c.class} auf ${me().server}, Account ${me().account}, Stand ${when(S.saved)}`),
- control(),
- todayFacts(),
- h('h2',{className:'part'},'Was soll der Bot tun?'),h('div',{className:'tools'},quick('allOn','Alles an',true),quick('allOff','Alles aus',false)),tiles(),
- h('h3',{},'Zuletzt passiert'),diary(10),
- S.characters.length>1&&[h('h3',{},'Deine Charaktere'),cards()],h('h3',{},'Charakter'),doing(),facts([['Level',num(c.level)],['Gold',gold(c.silver)],['Pilze',num(c.mushrooms)],['Sanduhren',num(t.quicksand_glasses)],['Rang',num(c.rank)],['Ehre',num(c.honor)],['Reittier',c.mount?MOUNT[c.mount]||c.mount:'–'],['Gilde',S.state.guild?S.state.guild.name:'–']]),
- h('h3',{},`Erfahrung ${num(c.experience)} von ${num(c.next_level_xp)}`),meter(c.experience,c.next_level_xp),
- h('h3',{},'Attribute'),facts(Object.keys(c.attribute_basis).map(a=>[ATTR[a],num(c.attribute_basis[a]+c.attribute_additions[a])])),
- h('h3',{},'Aktive Tränke'),potions()]})],
+overview:()=>[loginResult&&resultBox(),live('all',()=>[control(),opened()])],
 log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 600 Zeilen aus logs/bot.log.'),S.characters.length>1&&h('label',{className:'row'},h('span',{},'Zeigen'),h('select',{id:'logOf',onchange:e=>{only_=e.target.value;refresh()}},[['','Alle Charaktere'],...S.characters.map(c=>[c.id,label(c)])].map(([v,t])=>h('option',{value:v,selected:v===only_},t)))),live('log',()=>logBox(600))],
 settings,accounts,play,presets,mushrooms,
 stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[a===p.main?[tr(ATTR[a]),' ','(Hauptattribut)'].map(x=>h('span',{},x)):ATTR[a],num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),gold(p.costs[a])+' Gold']))]}),
@@ -1034,11 +1051,11 @@ const MENU=[['Start',[['overview','Übersicht'],['log','Protokoll']]],
 ['Einstellungen',[['accounts','Accounts'],['settings','Einstellungen'],['mushrooms','Pilze'],['presets','Klassen-Presets'],['features','Feature-Liste']]]];
 const FREE=['accounts','log','settings','features','presets'];
 
-for(const[name,items]of MENU)menu.append(h('details',{open:name==='Start'},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true},'Experimentell'),h('i',{})))));
+for(const[name,items]of MENU)menu.append(h('details',{open:name==='Start'},h('summary',{},name),items.map(([id,t])=>h('button',{id:'nav_'+id,onclick:()=>go(id)},t,h('small',{className:'exp',hidden:true,title:tr('Experimentell')},'Exp.'),h('i',{})))));
 async function go(id){if(dirty&&!await ask('Änderungen verwerfen?'))return false;dirty=false;loginResult=null;page=id;if(BOOK)BOOK.sort=true;history.replaceState(0,'','#'+id);draw();view.scrollTop=0;return true}
 // The search knows every page, setting, help text and a few buttons, in both languages.
 const both=t=>{const x=[t].flat(3).filter(y=>typeof y==='string').join('');return x?[x,keep_(x,en_)]:[]};
-const ACTIONS=[['Bot starten und stoppen','overview',['go','halt']],['Wer spielt mit?','overview',['crowd']],['Spielstand holen','overview',['fresh']],['Autostart: mit dem Computer starten','accounts',['autostart']],['Auto-Login pro Account','accounts',['alone']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
+const ACTIONS=[['Bot starten und stoppen','',['go','halt']],['Wer spielt mit?','overview',['crowd']],['Spielstand holen','',['navFresh']],['Autostart: mit dem Computer starten','accounts',['autostart']],['Auto-Login pro Account','accounts',['alone']],['Account hinzufügen oder Passwort ändern','accounts',['accName']],
  ['Alle Bereiche an- oder ausschalten','play',['allOn']],['Einstellungen von einem anderen Charakter kopieren','play',['copyFrom','from']],['Klassen-Preset laden','play',['usePreset']],['Einrichtung noch einmal starten','accounts',['wizAgain']],['Sprache','',['lang']],['Farben','',['theme']],['Ansicht: einfach oder erweitert','',['mode']]];
 function findable(){
   const list=[],names=Object.fromEntries(MENU.flatMap(m=>m[1])),cls=S.state?C().class:'',seen=new Set();
@@ -1091,12 +1108,12 @@ function head(){
   for(const[id,p]of Object.entries(PAGE_OF)){const m=document.getElementById('nav_'+id).lastChild,on=S.state&&me().settings[p.keys[0]];m.textContent=tr(S.state?on?'an':'aus':'');m.className=on?'on':''}
   const c=S.state&&C();
   const mine=myAccount(),busy=loading.size>0;
-  fill(who,[h('div',{className:'card mine'},c&&face(c),h('div',{className:'what'},h('b',{},c?c.name:'Kein Charakter'),c&&h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),c&&h('span',{},me().server),mine?badge(mine):h('span',{className:'state off'},h('i',{}),h('span',{},'Nicht angemeldet')),c&&h('span',{},'Stand '+when(S.saved)))),
+  fill(who,[h('div',{className:'card mine'},c&&face(c),h('div',{className:'what'},h('b',{},c?c.name:'Kein Charakter'),c&&h('span',{},`${CLASS[c.class]||c.class}, Level ${c.level}`),mine?badge(mine):h('span',{className:'state off'},h('i',{}),h('span',{},'Nicht angemeldet')))),
     h('div',{className:'tools'},isOut()?button('navIn','Anmelden',()=>go('accounts'),'go small'):[button('navFresh','Aktualisieren',fetchNow,'small',busy||S.running!=null),button('navOut','Abmelden',()=>logOut(mine),'small',busy)])]);
-  fill(bar,[h('span',{className:'dot '+(S.running!=null?'ok':'dim')},busy_()),pause_()&&h('span',{className:'dim'},`wartet bis ${clock(pause_())}`),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},gold(c.silver)),' Gold'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[])])}
+  fill(bar,[power(),h('span',{className:'dot '+(S.running!=null?'ok':'dim')},busy_()),pause_()&&h('span',{className:'dim'},`wartet bis ${clock(pause_())}`),h('span',{className:'grow'}),...(c?[h('span',{},h('b',{},gold(c.silver)),' Gold'),h('span',{},h('b',{},num(c.mushrooms)),' Pilze'),h('span',{className:'dim'},'Stand '+when(S.saved))]:[])])}
 function draw(){
   if(!PAGES[page])page='overview';
-  head();LIVE.clear();const c=S.state&&C();
+  head();view.classList.toggle('wide_',page==='overview');LIVE.clear();const c=S.state&&C();
   const top=view.scrollTop,focus=document.activeElement&&document.activeElement.id;
   view.replaceChildren(...[page==='overview'&&wizard()?setup():!c&&!FREE.includes(page)?S.config.accounts.length?[h('h2',{},isOut()?'Noch nicht angemeldet':'Noch kein Spielstand'),isOut()?[h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:[h('p',{},'Hole ihn einmal, dann füllen sich die Seiten.'),button('fresh','Spielstand holen',fetchNow,'go',S.running!=null||loading.size>0)],h('h3',{},'Letzte Meldungen'),live('log',()=>logBox(12))]:page==='overview'?accounts():[h('h2',{},'Noch nicht angemeldet'),h('p',{},'Melde dich unter Accounts an, dann erscheint hier dein Charakter.'),button('toLogin','Anmelden',()=>go('accounts'),'go')]:PAGES[page]()].flat(9).filter(Boolean));
   view.scrollTop=top;if(focus&&document.getElementById(focus))document.getElementById(focus).focus({preventScroll:true});

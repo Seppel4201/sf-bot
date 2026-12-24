@@ -6,10 +6,16 @@ The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md)
 
 **Deutsch**
 
+- Übersicht: alle Charaktere, laufende Events und Bereiche stehen jetzt dicht beieinander statt über sechs Bildschirme verteilt. Ein Klick auf den Namen öffnet den Charakter, darunter wechselst du zwischen „Bereiche“, „Heute und Werte“ und „Zuletzt passiert“
+- „Bot starten“ und „Bot stoppen“ stehen oben in der Leiste und sind auf jeder Seite da
+- Einstellungen stehen bei genug Platz in zwei Spalten, lange Reihenfolgen nebeneinander, Klassen-Presets sind nach Bereichen eingeklappt
 - Update: Der Neustart nach dem Einbauen klappt jetzt auch unter Windows. Bisher meldete die neue Version, eine andere sei noch offen, obwohl die alte schon beendet war
 
 **English**
 
+- Overview: all characters, running events and areas now sit close together instead of spreading over six screens. A click on the name opens the character, below it you switch between "Areas", "Today and stats" and "What happened last"
+- "Start bot" and "Stop bot" are in the bar at the top, on every page
+- Settings use two columns if there is room, long orders run side by side, class presets are folded by area
 - Update: the restart after an update now works on Windows too. Until now the new version said that another one was still open, although the old one had already ended
 
 ## 0.3.1
