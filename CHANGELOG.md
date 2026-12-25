@@ -2,6 +2,22 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+**Deutsch**
+
+- Rucksack: Der Bot hält jetzt Plätze frei, am Anfang fünf. Solange genug Platz ist, warten überflüssige Items auf Kessel, Toilette und Schmied, denn der Kessel zahlt doppelt so viel wie der Laden. Wird es eng, verkauft er sie. Reicht das nicht, gehen auch Tränke, die dein Charakter nicht trinkt, Steine, die schwächer sind als alle eingesetzten, und Items für Begleiter. Epische Items gehen nur, wenn du das auf der Seite „Ausrüstung“ ankreuzt
+- Für jeden Begleiter bleibt pro Platz nur noch das beste Item liegen
+- Hexentanz: Der Bot erkennt das Event und wirft dann jedes überflüssige Item in den Kessel, zuerst die ohne Sockel. Noch nicht im echten Spiel getestet
+- Die Seite „Ausrüstung“ zeigt zu jedem Item im Rucksack, warum es noch da ist, und die Warnung „Rucksack voll“ sagt, was drin liegt
+
+**English**
+
+- Backpack: the bot now keeps places free, five at first. While there is enough room, spare items wait for the cauldron, the toilet and the blacksmith, because the cauldron pays twice as much as the shop. When it gets tight, they are sold. If that is not enough, potions your character does not drink, gems that are weaker than all the ones in use and items for companions go too. Epic items only go if you tick that on the page "Gear"
+- Only the best item for each place of a companion is kept
+- Witches' Dance: the bot sees the event and then throws every spare item into the cauldron, those without a socket first. Not tested in the real game yet
+- The page "Gear" shows for each item in the backpack why it is still there, and the warning "Backpack full" says what is in it
+
 ## 0.4.0
 
 **Deutsch**

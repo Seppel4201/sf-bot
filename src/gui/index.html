@@ -297,12 +297,13 @@ function crowd(){
 // The step and the answer of the server are two lines of the log.
 const skip_=t=>{const i=t.indexOf(': Server responded');return i<0?be(t):be(t.slice(0,i))+' ('+be(t.slice(i+2))+')'};
 // In red what keeps a character from playing, in yellow a single step that is left out.
+const KEPT={epic:'Episch',with_gem:'Mit Stein im Sockel',companion:'Für Begleiter',upgrade:'Besser als das Getragene',potion:'Trank',gem:'Loser Stein',rule:'Immer geschützt',spare:'Kann weg',other:'Sonstiges'};
 function warn_(c){
   return((c||{}).blocked||[]).map(b=>h('p',{className:b.what==='skip'?'warn soft':'warn',title:b.what==='skip'?skip_(b.why):null,'data-key':'warn_'+b.what+(b.module||'')},{
     stuck:()=>['Hängt fest: ',be(b.why),'. ','↻ versucht es noch einmal.'],
     area:()=>[MOD[b.module]||b.module,' ','macht kurz Pause: ',be(b.why)],
     skip:()=>[MOD[b.module]||b.module,': ','ausgelassen: ',skip_(b.why)],
-    backpack:()=>['Rucksack voll: Dungeons und Quests mit Gegenstand fallen aus.',' ',b.sells?'Was noch drin ist, ist geschützt. Bitte schaffe Platz.':'Schaffe Platz oder schalte das Verkaufen ein.'],
+    backpack:()=>['Rucksack voll: Dungeons und Quests mit Gegenstand fallen aus.',' ',b.sells?'Was noch drin ist, ist geschützt. Schaffe Platz oder gib auf der Seite „Ausrüstung“ mehr frei.':'Schaffe Platz oder schalte das Verkaufen ein.',b.kept&&[' ','Drin ist: ',Object.entries(b.kept).map(([k,n],i)=>[i?', ':'',`${n} × `,h('span',{},KEPT[k])])]],
     mode:()=>[b.offers==='Quests'?'Im Spiel sind für heute Quests gewählt, hier sind sie aber aus.':'Im Spiel sind für heute Expeditionen gewählt, hier sind sie aber aus.']}[b.what]()))}
 // For a character that goes round in circles.
 const again_=(id,list,off,text)=>button('again_'+id,text||'↻',async()=>{const r=await send('reload',{characters:list.map(c=>c.id)});if(r){say(r.running?'Wird neu geladen, sobald der laufende Schritt fertig ist.':'Lädt den Spielstand neu …');setTimeout(()=>load(true),3000)}},text?'small':'icon',off,text?null:`${list[0].name} neu laden`);
@@ -572,6 +573,9 @@ silver_reserve:['Gold-Reserve (fester Betrag)','Bleibt auch liegen. Es gilt imme
 items:['Rucksack verwalten','Schalter für Anlegen, Verkaufen und Trinken','bool'],
 equip_items:['Bessere Items anlegen','','bool'],
 sell_items:['Schlechtere Items verkaufen','Getragene Items und solche mit legendärem Stein verkauft der Bot nie','bool'],
+bag_free:['So viele Plätze frei halten','Sind es weniger, macht der Bot Platz. In einem kleinen Rucksack reicht die Hälfte.','int',{min:1,max:20}],
+bag_stock:['Items für Kessel, Toilette und Schmied aufheben','Solange genug Platz ist. Der Kessel zahlt doppelt so viel wie der Laden.','bool'],
+bag_release:['Was darf weg, wenn es eng wird?','Erst gehen die überflüssigen Items. Reicht das nicht, geht das Angekreuzte, in dieser Reihenfolge. Legendäre Items und Steine, der Trank des ewigen Lebens und bessere Items bleiben immer.','set',{potions:'Tränke, die dein Charakter nicht trinkt',gems:'Steine, die schwächer sind als alle eingesetzten',companions:'Items für Begleiter',epics:'Epische Items, wenn du dort schon ein episches trägst'}],
 protect_legendary:['Legendäre Items schützen','','bool'],protect_enchanted:['Verzauberte Items schützen','','bool'],
 protect_epics:['Epische Items schützen','Nie verkaufen, opfern oder in den Kessel werfen','bool'],protect_gems:['Items mit Edelstein schützen','Dasselbe für jedes Item, in dem ein Stein steckt. Kann den Rucksack füllen.','bool'],
 item_constitution:['Wert von Ausdauer','Im Vergleich zu einem Punkt Hauptattribut','pct',PCT],item_luck:['Wert von Glück','','pct',PCT],item_armor:['Wert von Rüstung','Schützt nur bis zu einer Grenze deiner Klasse: Magier 10 %, Krieger 50 %, viele andere 20 bis 25 %','pct',PCT],
@@ -674,6 +678,7 @@ guild_portal:['Gildenportal','Ein Kampf am Tag, ab Level 99','bool'],
 guild_hydra:['Hydra','Nur mit freiem Kampf','bool'],
 witch:['Hexe','Ab Level 66','bool'],
 witch_cauldron:['Kessel füllen','Nur mit Items, die der Bot sonst verkaufen würde','bool'],
+witch_dance:['Beim Hexentanz alles in den Kessel','Solange das Event läuft, nimmt die Hexe jedes Item. Zuerst gehen die ohne Sockel. Die mit Sockel gehen erst, wenn der Platz knapp wird.','bool'],
 witch_enchant:['Items verzaubern','Kostet Gold, die Reserve bleibt','bool'],
 witch_epic_only:['Nur epische und legendäre verzaubern','Beim Wechsel des Items geht die Verzauberung verloren','bool'],
 witch_max_price:['Höchstpreis pro Zauber (Gold)','0 heißt ohne Limit','gold'],
@@ -748,7 +753,7 @@ dungeons:{title:'Dungeons',area:'Dungeons',keys:['dungeons','dungeons_light','du
 tower:{title:'Turm',area:'Dungeons',keys:['tower','tower_min_chance']},
 portal:{title:'Portal',area:'Dungeons',keys:['portal']},
 stats:{title:'Werte und Training',area:'Training',keys:['training','#Verteilung','train_main','train_constitution','train_luck','~train_side1','~train_side2',...SILVER,'#Grenzen','~train_luck_crit','~train_max_price','~train_constitution_min','~train_main_max','~train_constitution_max','~train_luck_max']},
-gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','~keep_for_gain','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_over_enchant','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_block','~item_side1','~item_side2']},
+gear:{title:'Ausrüstung',area:'Items',keys:['items','equip_items','sell_items','#Platz im Rucksack','bag_free','bag_stock','bag_release','#Nie verkaufen oder opfern','protect_epics','protect_legendary','protect_gems','~protect_enchanted','~never_sell','~keep_for','~keep_for_gain','#Anlegen','~equip_min_gain','~equip_over_gem','~equip_over_enchant','~equip_skip','#Was zählt wie viel? Das Hauptattribut zählt 100 %.','~item_constitution','~item_luck','~item_armor','~item_damage','~item_block','~item_side1','~item_side2']},
 shop:{title:'Laden',area:'Shop',keys:['buy_items','buy_gear','buy_potions','shop_weapon','shop_magic','#Preis und Nutzen','buy_min_gain','buy_max_share','~buy_max_price',...SILVER]},
 potions:{title:'Tränke',area:'Items',keys:['drink_potions','buy_potions','#Welche Sorten?','potions']},
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
@@ -762,7 +767,7 @@ fortress:{title:'Festung',area:'Fortress',keys:['fortress','fortress_collect','f
 underworld:{title:'Unterwelt',area:'Underworld',keys:['underworld','~underworld_collect_pct','underworld_thirst','underworld_thirst_hours','underworld_lure','~underworld_lures','~underworld_lure_below','#Gebäude','underworld_build','underworld_order','~underworld_max','underworld_save','~underworld_keep_souls','#Einheiten','underworld_units','~underworld_unit_order',...SILVER]},
 pets:{title:'Haustiere',area:'Pets',keys:['pets','pets_explore','pets_min_chance','pets_arena','#Füttern','pets_feed','pets_focus','~pets_fruits','~pets_feed_to','~pets_order']},
 guild:{title:'Gilde',area:'Guild',keys:['guild','guild_defence','guild_attack','guild_portal','guild_hydra']},
-witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_enchant','witch_epic_only','~witch_enchants','~witch_max_price',...SILVER]},
+witch:{title:'Hexe',area:'Witch',keys:['witch','witch_cauldron','witch_dance','witch_enchant','witch_epic_only','~witch_enchants','~witch_max_price',...SILVER]},
 toilet:{title:'Arkane Toilette',area:'Toilet',keys:['toilet','toilet_drop','toilet_flush']},
 idle:{title:'Arena-Manager',area:'Idle',keys:['idle','idle_strategy','~idle_upgrades','#Opfern','idle_sacrifice','idle_sacrifice_rule','idle_sacrifice_pct','~idle_sacrifice_runes','~idle_sacrifice_hours']}};
 const PLAY=['goal','events_first','order','autoplay','#Spielzeit','~play_from','~play_to','~play_days','~max_steps'];
@@ -1052,7 +1057,7 @@ overview:()=>[loginResult&&resultBox(),live('all',()=>[control(),opened()])],
 log:()=>[h('h2',{},'Protokoll'),h('p',{className:'dim'},'Neueste Zeile oben, höchstens 600 Zeilen aus logs/bot.log.'),S.characters.length>1&&h('label',{className:'row'},h('span',{},'Zeigen'),h('select',{id:'logOf',onchange:e=>{only_=e.target.value;refresh()}},[['','Alle Charaktere'],...S.characters.map(c=>[c.id,label(c)])].map(([v,t])=>h('option',{value:v,selected:v===only_},t)))),live('log',()=>logBox(600))],
 settings,accounts,play,presets,mushrooms,
 stats:controlPage('stats',()=>{const c=C(),p=S.profile;return[table(['Attribut','#Grundwert','#Bonus','#Gekauft','#Nächster Punkt'],Object.keys(c.attribute_basis).map(a=>[a===p.main?[tr(ATTR[a]),' ','(Hauptattribut)'].map(x=>h('span',{},x)):ATTR[a],num(c.attribute_basis[a]),num(c.attribute_additions[a]),num(c.attribute_times_bought[a]),gold(p.costs[a])+' Gold']))]}),
-gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),table(['Item','Werte','Qualität','#Wert'],C().inventory.backpack.filter(Boolean).map(i=>[itemName(i),stats(i),rarity(i),gold(i.price)]),'Der Rucksack ist leer.')]),
+gear:controlPage('gear',()=>[table(['Platz','Item','Werte','Qualität'],Object.entries(C().equipment).map(([s,i])=>[SLOT[s],i?itemName(i):'leer',i?stats(i):'–',i?rarity(i):'–'])),h('h3',{},'Rucksack'),h('p',{className:'dim'},`${C().inventory.backpack.filter(i=>!i).length} von ${C().inventory.backpack.length} Plätzen frei`),table(['Item','Werte','Qualität','Warum noch da?','#Wert'],C().inventory.backpack.filter(Boolean).map((i,n)=>[itemName(i),stats(i),rarity(i),KEPT[(S.bag||[])[n]]||'–',gold(i.price)]),'Der Rucksack ist leer.')]),
 gems:controlPage('gems',()=>{const legend=[...loose().map(i=>typ(i)[1]),...Object.values(C().equipment).filter(i=>i&&i.gem_slot&&i.gem_slot.Filled).map(i=>i.gem_slot.Filled)].filter(g=>g.typ==='Legendary').length;return[facts([['Legendäre Steine',num(legend)],['Im Rucksack',num(loose().length)]]),
  h('h3',{},'Sockel'),table(['Platz','Item','Stein'],gemRows()),h('h3',{},'Steine im Rucksack'),table(['Stein'],loose().map(i=>[itemName(i)]),'Keine Steine im Rucksack.'),
  h('p',{className:'dim'},'Legendäre Steine zählen wie Hauptattribut plus Ausdauer. Items mit legendärem Stein verkauft der Bot nie.')]}),
@@ -1076,7 +1081,7 @@ fortress:controlPage('fortress',()=>{const f=S.state.fortress;return f?[facts([[
 underworld:controlPage('underworld',()=>{const u=S.state.underworld;return u?[facts([['Seelen',`${num(u.souls_current)} / ${num(u.souls_limit)}`],['Im Bau',u.upgrade_building?UNDER[u.upgrade_building]:'–'],['Heute angelockt',num(u.lured_today)]]),table(['Gebäude','#Stufe'],Object.entries(u.buildings).map(([k,x])=>[UNDER[k],num(x.level)])),table(['Einheit','#Anzahl','#Stufe'],Object.entries(u.units).map(([k,x])=>[ARMY[k],num(x.count),num(x.level)]))]:h('p',{},'Noch gesperrt.')}),
 pets:controlPage('pets',()=>{const p=S.state.pets;return p?[facts([['Tiere gesammelt',num(p.total_collected)],['Nächste Erkundung',when(p.next_free_exploration)]]),table(['Element','#Früchte','#Tiere','#Höchste Stufe'],Object.entries(p.habitats).map(([k,x])=>[ELEM[k],num(x.fruits),num(x.pets.filter(y=>y.level).length),num(Math.max(...x.pets.map(y=>y.level)))]))]:h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 75.')}),
 guild:controlPage('guild',()=>{const g=S.state.guild;return g?facts([['Gilde',g.name],['Mitglieder',num(g.members.length)],['Verteidigung',when(g.defending&&g.defending.date)],['Angriff',when(g.attacking&&g.attacking.date)]]):h('p',{},'Der Charakter ist in keiner Gilde.')}),
-witch:controlPage('witch',()=>{const w=S.state.witch;return w?facts([['Kessel',num(w.progress)+' %'],['Gesucht',w.required_item?SLOT[w.required_item]:'–'],['Preis pro Zauber',gold(w.enchantment_price)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 66.')}),
+witch:controlPage('witch',()=>{const w=S.state.witch;return w?facts([['Kessel',num(w.progress)+' %'],['Gesucht',S.dance?'Alles':w.required_item?SLOT[w.required_item]:'–'],['Hexentanz bis',S.dance?when(S.dance):'–'],['Preis pro Zauber',gold(w.enchantment_price)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 66.')}),
 toilet:controlPage('toilet',()=>{const x=S.state.tavern.toilet;return x&&x.aura?facts([['Aura',num(x.aura)],['Mana',`${num(x.mana_currently)} / ${num(x.mana_total)}`],['Opfer heute übrig',num(x.sacrifices_left)]]):h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 100.')}),
 idle:controlPage('idle',()=>{const i=S.state.idle_game,link=(t,u)=>h('a',{href:u,target:'_blank',rel:'noreferrer'},t);return[
  i?[facts([['Runen',big(i.current_runes)],['Runen beim Opfern',big(i.sacrifice_runes)],['Schon geopfert',num(i.resets)]]),table(['Gebäude','#Stufe','#Nächster Meilenstein'],Object.entries(i.buildings).map(([k,x])=>[name_(k),num(x.level),num(milestone(x.level))]))]:h('p',{},'Noch gesperrt. Laut Playa-FAQ ab Level 105.'),

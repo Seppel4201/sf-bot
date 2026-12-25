@@ -437,6 +437,11 @@ async fn status(Query(q): Query<HashMap<String, String>>) -> Answer {
         let events = bot::events::running(&k.gs, Local::now()).into_iter();
         let events = events.map(|(m, end)| json!({"module": format!("{m:?}"), "end": end}));
         out["events"] = events.collect();
+        let bag = k.gs.character.inventory.iter().filter_map(|(_, i)| i);
+        out["bag"] = bag
+            .map(|i| bot::items::why_kept(&k.gs, i, &cfg.play))
+            .collect();
+        out["dance"] = json!(bot::witch::dance(&k.gs, Local::now()));
         out["reserve"] = json!(today.reserve(&cfg.play));
         out["today"] = json!(today);
         out["profile"] = profile(&k.gs);
@@ -601,7 +606,14 @@ fn blockers(gs: &GameState, play: &Settings, today: &Today) -> Vec<Value> {
     // Loot is lost then, so the bot leaves out what drops some.
     let loot = play.quests || play.expeditions || play.dungeons || play.tower;
     if loot && gs.character.inventory.free_slot().is_none() {
-        out.push(json!({"what": "backpack", "sells": play.items && play.sell_items}));
+        let mut kept = std::collections::BTreeMap::<_, u32>::new();
+        for item in gs.character.inventory.iter().filter_map(|(_, i)| i) {
+            *kept
+                .entry(bot::items::why_kept(gs, item, play))
+                .or_default() += 1;
+        }
+        let sells = play.items && play.sell_items;
+        out.push(json!({"what": "backpack", "sells": sells, "kept": kept}));
     }
     // The game offers only one of the two, and the choice holds for the day.
     let t = &gs.tavern;
@@ -1513,7 +1525,10 @@ mod tests {
             *place = item.clone();
         }
         assert_eq!(what(&gs, &play, &today), ["backpack"]);
-        assert_eq!(blockers(&gs, &play, &today)[0]["sells"], true);
+        let places = gs.character.inventory.backpack.len();
+        let full = &blockers(&gs, &play, &today)[0];
+        assert_eq!(full["sells"], true);
+        assert_eq!(full["kept"], json!({"spare": places}));
         // The bot makes room by itself before anything else that needs it.
         let cfg = Config {
             play: play.clone(),

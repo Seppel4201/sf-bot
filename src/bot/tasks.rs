@@ -117,6 +117,15 @@ fn need(gs: &GameState, typ: TaskType) -> Option<Need> {
     })
 }
 
+/// So many places are needed to take the gear off for an open task.
+pub fn room(gs: &GameState, play: &Settings, now: DateTime<Local>) -> usize {
+    if !play.tasks || !play.tasks_gear {
+        return 0;
+    }
+    let bare = |t: &Task| need(gs, t.typ).map_or(0, |n| n.bare.len());
+    open(gs, play, now).iter().map(bare).max().unwrap_or(0)
+}
+
 fn is_free_to_attack(gs: &GameState, mem: &Memory, play: &Settings, need: &Need, i: usize) -> bool {
     let (c, p) = (&gs.character, &gs.hall_of_fames.players[i]);
     let ours = gs.guild.as_ref().map(|g| g.name.as_str());

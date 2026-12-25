@@ -55,6 +55,20 @@ impl Loot {
     const ALL: [Loot; 4] = [Loot::LegendaryGem, Loot::Mushrooms, Loot::Egg, Loot::Goal];
 }
 
+/// Protected things that go when the backpack gets full, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Release {
+    /// Potions this character does not drink, except eternal life.
+    Potions,
+    /// Ordinary gems that are no better than all the worn ones.
+    Gems,
+    /// What was kept for the companions.
+    Companions,
+    /// Epics, if the character wears an epic or legendary item there.
+    Epics,
+}
+
 /// Quests and expeditions share the thirst for adventure. The game has its own
 /// setting for it, which can only change before any thirst is used that day.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -551,6 +565,11 @@ pub struct Settings {
     pub items: bool,
     pub equip_items: bool,
     pub sell_items: bool,
+    /// So many places stay free. With fewer the backpack counts as nearly full.
+    pub bag_free: u8,
+    /// Until then spare items wait for the cauldron, the toilet and the blacksmith.
+    pub bag_stock: bool,
+    pub bag_release: Vec<Release>,
     pub buy_gear: bool,
     pub buy_potions: bool,
     pub drink_potions: bool,
@@ -739,6 +758,8 @@ pub struct Settings {
     pub guild_hydra: bool,
     pub witch: bool,
     pub witch_cauldron: bool,
+    /// Throw in every kind of item while the Witches' Dance runs.
+    pub witch_dance: bool,
     pub witch_enchant: bool,
     pub witch_epic_only: bool,
     /// 0 = no limit.
@@ -967,6 +988,9 @@ impl Default for Settings {
             items: true,
             equip_items: true,
             sell_items: true,
+            bag_free: 5,
+            bag_stock: true,
+            bag_release: vec![Release::Potions, Release::Gems, Release::Companions],
             buy_gear: true,
             buy_potions: true,
             drink_potions: true,
@@ -1097,6 +1121,7 @@ impl Default for Settings {
             guild_hydra: true,
             witch: true,
             witch_cauldron: true,
+            witch_dance: true,
             witch_enchant: true,
             witch_epic_only: true,
             witch_max_price: 0,
@@ -1203,6 +1228,10 @@ impl Settings {
         ensure!(
             self.dungeon_pause_from < self.dungeon_pause_to,
             "the dungeon pause must end after it starts"
+        );
+        ensure!(
+            (1..=20).contains(&self.bag_free),
+            "the free places in the backpack must be 1-20"
         );
         ensure!(self.arena_fights <= 100, "arena fights must be 0-100");
         ensure!(self.tasks_fights <= 50, "fights for tasks must be 0-50");
@@ -1747,6 +1776,8 @@ pub mod tests {
             r#"{"pets_fruits": 0}"#,
             r#"{"buy_max_share": 0}"#,
             r#"{"never_sell": ["Pocket"]}"#,
+            r#"{"bag_free": 0}"#,
+            r#"{"bag_release": ["legendary"]}"#,
             r#"{"dungeon_order": ["tower"]}"#,
             r#"{"potions": {"main": {"drink_from": "huge"}}}"#,
             r#"{"potions": {"luck": {"stock": 11}}}"#,

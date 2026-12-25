@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use sf_api::{
     command::{BlacksmithAction, Command, RollDicePrice, TimeSkip},
     gamestate::{
-        items::{GemSlot, ItemType, PlayerItemPosition},
+        items::{GemSlot, Item, ItemType, PlayerItemPosition},
         tavern::CurrentAction,
         GameState,
     },
@@ -378,16 +378,16 @@ pub fn decide(
     }
     match module {
         Module::Rewards => rewards::decide(gs, cfg, mem, now),
-        Module::Items => items::decide(gs, &cfg.play, now),
+        Module::Items => items::decide(gs, &cfg.play, mem, now),
         Module::Shop => shop::decide(gs, cfg, now),
         Module::Training => training::decide(gs, cfg),
-        Module::Gems => gems::decide(gs, cfg, mem),
+        Module::Gems => gems::decide(gs, cfg, mem, now),
         Module::Mount => mount::decide(gs, cfg, mem, now),
         Module::Arena => arena::decide(gs, cfg, mem, now),
         Module::Dungeons => dungeons::decide(gs, cfg, mem, now),
         Module::Tavern => tavern::decide(gs, cfg, mem, now),
-        Module::Witch => witch::decide(gs, cfg, mem),
-        Module::Toilet => witch::toilet(gs, cfg, mem),
+        Module::Witch => witch::decide(gs, cfg, mem, now),
+        Module::Toilet => witch::toilet(gs, cfg, mem, now),
         Module::Hellevator => events::hellevator(gs, cfg, mem, now),
         Module::WorldBoss => events::world_boss(gs, cfg, mem, now),
         Module::Legendary => legendary::decide(gs, cfg, mem, now),
@@ -612,15 +612,17 @@ pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
             .any(|(p, i)| PlayerItemPosition::from(p) == *to && i.is_none()),
         // An item that is not in the backpack is worn, so it stays.
         C::SellShop { item_pos, .. } => find(*item_pos)
-            .is_some_and(|i| items::is_junk(gs, i, play) || items::is_spare_potion(c, i, play)),
-        C::ToiletDrop { item_pos } | C::WitchDropCauldron { item_pos } => {
-            find(*item_pos).is_some_and(|i| items::is_junk(gs, i, play))
-        }
+            .is_some_and(|i| items::may_go(gs, i, play) || items::is_spare_potion(c, i, play)),
+        C::ToiletDrop { item_pos } | C::WitchDropCauldron { item_pos } => find(*item_pos)
+            .is_some_and(|i| i.typ.equipment_slot().is_some() && items::may_go(gs, i, play)),
         C::Blacksmith {
             item_pos,
             action: BlacksmithAction::Dismantle,
             ..
-        } => play.dismantle_items && find(*item_pos).is_some_and(|i| items::is_junk(gs, i, play)),
+        } => {
+            let ok = |i: &Item| i.typ.equipment_slot().is_some() && items::may_go(gs, i, play);
+            play.dismantle_items && find(*item_pos).is_some_and(ok)
+        }
         C::Blacksmith {
             item_pos,
             action: BlacksmithAction::GemExtract | BlacksmithAction::GemExtractWithMushrooms,
