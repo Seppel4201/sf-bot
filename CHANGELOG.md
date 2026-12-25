@@ -2,7 +2,7 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
-## Unreleased
+## 0.4.1
 
 **Deutsch**
 
