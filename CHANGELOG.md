@@ -2,6 +2,20 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+**Deutsch**
+
+- Neue Seite „Tagesaufgaben“: Der Bot erledigt offene Tages- und Event-Aufgaben, die bisher liegen blieben. Er gewinnt Kämpfe in der Ehrenhalle, auch mit bloßen Händen, ohne Brustpanzer, ohne Epics oder ganz ohne Ausrüstung, gegen eine bestimmte Klasse oder gegen höher Platzierte. Danach legt er alles sofort wieder an. Außerdem steigert er verlangte Attribute, kauft im Laden, würfelt gratis und wählt Quests im verlangten Gebiet. Noch nicht im echten Spiel getestet
+- Aufgaben am Glücksrad: erst der Gratis-Dreh, dann Glücksmünzen. Ob und wie viele Pilze der Bot für Aufgaben ausgeben darf, wählst du auf der Seite. Am Anfang sind es keine
+- Die Seite zeigt zu jeder Aufgabe, wer sie erledigt: der Bot, ein anderer Bereich oder nur du selbst
+
+**English**
+
+- New page "Daily tasks": the bot does open daily and event tasks that nobody did so far. It wins fights in the Hall of Fame, also with bare hands, without a chest plate, without epics or without any gear, against a certain class or against higher ranked players. Everything goes back on right after the fight. It also raises the attributes a task asks for, buys in the shop, throws the free dice and picks quests in the right place. Not tested in the real game yet
+- Tasks at the wheel: first the free spin, then lucky coins. You choose on the page if the bot may spend mushrooms on tasks, and how many. At first it is none
+- The page shows who does each task: the bot, another area or only you
+
 ## 0.3.2
 
 **Deutsch**

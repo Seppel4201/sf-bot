@@ -352,11 +352,17 @@ async fn run_one(cfg: &Config, limits: Limits, s: &mut Player, account: &str) ->
     // Ctrl-C ends the run cleanly, so the state below still gets saved.
     let result = tokio::select! {
         r = bot::runner::run(s, cfg, limits) => r,
-        _ = tokio::signal::ctrl_c() => {
+        () = async {
+            let _ = tokio::signal::ctrl_c().await;
+            bot::runner::dress_all().await;
+        } => {
             bot::runner::log("Stopped with Ctrl-C");
             Ok(())
         }
-        () = gui::stop_requested() => {
+        () = async {
+            gui::stop_requested().await;
+            bot::runner::dress_all().await;
+        } => {
             bot::runner::log("Stopped from the GUI");
             Ok(())
         }

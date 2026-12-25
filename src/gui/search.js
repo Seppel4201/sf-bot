@@ -31,6 +31,7 @@ const SAME=[
 ['farben','colors','theme','dunkel','dark mode','hell','light mode'],
 ['ansicht','view','einfach','simple','erweitert','advanced','experte','expert'],
 ['protokoll','log','logs','verlauf','history'],
+['tagesaufgaben','aufgaben','aufgabe','missionen','mission','missions','tasks','daily tasks','daily missions','daily quests','quests am tag'],
 ['belohnungen','rewards','kalender','calendar','truhen','chests','täglich','daily'],
 ['weltboss','world boss','katapult','catapult'],
 ['hellevator','höllenangriff','hell attack','aufzug'],

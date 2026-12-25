@@ -16,6 +16,7 @@ pub mod runner;
 pub mod runs;
 pub mod scrapbook;
 pub mod shop;
+pub mod tasks;
 pub mod tavern;
 pub mod training;
 pub mod underworld;
@@ -32,7 +33,7 @@ use crate::{
 use chrono::{DateTime, Duration, Local, Timelike};
 use serde::{Deserialize, Serialize};
 use sf_api::{
-    command::{BlacksmithAction, Command, TimeSkip},
+    command::{BlacksmithAction, Command, RollDicePrice, TimeSkip},
     gamestate::{
         items::{GemSlot, ItemType, PlayerItemPosition},
         tavern::CurrentAction,
@@ -60,6 +61,8 @@ pub enum Module {
     Guild,
     Fortress,
     Underworld,
+    /// Before the arena, because both share the free fight.
+    Tasks,
     Shop,
     Training,
     Arena,
@@ -71,7 +74,7 @@ pub enum Module {
     Scrapbook,
 }
 impl Module {
-    pub const ALL: [Module; 20] = [
+    pub const ALL: [Module; 21] = [
         Module::Rewards,
         Module::Gems,
         Module::Witch,
@@ -85,6 +88,7 @@ impl Module {
         Module::Guild,
         Module::Fortress,
         Module::Underworld,
+        Module::Tasks,
         Module::Shop,
         Module::Training,
         Module::Arena,
@@ -179,6 +183,11 @@ pub struct Memory {
     /// Chosen by hand in the GUI.
     pub target: Option<String>,
     pub lure: Lure,
+    /// For the fight for a task: pages and players looked at since the last one.
+    pub task_pages: Vec<usize>,
+    pub task_looks: HashSet<String>,
+    /// The bot is about to stop, so everything taken off goes back on right away.
+    pub hurry: bool,
     /// Arena manager purchases.
     pub idle_buys: Vec<DateTime<Local>>,
     /// The last time an area was refreshed.
@@ -220,9 +229,18 @@ impl Memory {
             self.viewed.clear();
             self.hunted.clear();
         }
+        if module == Module::Tasks {
+            self.task_pages.clear();
+            self.task_looks.clear();
+        }
     }
     pub fn rests(&self, module: Module, now: DateTime<Local>) -> bool {
         self.rest.get(&module).is_some_and(|(t, _)| *t > now)
+    }
+
+    /// Something is off for a fight and can go back on.
+    pub fn undressed(&self, now: DateTime<Local>) -> bool {
+        !self.today.undressed.is_empty() && !self.rests(Module::Tasks, now)
     }
 
     /// Trouble never ends an area for the day. It rests and gets another try.
@@ -318,6 +336,10 @@ pub fn decide(
     mem: &Memory,
     now: DateTime<Local>,
 ) -> Decision {
+    // Nobody stays undressed because of a break or a switch.
+    if module == Module::Tasks && mem.undressed(now) {
+        return tasks::decide(gs, cfg, mem, now);
+    }
     if mem.disabled.contains(&module) {
         return nothing("switched off for this run");
     }
@@ -345,6 +367,7 @@ pub fn decide(
         Module::Guild => play.guild,
         Module::Fortress => play.fortress,
         Module::Underworld => play.underworld,
+        Module::Tasks => play.tasks,
         Module::Idle => play.idle,
         Module::Scrapbook => play.scrapbook && play.scrapbook_crawl,
         // These have one switch per part.
@@ -372,6 +395,7 @@ pub fn decide(
         Module::Guild => guild::decide(gs, cfg, mem, now),
         Module::Fortress => fortress::decide(gs, cfg, mem, now),
         Module::Underworld => underworld::decide(gs, cfg, mem, now),
+        Module::Tasks => tasks::decide(gs, cfg, mem, now),
         Module::Idle => idle::decide(gs, cfg, mem, now),
         Module::Scrapbook => scrapbook::decide(gs, cfg, mem, now),
     }
@@ -417,6 +441,12 @@ pub fn next_action_with(
     now: DateTime<Local>,
     mut idle: impl FnMut(Module, String, bool),
 ) -> (Option<Module>, Decision) {
+    if mem.undressed(now) {
+        let d = decide(Module::Tasks, gs, cfg, mem, now);
+        if matches!(d, Decision::Do(_)) {
+            return (Some(Module::Tasks), d);
+        }
+    }
     let mut wait: Option<(Module, DateTime<Local>, String)> = None;
     for module in order(gs, cfg, now) {
         match decide(module, gs, cfg, mem, now) {
@@ -512,6 +542,15 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         | C::WorldBossCollectBattleRewards
         | C::WorldBossBuyCatapult { .. }
         | C::WorldBossProjectileBuy { .. } => true,
+        // Only off the body and into the backpack.
+        C::PlayerItemMove { from, to, .. } => {
+            use sf_api::gamestate::items::PlayerItemPlace as P;
+            cfg.play.tasks
+                && cfg.play.tasks_gear
+                && from.place == P::Equipment
+                && matches!(to.place, P::MainInventory | P::ExtendedInventory)
+        }
+        C::RollDice { payment, .. } => *payment == RollDicePrice::Free,
         C::FortressBuildFinish { mushrooms, .. }
         | C::FortressGemStoneSearchFinish { mushrooms }
         | C::UnderworldUpgradeStart { mushrooms, .. }
@@ -538,7 +577,9 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::ExpeditionSkipWait { typ } => *typ == TimeSkip::Glass,
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
-        C::Custom { .. } => wheel::is_free(cmd) || legendary::is_gem(cmd),
+        C::Custom { .. } => {
+            wheel::is_free(cmd) || *cmd == wheel::coin_spin() || legendary::is_gem(cmd)
+        }
         // The other two actions cost mushrooms.
         C::Blacksmith { action, .. } => matches!(
             action,
@@ -564,6 +605,11 @@ pub fn spares_items(cmd: &Command, gs: &GameState, play: &Settings) -> bool {
             .and_then(|(_, i)| i)
     };
     match cmd {
+        // Never onto another item.
+        C::PlayerItemMove { to, .. } => c
+            .inventory
+            .iter()
+            .any(|(p, i)| PlayerItemPosition::from(p) == *to && i.is_none()),
         // An item that is not in the backpack is worn, so it stays.
         C::SellShop { item_pos, .. } => find(*item_pos)
             .is_some_and(|i| items::is_junk(gs, i, play) || items::is_spare_potion(c, i, play)),
@@ -619,7 +665,11 @@ pub mod tests {
         Config {
             sleep_from_hour: 0,
             sleep_to_hour: 0,
-            play: Settings::all_on(),
+            // The saved state has open tasks, they would come before most areas.
+            play: Settings {
+                tasks: false,
+                ..Settings::all_on()
+            },
             ..Config::default()
         }
     }
@@ -688,6 +738,10 @@ pub mod tests {
                     .as_ref()
                     .unwrap()
                     .command_ident(),
+            },
+            Command::RollDice {
+                payment: RollDicePrice::Mushrooms,
+                dices: [sf_api::command::DiceType::ReRoll; 5],
             },
             Command::GambleSilver { amount: 1 },
             Command::GambleMushrooms { amount: 1 },
@@ -861,7 +915,7 @@ pub mod tests {
     fn every_area_can_be_switched_off_and_sorted() {
         let (gs, mem, now) = (state(), Memory::default(), Local::now());
         let mut cfg = cfg();
-        cfg.play.order.rotate_left(13);
+        cfg.play.order.rotate_left(14);
         assert_eq!(cfg.play.order[0], Module::Shop);
         let first = next_action(&gs, &cfg, &mem, now).0;
         assert_ne!(first, Some(Module::Mount));
@@ -889,6 +943,7 @@ pub mod tests {
             "fortress",
             "underworld",
             "idle",
+            "tasks",
         ] {
             let off = serde_json::Map::from_iter([(key.to_string(), false.into())]);
             cfg.play = cfg.play.with(&off).unwrap();

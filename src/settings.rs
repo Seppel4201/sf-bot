@@ -498,6 +498,17 @@ pub struct Settings {
     pub reward_event: bool,
     /// Deliveries in the mailbox, like coupons.
     pub reward_mail: bool,
+    /// Daily and event tasks: does what no other area would do.
+    pub tasks: bool,
+    pub tasks_daily: bool,
+    pub tasks_event: bool,
+    /// Take weapon or armor off for a fight and put them on again.
+    pub tasks_gear: bool,
+    pub tasks_min_chance: u8,
+    /// Extra fights a day.
+    pub tasks_fights: u8,
+    /// Most gold for one task, in percent of what lies above the reserve.
+    pub tasks_spend_pct: u8,
     pub quests: bool,
     pub expeditions: bool,
     /// Best first.
@@ -772,8 +783,9 @@ pub struct Settings {
 }
 
 /// The main switches. "Everything on" in the GUI means these.
-pub const AREAS: [&str; 25] = [
+pub const AREAS: [&str; 26] = [
     "rewards",
+    "tasks",
     "quests",
     "expeditions",
     "guard",
@@ -801,7 +813,8 @@ pub const AREAS: [&str; 25] = [
 ];
 /// Did not run in the real game yet, or only a small part of it did. Only a
 /// badge in the GUI.
-pub const EXPERIMENTAL: [&str; 15] = [
+pub const EXPERIMENTAL: [&str; 16] = [
+    "tasks",
     "quests",
     "guard",
     "scrapbook",
@@ -919,6 +932,13 @@ impl Default for Settings {
             reward_daily: true,
             reward_event: true,
             reward_mail: true,
+            tasks: true,
+            tasks_daily: true,
+            tasks_event: true,
+            tasks_gear: true,
+            tasks_min_chance: 80,
+            tasks_fights: 20,
+            tasks_spend_pct: 10,
             quests: true,
             expeditions: true,
             expedition_loot: Loot::ALL.to_vec(),
@@ -1147,6 +1167,8 @@ impl Settings {
         ensure!(
             [
                 self.arena_min_chance,
+                self.tasks_min_chance,
+                self.tasks_spend_pct,
                 self.dungeon_min_chance,
                 self.scrapbook_min_chance,
                 self.tower_min_chance,
@@ -1183,6 +1205,7 @@ impl Settings {
             "the dungeon pause must end after it starts"
         );
         ensure!(self.arena_fights <= 100, "arena fights must be 0-100");
+        ensure!(self.tasks_fights <= 50, "fights for tasks must be 0-50");
         ensure!(
             self.scrapbook_fights <= 100,
             "fights for the scrapbook must be 0-100"

@@ -5,9 +5,11 @@ use super::timer_done;
 use chrono::{DateTime, Local};
 use sf_api::command::Command;
 
-/// 2 would be lucky coins.
 const FREE: &str = "4";
 const PAID: &str = "1";
+const COINS: &str = "2";
+/// Official FAQ, article 104.
+pub const COINS_PER_TURN: u32 = 10;
 const ENTER: &str = "WheelOfFortuneEnter";
 const SPIN: &str = "WheelOfFortuneSpin";
 /// Official FAQ: turns per day on one wheel.
@@ -42,6 +44,14 @@ pub fn paid_spin() -> Command {
     Command::Custom {
         cmd_name: SPIN.into(),
         arguments: vec!["0".into(), PAID.into()],
+    }
+}
+
+/// The basic wheel for lucky coins.
+pub fn coin_spin() -> Command {
+    Command::Custom {
+        cmd_name: SPIN.into(),
+        arguments: vec!["0".into(), COINS.into()],
     }
 }
 

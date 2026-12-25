@@ -155,7 +155,11 @@ pub async fn run(only: &[String], limits: Limits) -> Result<()> {
             runner::log("Time limit reached");
             Ok(())
         }
-        why = stopped() => {
+        why = async {
+            let why = stopped().await;
+            runner::dress_all().await;
+            why
+        } => {
             runner::log(why);
             Ok(())
         }

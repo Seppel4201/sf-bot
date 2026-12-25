@@ -1,6 +1,6 @@
 //! Quests, expeditions and the city guard.
 use super::{
-    act, arena, gold, is_day_off, is_night, night_left, nothing, Decision, Memory, Module,
+    act, arena, gold, is_day_off, is_night, night_left, nothing, tasks, Decision, Memory, Module,
 };
 use crate::{
     config::Config,
@@ -15,7 +15,7 @@ use sf_api::{
         rewards::{Reward, RewardType},
         tavern::{
             AvailableExpedition, AvailableTasks, CurrentAction, Expedition, ExpeditionEncounter,
-            ExpeditionStage, ExpeditionThing, Quest,
+            ExpeditionStage, ExpeditionThing, Location, Quest,
         },
         GameState,
     },
@@ -320,6 +320,7 @@ pub fn best_quest(
     thirst: u32,
     free_slot: bool,
     play: &Settings,
+    places: &[Location],
 ) -> Option<usize> {
     let rule = play.quest_rule;
     let goal = match rule {
@@ -337,6 +338,12 @@ pub fn best_quest(
             q.base_length > 0 && q.base_length <= thirst && (q.item.is_none() || free_slot)
         })
         .collect();
+    if possible
+        .iter()
+        .any(|i| places.contains(&quests[*i].location_id))
+    {
+        possible.retain(|i| places.contains(&quests[*i].location_id));
+    }
     if play.quest_items && possible.iter().any(|i| quests[*i].item.is_some()) {
         possible.retain(|i| quests[*i].item.is_some());
     }
@@ -433,7 +440,8 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
             }
         }
         AvailableTasks::Quests(quests) => {
-            if let Some(quest_pos) = best_quest(quests, thirst, free_slot, &cfg.play) {
+            let places = tasks::places(gs, &cfg.play, now);
+            if let Some(quest_pos) = best_quest(quests, thirst, free_slot, &cfg.play, &places) {
                 let q = &quests[quest_pos];
                 return act(
                     format!(
@@ -463,7 +471,12 @@ fn idle(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Dec
     if !cfg.play.may_guard(now.hour()) {
         return nothing("no city guard at this hour");
     }
-    // Working blocks the arena, so finish the XP fights first.
+    // Working blocks the arena, so finish the fights for tasks and XP first.
+    if cfg.play.tasks && !mem.rests(Module::Tasks, now) {
+        if let Decision::WaitUntil(t, why) = tasks::decide(gs, cfg, mem, now) {
+            return Decision::WaitUntil(t, why);
+        }
+    }
     let arena_rests = mem.disabled.contains(&Module::Arena) || mem.rests(Module::Arena, now);
     if cfg.play.arena && !arena_rests {
         match arena::decide(gs, cfg, mem, now) {
@@ -526,7 +539,7 @@ mod tests {
                 goal,
                 ..Settings::default()
             };
-            best_quest(&q, thirst, free_slot, &play)
+            best_quest(&q, thirst, free_slot, &play, &[])
         };
         assert_eq!(best(6000, true, QuestRule::Goal, Xp), Some(1));
         assert_eq!(best(6000, true, QuestRule::Goal, Gold), Some(2));
@@ -834,7 +847,7 @@ mod tests {
                 quest_items,
                 ..Settings::default()
             };
-            best_quest(&q, 6000, free_slot, &play)
+            best_quest(&q, 6000, free_slot, &play, &[])
         };
         assert_eq!(
             (pick(80, false, true), pick(20, false, true)),

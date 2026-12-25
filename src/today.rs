@@ -5,7 +5,11 @@ use chrono::{DateTime, Duration, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use sf_api::{
     command::{Command, TimeSkip},
-    gamestate::{character::Character, GameState},
+    gamestate::{
+        character::Character,
+        items::{EquipmentSlot, Item, PlayerItemPosition},
+        GameState,
+    },
 };
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -29,6 +33,8 @@ pub struct Today {
     pub idle_reset: Option<DateTime<Local>>,
     /// When the bot last emptied the academy and the time machine. Not only for today.
     pub collected: BTreeMap<String, DateTime<Local>>,
+    /// What is off for a fight and has to go back on. Not only for today.
+    pub undressed: Vec<Undressed>,
     /// The last fight in a dungeon. Not only for today.
     pub dungeon: Option<Fought>,
     /// Areas that pause after trouble, and why. The GUI shows them.
@@ -38,6 +44,34 @@ pub struct Today {
 pub const STUCK: &str = "stuck";
 /// In `blocked`, before the area: only one step of it is left out.
 pub const SKIPPED: &str = "skip ";
+
+/// An item the bot took off itself.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Undressed {
+    pub slot: EquipmentSlot,
+    /// The identification for the server.
+    pub item: String,
+}
+impl Undressed {
+    pub fn new(slot: EquipmentSlot, item: &Item) -> Self {
+        let item = item.command_ident().to_string();
+        Self { slot, item }
+    }
+    /// The item in the backpack, wherever it is by now.
+    pub fn find<'a>(&self, gs: &'a GameState) -> Option<(PlayerItemPosition, &'a Item)> {
+        // The price behind type and model may be another one in the backpack.
+        let kind = |s: &str| s.split('/').take(2).collect::<Vec<_>>().join("/");
+        let all = || {
+            let bag = gs.character.inventory.iter();
+            bag.filter_map(|(pos, i)| Some((pos.into(), i?)))
+                .map(|(pos, i): (_, &Item)| (pos, i, i.command_ident().to_string()))
+        };
+        let found = all().find(|(.., id)| *id == self.item);
+        found
+            .or_else(|| all().find(|(.., id)| kind(id) == kind(&self.item)))
+            .map(|(pos, i, _)| (pos, i))
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct Fought {
@@ -50,6 +84,10 @@ pub struct Fought {
 pub const ARENA: &str = "arena";
 pub const MOUNT: &str = "mount";
 pub const GLASS: &str = "glass";
+/// Fights for tasks, throws of the dice and items taken off.
+pub const TASK_FIGHT: &str = "task fight";
+pub const DICE: &str = "dice";
+pub const MOVES: &str = "undress";
 pub const HELL: &str = "hell attack";
 pub const ACADEMY: &str = "academy";
 pub const TIME_MACHINE: &str = "time machine";
@@ -67,11 +105,20 @@ impl Today {
                 date,
                 idle_reset: self.idle_reset,
                 collected: std::mem::take(&mut self.collected),
+                undressed: std::mem::take(&mut self.undressed),
                 dungeon: self.dungeon.take(),
                 ..Self::default()
             };
         }
         self.silver_peak = self.silver_peak.max(gs.character.silver);
+        self.settle(gs);
+    }
+
+    /// Forgets what is worn again, or what the user put away.
+    pub fn settle(&mut self, gs: &GameState) {
+        let worn = &gs.character.equipment.0;
+        self.undressed
+            .retain(|u| worn[u.slot].is_none() && u.find(gs).is_some());
     }
 
     /// Counts what a step changed.
@@ -101,6 +148,8 @@ impl Today {
         let what = match cmd {
             C::Fight { .. } => ARENA,
             C::BuyMount { .. } => MOUNT,
+            C::RollDice { .. } => DICE,
+            C::PlayerItemMove { .. } => MOVES,
             C::HellevatorJoinHellAttack { .. } => HELL,
             C::FinishQuest {
                 skip: Some(TimeSkip::Glass),
