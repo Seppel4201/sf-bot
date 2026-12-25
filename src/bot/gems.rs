@@ -1,12 +1,13 @@
 //! Puts gems from the backpack into empty sockets and lets the blacksmith save
 //! precious ones. Filled sockets are never touched, a new gem destroys the old
 //! one (official FAQ, article 31). The blacksmith part is not live-tested.
-use super::{act, items, nothing, Decision, Memory};
+use super::{act, items, nothing, witch, Decision, Memory};
 use crate::{
     config::Config,
     profiles::profile,
     settings::{GemWish, Settings},
 };
+use chrono::{DateTime, Local};
 use sf_api::{
     command::{AttributeType, BlacksmithAction, Command},
     gamestate::{
@@ -49,7 +50,21 @@ pub fn holds_precious_gem(item: &Item) -> bool {
     )
 }
 
-fn blacksmith(gs: &GameState, play: &Settings, gem_waits: bool) -> Option<Decision> {
+/// The blacksmith takes apart some items a day.
+pub fn can_dismantle(gs: &GameState, play: &Settings) -> bool {
+    play.gems
+        && play.dismantle_items
+        && gs.character.level >= BLACKSMITH_LEVEL
+        && gs.blacksmith.is_some()
+}
+
+fn blacksmith(
+    gs: &GameState,
+    play: &Settings,
+    mem: &Memory,
+    gem_waits: bool,
+    now: DateTime<Local>,
+) -> Option<Decision> {
     let c = &gs.character;
     let smith = gs.blacksmith.as_ref()?;
     // Every action costs metal and splinters. The server does not tell how much.
@@ -57,7 +72,10 @@ fn blacksmith(gs: &GameState, play: &Settings, gem_waits: bool) -> Option<Decisi
         return None;
     }
     if play.dismantle_items && smith.dismantle_left > 0 {
-        if let Some((item_pos, item)) = items::junk(gs, play).into_iter().next() {
+        if let Some((item_pos, item)) = items::spare_gear(gs, play)
+            .into_iter()
+            .find(|(_, i)| !witch::dances_with(gs, play, mem, i, now))
+        {
             return Some(act(
                 format!("Dismantle {:?}", item.typ),
                 Command::Blacksmith {
@@ -127,7 +145,7 @@ fn extract_for_mushrooms(gs: &GameState, cfg: &Config, mem: &Memory) -> Option<D
     })
 }
 
-pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
+pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> Decision {
     let play = &cfg.play;
     let c = &gs.character;
     let loose: Vec<_> = c
@@ -143,7 +161,7 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory) -> Decision {
         .filter(|(value, ..)| *value > 0.0)
         .collect();
     let best = loose.iter().max_by(|a, b| a.0.total_cmp(&b.0));
-    if let Some(d) = blacksmith(gs, play, best.is_some()) {
+    if let Some(d) = blacksmith(gs, play, mem, best.is_some(), now) {
         // Without enough metal the server refuses, and mushrooms can help.
         match d {
             Decision::Do(a) if mem.refused(&a.command) => {}
@@ -229,6 +247,7 @@ mod tests {
                 ..Config::default()
             },
             &Memory::default(),
+            Local::now(),
         )
     }
 
@@ -273,7 +292,7 @@ mod tests {
         weak.gem_slot = Some(GemSlot::Filled(gem(GemType::Legendary, 1)));
         gs.character.inventory.backpack[0] = Some(weak);
         assert!(matches!(
-            items::decide(&gs, &Default::default(), chrono::Local::now()),
+            items::decide(&gs, &Default::default(), &Memory::default(), Local::now()),
             Decision::Nothing(_)
         ));
     }

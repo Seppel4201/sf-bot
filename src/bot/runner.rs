@@ -522,6 +522,7 @@ fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), Str
         }
         C::SellShop { .. } => new.backpack < old.backpack && new.silver > old.silver,
         C::UsePotion { .. }
+        | C::WitchDropCauldron { .. }
         | C::Blacksmith {
             action: BlacksmithAction::Dismantle,
             ..
