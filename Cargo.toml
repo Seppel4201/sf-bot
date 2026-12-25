@@ -1,6 +1,6 @@
 [package]
 name = "sf-bot"
-version = "0.3.2"
+version = "0.4.0"
 edition = "2021"
 description = "Shakes & Fidget bot on top of sf-api"
 license = "MIT"

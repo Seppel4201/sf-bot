@@ -1,7 +1,7 @@
 //! The daily and event tasks. Most of them get done by the other areas anyway.
 //! This does what those never would: fights in the Hall of Fame, also without
-//! weapon or armor, points of a certain attribute, purchases and dice. Not
-//! live-tested.
+//! weapon or armor, points of a certain attribute, purchases and dice. Live
+//! so far: the free spin, a purchase and one win with bare hands.
 use super::{
     act, arena, blocks_fights, gold, nothing, timer_done, training, wheel, Decision, Memory,
 };
@@ -13,6 +13,7 @@ use crate::{
 use chrono::{DateTime, Local};
 use sf_api::{
     command::{AttributeType, Command, DiceType, RollDicePrice, ShopType, TimeSkip},
+    gamestate::dungeons::{DungeonProgress, LightDungeon},
     gamestate::{
         character::Class,
         items::{EquipmentSlot, Item, PlayerItemPosition},
@@ -361,7 +362,11 @@ fn buy(
 /// The dice to throw now: everything first, then keep the most frequent kind.
 fn dice(gs: &GameState, mem: &Memory, now: DateTime<Local>) -> Option<Decision> {
     let game = &gs.tavern.dice_game;
-    if mem.today.times(today::DICE) >= DICE {
+    // The game opens with the pets and the tower (FAQ 16). Until then the
+    // server answers "cannot roll yet".
+    let tower = gs.dungeons.light[LightDungeon::Tower] != DungeonProgress::Locked;
+    let opened = gs.pets.is_some() && tower;
+    if !opened || mem.today.times(today::DICE) >= DICE {
         return None;
     }
     let throw = |dices, text: &str| {
@@ -806,6 +811,12 @@ pub mod tests {
         gs.tavern.dice_game.remaining = 20;
         gs.tavern.dice_game.next_free = None;
         gs.tavern.dice_game.current_dice = vec![ReRoll; 5];
+        gs.dungeons.light[LightDungeon::Tower] = DungeonProgress::Locked;
+        assert_eq!(command(&gs, &cfg, &mem), None);
+        gs.dungeons.light[LightDungeon::Tower] = DungeonProgress::Open { finished: 0 };
+        gs.pets = None;
+        assert_eq!(command(&gs, &cfg, &mem), None);
+        gs.pets = Some(Default::default());
         assert_eq!(command(&gs, &cfg, &mem), roll([ReRoll; 5]));
         gs.tavern.dice_game.next_free = Some(Local::now() + Duration::minutes(5));
         assert_eq!(command(&gs, &cfg, &mem), None);
