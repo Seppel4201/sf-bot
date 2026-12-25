@@ -125,7 +125,7 @@ const ATTR={Strength:'Stärke',Dexterity:'Geschicklichkeit',Intelligence:'Intell
 const CLASS={Warrior:'Krieger',Mage:'Magier',Scout:'Kundschafter',Assassin:'Assassine',BattleMage:'Kampfmagier',Berserker:'Berserker',DemonHunter:'Dämonenjäger',Druid:'Druide',Bard:'Barde',Necromancer:'Nekromant',Paladin:'Paladin',PlagueDoctor:'Pestdoktor',BloodWeaver:'Blood Weaver'};
 const SLOT={Hat:'Kopf',BreastPlate:'Brust',Gloves:'Hände',FootWear:'Füße',Amulet:'Amulett',Belt:'Gürtel',Ring:'Ring',Talisman:'Talisman',Weapon:'Waffe',Shield:'Schild'};
 const MOUNT={Cow:'Kuh',Horse:'Pferd',Tiger:'Tiger',Dragon:'Drache'};
-const MOD={Rewards:'Belohnungen',Items:'Rucksack',Gems:'Edelsteine',Mount:'Reittier',Shop:'Laden',Training:'Training',Arena:'Arena',Dungeons:'Dungeons',Tavern:'Taverne',Witch:'Hexe',Toilet:'Arkane Toilette',Hellevator:'Hellevator',WorldBoss:'Weltboss',Legendary:'Legendary Dungeon',Pets:'Haustiere',Guild:'Gilde',Fortress:'Festung',Underworld:'Unterwelt',Idle:'Arena-Manager',Scrapbook:'Sammelalbum'};
+const MOD={Rewards:'Belohnungen',Items:'Rucksack',Gems:'Edelsteine',Mount:'Reittier',Shop:'Laden',Training:'Training',Arena:'Arena',Dungeons:'Dungeons',Tavern:'Taverne',Witch:'Hexe',Toilet:'Arkane Toilette',Hellevator:'Hellevator',WorldBoss:'Weltboss',Legendary:'Legendary Dungeon',Pets:'Haustiere',Guild:'Gilde',Fortress:'Festung',Underworld:'Unterwelt',Idle:'Arena-Manager',Scrapbook:'Sammelalbum',Tasks:'Tagesaufgaben'};
 const FORT={Fortress:'Festung',LaborersQuarters:'Arbeiterquartier',WoodcuttersHut:'Holzfällerhütte',Quarry:'Steinbruch',GemMine:'Edelsteinmine',Academy:'Akademie',ArcheryGuild:'Bogenschützengilde',Barracks:'Kaserne',MagesTower:'Magierturm',Treasury:'Schatzkammer',Smithy:'Schmiede',Wall:'Mauer'};
 const UNDER={HeartOfDarkness:'Herz der Finsternis',Gate:'Tor der Unterwelt',GoldPit:'Goldgrube',SoulExtractor:'Seelenextraktor',GoblinPit:'Goblingrube',TortureChamber:'Folterkammer',GladiatorTrainer:'Gladiatorentrainer',TrollBlock:'Trollblock',Adventuromatic:'Zeitmaschine',Keeper:'Hüter'};
 const ELEM={Shadow:'Schatten',Light:'Licht',Earth:'Erde',Fire:'Feuer',Water:'Wasser'};
@@ -508,6 +508,7 @@ const FEATURES=[
 ['Reittier','ja','Kuh, Pferd, Tiger oder Drache. Reicht es nicht, das nächstkleinere. Tiger und Drache noch nicht live getestet.'],
 ['Dungeons und Portal','ja','Ab 30 % simulierter Chance. Beide live getestet.'],
 ['Belohnungen','ja','Kalender, Adventskalender, Gratis-Dreh, Aufgabentruhen, Postfach, Freischaltungen. Truhe, Glücksrad, Postfach und Freischaltung live getestet.'],
+['Tagesaufgaben','teil','Kämpft in der Ehrenhalle, auch ohne Waffe oder Rüstung, trainiert, kauft und würfelt für offene Aufgaben. Nicht live getestet.'],
 ['Edelsteine, auch legendäre','teil','Erkennt, bewertet und setzt sie in leere Sockel. Items mit legendärem Stein werden nie verkauft. Nicht live getestet.'],
 ['Legendary Dungeon','teil','Ab Level 50. Wählt Türen, kämpft, flieht bei wenig Leben, nimmt Beute. Führt Statistik über jedes Leben und kann danach entscheiden. 20 Schritte live gespielt, Etagen 1 bis 5.'],
 ['Schmied: Zerlegen, Steine ausbauen, Sockel','teil','Ab Level 90. Zerlegen live getestet, der Rest nicht.'],
@@ -626,6 +627,12 @@ dungeon_pause_from:['Pause ab Level','','int',{min:1,max:1000}],dungeon_pause_to
 tower:['Turm','Teilt sich den freien Kampf mit den Dungeons','bool'],tower_min_chance:['Kämpfen ab Siegchance','','pct',PCT],
 portal:['Portal','Ein freier Kampf am Tag','bool'],
 rewards:['Belohnungen abholen','','bool'],reward_unlocks:['Neue Bereiche freischalten','','bool'],reward_mail:['Lieferungen im Postfach','Nimmt Gutscheine und Geschenke an. Nachrichten löscht oder beantwortet der Bot nie.','bool'],reward_calendar:['Kalender und Adventskalender','','bool'],reward_wheel:['Gratis-Dreh am Glücksrad','Nur der kostenlose','bool'],reward_daily:['Truhen der Tagesaufgaben','','bool'],reward_event:['Truhen der Event-Aufgaben','','bool'],
+tasks:['Tagesaufgaben erledigen','Macht, was die anderen Bereiche nicht von selbst tun. Hört auf, sobald die Punkte für alle Truhen reichen.','bool'],
+tasks_daily:['Tägliche Aufgaben','','bool'],tasks_event:['Event-Aufgaben','','bool'],
+tasks_gear:['Ausrüstung für Kämpfe ablegen','Nur gegen die Letzten der Ehrenhalle, wenn der Sieg sicher ist. Für Siege mit bloßen Händen, ohne Brustpanzer, ohne Epics oder ganz ohne Ausrüstung. Legt direkt nach dem Kampf alles wieder an und braucht so lange Platz im Rucksack.','bool'],
+tasks_min_chance:['Kämpfen ab Siegchance','Ohne Waffe oder Rüstung kämpft der Bot immer erst ab 99 %','pct',PCT],
+tasks_fights:['Extra-Kämpfe am Tag','Teilen sich den freien Kampf alle 10 Minuten mit der Arena','int',{min:0,max:50}],
+tasks_spend_pct:['Gold pro Aufgabe','Höchstens dieser Anteil vom Gold über der Reserve, für Attributpunkte und Käufe','pct',PCT],
 fortress:['Festung','Sammeln, bauen und Einheiten ausbilden. Greift nie andere Festungen an. Ab Level 25.','bool'],
 fortress_collect:['Rohstoffe und Erfahrung einsammeln','','bool'],
 fortress_academy_hours:['Akademie alle … Stunden abholen','Früher, wenn sie voll ist. 0 heißt: nach Füllstand wie die Rohstoffe.','int',{min:0,max:24}],fortress_collect_pct:['Einsammeln ab Füllstand','','pct',{min:1,max:100}],
@@ -710,6 +717,7 @@ const N=(t,d,max=100)=>[t,d,'int',{min:0,max}];
 const MUSH={
 per_day:N('Budget am Tag','So viele Pilze darf der Bot an einem Tag höchstens ausgeben, alles zusammen außer Reittieren. 0 heißt: keinen einzigen.',1000),
 keep:N('Nie unter','So viele Pilze bleiben immer übrig',1e6),
+task_mushrooms:N('Für Tagesaufgaben','Höchstens so viele Pilze am Tag für Aufgaben, die nur damit gehen: Bier, neue Ware, Quest überspringen, Glücksrad ohne Glücksmünzen. Zählt nicht zum Budget am Tag. 0 heißt: keinen einzigen.'),
 beer:N('Bier','1 Pilz. Bringt neue Abenteuerlust, wenn sie verbraucht ist.'),
 quest_skips:N('Quest sofort beenden','1 Pilz. Nur, wenn keine Sanduhr hilft.'),
 expedition_skips:N('Expedition: Wartezeit überspringen','1 Pilz. Nur, wenn keine Sanduhr hilft.'),
@@ -746,6 +754,7 @@ potions:{title:'Tränke',area:'Items',keys:['drink_potions','buy_potions','#Welc
 gems:{title:'Edelsteine und Schmied',area:'Gems',keys:['gems','extract_gems','add_sockets','dismantle_items','~gem_weapon','~gem_rest']},
 mount:{title:'Reittier',area:'Mount',keys:['mount','~mount_renew_hours'],extra:['mount_best']},
 rewards:{title:'Belohnungen',area:'Rewards',keys:['rewards','reward_unlocks','reward_calendar','reward_wheel','reward_daily','reward_event','reward_mail']},
+tasks:{title:'Tagesaufgaben',area:'Tasks',keys:['tasks','tasks_daily','tasks_event','#Kämpfe','tasks_gear','tasks_min_chance','tasks_fights','#Gold','tasks_spend_pct']},
 legendary:{title:'Legendary Dungeon',area:'Legendary',keys:['legendary','legendary_style','legendary_min_hp']},
 hellevator:{title:'Hellevator',area:'Hellevator',keys:['hellevator','hellevator_rewards','~hellevator_reserve','#Höllenangriff','hell_attack','hell_attack_plain','~hell_attack_fixed','#Leckereien','hellevator_treats','~hellevator_treat_price','~hellevator_treat_types']},
 worldboss:{title:'Weltboss',area:'WorldBoss',keys:['world_boss','world_boss_catapult','world_boss_upgrades','world_boss_ammo','~world_boss_reserve']},
@@ -847,25 +856,58 @@ const unsaved=()=>h('span',{id:'unsaved',className:'bad',hidden:!dirty},'Noch ni
 const text_=v=>JSON.stringify(v,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1)):x);
 const diff=(now,old)=>Object.fromEntries(Object.entries(now).filter(([k,v])=>text_(v)!==text_(old[k])));
 // Mushrooms can be bought with real money, so they get a page and a question of their own.
-const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts','life_potions']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']]];
+const MUSH_PARTS=[['Grenzen',['per_day','keep']],['Tagesaufgaben',['task_mushrooms']],['Wie oft am Tag?',['beer','quest_skips','expedition_skips','arena_skips','dungeon_skips','pet_skips','hydra_skips','hellevator_fights','wheel_spins','shop_refreshes','gem_extracts','life_potions']],['Bauten und Mine sofort beenden',['fortress_finishes','gem_mine_finishes','underworld_finishes','finish_max']]];
 // Asks once more before the bot may spend more than until now.
 async function allow(forms){
   if(!forms.every(f=>f.ok()))return;
   const c=me(),now=c.mushrooms_paid,next={...now,...Object.assign({},...forms.map(f=>f.read()))},out=diff(next,now);
   if(!Object.keys(out).length){dirty=false;draw();return say('Nichts geändert.')}
-  const more=next.per_day>0&&Object.entries(out).some(([k,v])=>k==='keep'?v<now.keep:v>now[k]);
-  if(more&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(next.per_day)} Pilze am Tag ausgeben, bis nur noch ${num(next.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
+  const most=next.per_day+next.task_mushrooms,more=most>0&&Object.entries(out).some(([k,v])=>k==='keep'?v<now.keep:v>now[k]);
+  if(more&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(most)} Pilze am Tag ausgeben, bis nur noch ${num(next.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
   saved('mushrooms',{id:c.id,changes:out},'Gespeichert.')}
 function mushrooms(){
   const c=me(),now=c.mushrooms_paid,t=S.today,parts=MUSH_PARTS.map(([n,keys])=>[n,form(keys,now,false,MUSH)]);
   return[h('h2',{},'Pilze'),h('p',{className:'dim'},'Gilt nur für '+c.name+'. Steht in keinem Preset und wird nie kopiert.'),live_(),
-   facts([['Pilze',num(C().mushrooms)],['Heute vom Bot ausgegeben',`${num(t.mushrooms_spent)} von ${num(now.per_day)}`]]),
-   h('p',{className:'note'},h('b',{},now.per_day?'Der Bot darf Pilze ausgeben. ':'Der Bot gibt hier keine Pilze aus. '),'Dafür braucht es immer beides: ein Budget am Tag und eine Zahl bei der Aktion. Fehlen mehr Pilze als eingeplant, hört der Bot sofort auf.'),
+   facts([['Pilze',num(C().mushrooms)],['Heute vom Bot ausgegeben',`${num(t.mushrooms_spent)} von ${num(now.per_day+now.task_mushrooms)}`]]),
+   h('p',{className:'note'},h('b',{},now.per_day+now.task_mushrooms?'Der Bot darf Pilze ausgeben. ':'Der Bot gibt hier keine Pilze aus. '),'Dafür braucht es immer beides: ein Budget am Tag und eine Zahl bei der Aktion. Fehlen mehr Pilze als eingeplant, hört der Bot sofort auf.'),
    h('p',{className:'dim'},'Reittiere zählen hier nicht mit. Tiger und Drache wählst du auf der Seite „Reittier“, nur „Nie unter“ gilt auch dort.'),
    h('p',{className:'note'},h('b',{},'Experimentell: '),'Keine dieser Aktionen lief bisher im echten Spiel. Die Preise für Bier, Arena, Laden, Glücksrad, Edelstein und Hellevator stehen in der Playa-FAQ, die anderen sind angenommen.'),
    h('div',{className:'mushbox'},parts.map(([n,f])=>[h('h3',{},n),grid_(f.rows)])),
-   h('div',{className:'tools save'},button('save','Speichern',()=>allow(parts.map(x=>x[1])),'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0}},'Gespeichert.'),'',!now.per_day),unsaved())]}
+   h('div',{className:'tools save'},button('save','Speichern',()=>allow(parts.map(x=>x[1])),'go'),button('mushOff','Keine Pilze ausgeben',()=>saved('mushrooms',{id:c.id,changes:{per_day:0,task_mushrooms:0}},'Gespeichert.'),'',!(now.per_day+now.task_mushrooms)),unsaved())]}
 // A page with switch, settings, buttons and below that what is going on.
+// May the bot pay for tasks? A click is enough, more than before asks once.
+function taskMushrooms(){
+  const c=me(),now=c.mushrooms_paid.task_mushrooms,set=async n=>{
+    if(n>now&&!await ask(`Der Bot darf mit ${c.name} dann bis zu ${num(n)} Pilze am Tag für Aufgaben ausgeben, bis nur noch ${num(c.mushrooms_paid.keep)} übrig sind. Ausgegebene Pilze kommen nicht zurück. Wirklich erlauben?`))return;
+    saved('mushrooms',{id:c.id,changes:{task_mushrooms:n}},'Gespeichert.')};
+  return[h('h3',{},'Pilze für Aufgaben'),h('p',{className:'dim'},'Manche Aufgaben gehen nur mit Pilzen, zum Beispiel Bier trinken. Ohne Freigabe lässt der Bot sie liegen. So viele darf er am Tag dafür ausgeben:'),
+   h('div',{className:'tools'},[...new Set([0,1,3,5,10,now])].sort((a,b)=>a-b).map(n=>button('taskMush'+n,n?num(n):'Keine Pilze',()=>set(n),n===now?'go':'',n===now)))]}
+// Which area does a task. The rest is up to the user, or happens along the way.
+const DOES={arena:['WinFightsInArena','GainHonorInArena','GainXpFromArenaFights'],dungeons:['FightInDungeons','DefeatMonstersLightDungeon'],portal:['EnterDemonPortal'],guild:['FightGuildHydra','FightGuildPortal','GuildReadyFight'],
+pets:['FeedPets','FeedPetType','FightOtherPets','FightInPetHabitat','WinFightsPlayerPet'],gems:['BlacksmithDismantle','GainArcaneFromDismantle','GainMetalFromDismantle'],toilet:['ThrowItemInToilet'],witch:['ThrowItemInCauldron'],
+underworld:['LureHeroesIntoUnderworld','ConsumeThirstFromUnderworld','CollectGoldFromPit','ClaimSoulsFromExtractor','GainXpFromAdventuromatic'],fortress:['FindGemInFortress','CollectWood','CollectStone','GainXpFromAcademy'],
+idle:['UpgradeArenaManager','UpgradeArenaManagerBuilding'],guard:['EarnMoneyCityGuard','CityGuardHours'],quests:['TravelTo','GainXpFromQuests'],expeditions:['GainHonorExpeditions','EarnMoneyFromExpeditions','FindFruitsOnExpedition'],
+items:['EarnMoneySellingItems'],mount:['LeaseMount'],rewards:['OpenAdventCalendar'],hellevator:['FightHellevator','DefeatHellevatorFloors','SpendCardsHellevator','BuyHellevatorTreats'],legendary:['EnterLegendaryDungeon','FightMonsterInLegendaryDungeon','OpenLegendaryDungeonCrateChests','GainLegendaryFromLegendaryDungeon']};
+const BARE=['WinFightsBareHands','WinFightsNoChestplate','WinFightsNoGear','WinFightsNoEpicsLegendaries'];
+const OWN=[...BARE,'WinFightsInHoF','WinFightsBackToBack','WinFightsAgainst','FightHigherRankedPlayer','GainHonorInHoF','Upgrade','UpgradeAnyAttribute','BuyWeaponInWeaponsShop','BuyFromShop','PlayGameOfDice'];
+const ALONG=['ConsumeThirstForAdventure','GainSilver','GainXP','GainEpic','GainSilverFromFightsInHoF','EarnMoneyFromHoFFights','SpendGoldInShop','SpendGoldOnUpgrades'];
+function does_(typ,on){
+  if(OWN.includes(typ))return on.tasks&&(on.tasks_gear||!BARE.includes(typ))?'Der Bot macht das':'Ausgeschaltet';
+  if(['DrinkBeer','RequestNewGoods','SkipQuest'].includes(typ))return on.tasks&&me().mushrooms_paid.task_mushrooms?'Der Bot macht das, für Pilze':'Geht nur mit Pilzen';
+  if(typ==='SpinWheelOfFortune')return on.tasks?me().mushrooms_paid.task_mushrooms?'Gratis, dann Glücksmünzen, dann Pilze':'Gratis, dann Glücksmünzen':'Ausgeschaltet';
+  if(ALONG.includes(typ))return'Läuft nebenbei mit';
+  const key=Object.keys(DOES).find(k=>DOES[k].includes(typ));
+  if(!key)return'Nur von Hand';
+  const name=PAGE_OF[key==='items'?'gear':key].title;
+  return[name,!on[key]&&[' ','(aus)']]}
+function tasks_(){
+  const all=S.state.specials.tasks,on=me().settings,now=Date.now(),runs=all.event.start&&Date.parse(all.event.start)<=now&&Date.parse(all.event.end)>now;
+  const part=(title,list)=>{
+    const points=list.tasks.filter(t=>t.current>=t.target).reduce((n,t)=>n+t.point_reward,0),most=Math.max(...list.rewards.map(r=>r.required_points));
+    return[h('h3',{},title),h('p',{className:'dim'},`${num(points)} / ${num(most)} `,'Punkte'),table(['Aufgabe','#Fortschritt','#Punkte','Wer macht das?'],list.tasks.map(t=>{
+      const[typ,what]=typeof t.typ==='string'?[t.typ]:Object.entries(t.typ)[0];
+      return[name_(typ)+(what==null?'':': '+name_(String(what))),`${num(Math.min(t.current,t.target))} / ${num(t.target)}`,t.point_reward,h('span',{},t.current>=t.target?'Erledigt':does_(typ,on))]}))]};
+  return[taskMushrooms(),part('Tägliche Aufgaben',all.daily),runs&&part('Event-Aufgaben',all.event)]}
 const controlPage=(id,info,top)=>()=>{
   const p=PAGE_OF[id],c=me(),f=form(p.keys,c.settings,false,FIELD,c.class);
   return[h('div',{className:'head'},h('h2',{},p.title,untested(p.keys[0])),live_()),live('hand',()=>byHand(p.area,p.keys[0]==='scrapbook'?c.settings.arena&&c.settings.scrapbook:c.settings[p.keys[0]])),untested(p.keys[0])&&h('p',{className:'note'},h('b',{},'Experimentell: '),'Lief noch nicht oder nur teilweise im echten Spiel. Scheitert hier ein Schritt, spielt der Bot die anderen Bereiche weiter.'),top?[f.rows[0],live('top',top),grid_(f.rows.slice(1))]:grid_(f.rows),
@@ -1025,7 +1067,8 @@ dungeons:controlPage('dungeons',()=>[facts([['Nächster freier Kampf',when(S.sta
 tower:controlPage('tower',()=>{const t=S.state.dungeons.light.Tower;return h('p',{},!t||t==='Locked'?'Noch gesperrt. Laut Playa-FAQ ab Level 125, nach den Dungeons 1 bis 9.':t==='Finished'?'Geschafft.':`${num(t.Open.finished)} Etagen geschafft`)}),
 portal:controlPage('portal',()=>{const p=S.state.dungeons.portal;return p?facts([['Besiegte Gegner',num(p.finished)],['Kampf heute',p.finished>=50?'alle 50 Gegner besiegt':p.can_fight?'frei':'schon genutzt']]):h('p',{},'Noch gesperrt.')}),
 shop:controlPage('shop',()=>Object.entries(S.state.shops).map(([k,s])=>[h('h3',{},k==='Weapon'?'Waffenladen':'Zauberladen'),table(['Angebot','Werte','#Gold','#Pilze'],s.items.map(i=>[itemName(i),stats(i),gold(i.price),num(i.mushroom_price)]))])),
-rewards:controlPage('rewards',()=>{const s=S.state.specials,d=s.tasks.daily;return[facts([['Kalender wieder ab',when(s.calendar.next_possible)],['Glücksmünzen',num(s.wheel.lucky_coins)]]),h('h3',{},'Tagestruhen'),table(['Truhe','#Punkte nötig','Status'],d.rewards.map((r,i)=>[i+1,r.required_points,r.opened?'geöffnet':'zu'])),h('h3',{},'Tagesaufgaben'),table(['Aufgabe','#Fortschritt','#Punkte'],d.tasks.map(t=>[(typeof t.typ==='string'?[t.typ]:Object.entries(t.typ)[0]).map(x=>name_(String(x))).join(': '),`${num(t.current)} / ${num(t.target)}`,t.point_reward]))]}),
+rewards:controlPage('rewards',()=>{const s=S.state.specials,d=s.tasks.daily;return[facts([['Kalender wieder ab',when(s.calendar.next_possible)],['Glücksmünzen',num(s.wheel.lucky_coins)]]),h('h3',{},'Tagestruhen'),table(['Truhe','#Punkte nötig','Status'],d.rewards.map((r,i)=>[i+1,r.required_points,r.opened?'geöffnet':'zu']))]}),
+tasks:controlPage('tasks',tasks_),
 legendary:controlPage('legendary',()=>{const l=S.state.legendary_dungeon;return[facts([['Thema',l.theme?name_(l.theme):'–'],['Neue Läufe bis',when(l.end)],['Schließt',when(l.close)]]),l.active?facts([['Leben',`${num(l.active.current_hp)} / ${num(l.active.max_hp)}`],['Etage',num(l.active.current_floor)],['Schlüssel',num(l.active.keys)]]):h('p',{className:'dim'},'Kein Lauf aktiv.')]}),
 hellevator:controlPage('hellevator',()=>{const e=S.state.hellevator,a=e.active;return[h('p',{},e.start?`Event seit ${when(e.start)}, bis ${when(e.end)}.`:'Das Event läuft gerade nicht.'),a&&facts([['Etage',num(a.current_floor)],['Schlüsselkarten',num(a.key_cards)],['Punkte',num(a.points)],['Nächste Karte',when(a.next_card_generated)],['Beste Etage',num(a.own_best_floor)]]),a&&a.guild_raid_floors.length>0&&[h('h3',{},'Höllenangriff'),table(['#Ebene','Heute angemeldet'],a.guild_raid_floors.map((f,i)=>[num(i+1),f.today_assigned.join(', ')||'niemand']))]]}),
 worldboss:controlPage('worldboss',()=>{const w=S.state.world_boss;return w?facts([['Katalysatoren',num(w.catalysts)],['Medaillen',num(w.medals)],['Schaden pro Stunde',num(w.damage_per_hour)],['Katapult bis',when(w.catapult&&w.catapult.breaks)]]):h('p',{},'Das Event läuft gerade nicht.')}),
@@ -1046,7 +1089,7 @@ runs:()=>[h('h2',{},'Dungeon-Statistik'),h('p',{className:'dim'},'Wie weit kommt
 features:()=>[h('h2',{},'Feature-Liste'),[['ja','Fertig'],['teil','Teilweise'],['offen','Noch nicht gebaut']].map(([k,t])=>[h('h3',{},t),table(['Bereich','Was er kann'],FEATURES.filter(f=>f[1]===k).map(f=>[f[0],f[2]]))])]};
 const MENU=[['Start',[['overview','Übersicht'],['log','Protokoll']]],
 ['Charakter',[['play','Ziel und Reihenfolge'],['stats','Werte und Training'],['gear','Ausrüstung'],['gems','Edelsteine und Schmied'],['potions','Tränke'],['mount','Reittier'],['shop','Laden'],['witch','Hexe'],['toilet','Arkane Toilette']]],
-['Abenteuer',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['rewards','Belohnungen']]],
+['Abenteuer',[['quests','Quests'],['expeditions','Expeditionen'],['guard','Stadtwache'],['tasks','Tagesaufgaben'],['rewards','Belohnungen']]],
 ['Kämpfe',[['arena','Arena'],['scrapbook','Sammelalbum'],['dungeons','Dungeons'],['tower','Turm'],['portal','Portal'],['pets','Haustiere'],['guild','Gilde']]],
 ['Festung & Co.',[['fortress','Festung'],['underworld','Unterwelt'],['idle','Arena-Manager']]],
 ['Events',[['legendary','Legendary Dungeon'],['runs','Dungeon-Statistik'],['hellevator','Hellevator'],['worldboss','Weltboss']]],

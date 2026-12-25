@@ -767,6 +767,7 @@ fn area(key: &str) -> Option<bot::Module> {
         "witch" => Witch,
         "toilet" => Toilet,
         "idle" => Idle,
+        "tasks" => Tasks,
         _ => return None,
     })
 }

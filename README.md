@@ -93,6 +93,8 @@ without a restart.
 - **Late areas** (Hellevator, world boss, underworld, witch and others with the badge) are tested mostly with
   made-up game states. If the server refuses a step, the bot leaves it out for three hours
   and tries the next one. After two errors in a row the area pauses for 30 minutes.
+- **Daily tasks** that need a fight without weapon or armor: the bot picks someone it beats without them, writes
+  down what it takes off, fights and puts it back on. If the program ends in between, the next start does that first.
 - **Sacrificing** in the arena manager resets it, so it is off until you switch it on yourself.
 
 ## Command line

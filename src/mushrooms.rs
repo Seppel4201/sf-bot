@@ -20,6 +20,8 @@ pub struct Mushrooms {
     pub per_day: u32,
     /// Never go below this.
     pub keep: u32,
+    /// For daily and event tasks that go only with mushrooms. A budget of its own.
+    pub task_mushrooms: u32,
     pub beer: u32,
     pub quest_skips: u32,
     pub expedition_skips: u32,
@@ -46,6 +48,7 @@ impl Default for Mushrooms {
         Self {
             per_day: 0,
             keep: 50,
+            task_mushrooms: 0,
             beer: 0,
             quest_skips: 0,
             expedition_skips: 0,
@@ -73,6 +76,7 @@ impl Mushrooms {
             "the mushroom budget must be 0-1000 a day"
         );
         let times = [
+            self.task_mushrooms,
             self.beer,
             self.quest_skips,
             self.expedition_skips,
@@ -130,6 +134,8 @@ impl Mushrooms {
             Spend::Fortress => self.fortress_finishes,
             Spend::GemMine => self.gem_mine_finishes,
             Spend::Underworld => self.underworld_finishes,
+            // See `Purse::may_task`.
+            Spend::Task => 0,
             // See `Purse::covers`.
             Spend::Tiger | Spend::Dragon => 0,
         }
@@ -155,6 +161,8 @@ pub enum Spend {
     Underworld,
     Tiger,
     Dragon,
+    /// Any of these for a task, see `Purse::may_task`.
+    Task,
 }
 
 /// The dearest one. Offers for 15 mushrooms and gold exist too.
@@ -224,11 +232,11 @@ pub fn finish_price(end: DateTime<Local>, now: DateTime<Local>) -> u32 {
     u32::try_from((secs + 599) / 600).unwrap_or(u32::MAX)
 }
 
-/// What mounts cost today. They do not use up the budget of everything else.
-fn mounts(today: &Today) -> u32 {
+/// What mounts and tasks cost today. They do not use up the budget of everything else.
+fn apart(today: &Today) -> u32 {
     let paid = |what: &str| today.paid.get(what).copied().unwrap_or(0);
     let cost = |m: Mount| u32::from(m.cost().mushrooms);
-    paid("Tiger") * cost(Mount::Tiger) + paid("Dragon") * cost(Mount::Dragon)
+    paid("Tiger") * cost(Mount::Tiger) + paid("Dragon") * cost(Mount::Dragon) + paid("Task")
 }
 
 /// What is left to spend right now. Empty unless the user allowed something.
@@ -237,6 +245,8 @@ pub struct Purse {
     rules: Mushrooms,
     have: u32,
     spent: u32,
+    /// Left for tasks.
+    tasks: u32,
     paid: BTreeMap<String, u32>,
 }
 impl Purse {
@@ -244,7 +254,15 @@ impl Purse {
         Self {
             rules: rules.clone(),
             have,
-            spent: today.mushrooms_spent.saturating_sub(mounts(today)),
+            spent: today.mushrooms_spent.saturating_sub(apart(today)),
+            tasks: match today.mushrooms_spent {
+                // Nobody knows what was spent.
+                u32::MAX => 0,
+                _ => {
+                    let paid = today.paid.get("Task").copied().unwrap_or(0);
+                    rules.task_mushrooms.saturating_sub(paid)
+                }
+            },
             paid: today.paid.clone(),
         }
     }
@@ -265,6 +283,10 @@ impl Purse {
             && self.spent.saturating_add(cost) <= self.rules.per_day
             && self.have >= cost.saturating_add(self.rules.keep)
     }
+    /// One mushroom for a task that goes only that way.
+    pub fn may_task(&self) -> bool {
+        self.tasks > 0 && self.covers(1)
+    }
     /// The price to finish a building or the gem search now, if that is wanted.
     pub fn finish(&self, what: Spend, end: DateTime<Local>, now: DateTime<Local>) -> Option<u32> {
         let cost = finish_price(end, now);
@@ -275,7 +297,14 @@ impl Purse {
         (end - now).num_seconds() > 60 && self.may(what, 1)
     }
     pub fn allows(&self, cmd: &Command) -> bool {
-        price(cmd).is_some_and(|(what, cost)| self.may(what, cost))
+        let task = |what, cost| {
+            let fits = matches!(
+                what,
+                Spend::Beer | Spend::Shop | Spend::Wheel | Spend::Quest
+            );
+            fits && cost == 1 && self.may_task()
+        };
+        price(cmd).is_some_and(|(what, cost)| self.may(what, cost) || task(what, cost))
     }
 }
 
@@ -449,6 +478,36 @@ mod tests {
         gs.tavern.beer_max = 10;
         check(Module::Tavern, &mut gs, Spend::Beer);
         assert_eq!(seen.len(), 4);
+    }
+
+    #[test]
+    fn tasks_have_a_budget_of_their_own() {
+        let rules = Mushrooms {
+            task_mushrooms: 2,
+            ..Mushrooms::default()
+        };
+        let fight = Command::Fight {
+            name: "x".into(),
+            use_mushroom: true,
+        };
+        let mut today = Today::default();
+        let purse = |today: &Today, have| Purse::new(&rules, today, have);
+        assert!(purse(&today, 51).allows(&Command::BuyBeer));
+        assert!(!purse(&today, 50).allows(&Command::BuyBeer), "the floor");
+        assert!(!purse(&today, 100).allows(&fight));
+        // Other areas get nothing of it.
+        assert!(!purse(&today, 100).may(Spend::Beer, 1));
+        for _ in 0..2 {
+            today.book(Spend::Task, 1);
+        }
+        let used_up = purse(&today, 100);
+        assert!(!used_up.allows(&Command::BuyBeer) && used_up.spent == 0);
+        today = Today {
+            mushrooms_spent: u32::MAX,
+            ..Today::default()
+        };
+        assert!(!purse(&today, 100).may_task());
+        assert!(!Purse::new(&Mushrooms::default(), &Today::default(), 100).may_task());
     }
 
     #[test]

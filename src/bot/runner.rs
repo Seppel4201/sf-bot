@@ -3,7 +3,8 @@
 use super::scrapbook::{Cache, Search};
 use super::wheel::{self, Wheel};
 use super::{
-    arena, decide, gold, is_allowed, next_action_with, runs, scrapbook, spares_items, training,
+    arena, decide, gold, is_allowed, next_action_with, runs, scrapbook, spares_items, tasks,
+    training,
     watch::{self, Stuck},
     Action, Decision, Lure, Memory, Module, Refusal,
 };
@@ -13,7 +14,7 @@ use crate::{
     login::Problem,
     mushrooms,
     settings::{dungeon_key, DungeonStyle},
-    today::{Fought, Today, ACADEMY, STUCK, TIME_MACHINE},
+    today::{Fought, Today, ACADEMY, STUCK, TASK_FIGHT, TIME_MACHINE},
 };
 use anyhow::bail;
 use chrono::Local;
@@ -32,7 +33,7 @@ use sf_api::{
     },
 };
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs,
     future::Future,
     io::Write,
@@ -516,6 +517,9 @@ fn check_effect(cmd: &Command, old: &Snapshot, new: &Snapshot) -> Result<(), Str
             let paid = new.silver < old.silver || new.mushrooms < old.mushrooms;
             new.backpack > old.backpack && paid
         }
+        C::PlayerItemMove { from, .. } => {
+            new.backpack > old.backpack && new.worn.get(from.position) == Some(&None)
+        }
         C::SellShop { .. } => new.backpack < old.backpack && new.silver > old.silver,
         C::UsePotion { .. }
         | C::Blacksmith {
@@ -609,6 +613,51 @@ fn remember(mem: &mut Memory, cmd: &Command) {
         }
         Command::FightDungeon { .. } | Command::FightTower { .. } => mem.dungeons_checked = None,
         _ => {}
+    }
+}
+
+/// What the area for tasks looked at and fought.
+fn note_task(mem: &mut Memory, cmd: &Command) {
+    match cmd {
+        Command::HallOfFamePage { page } => mem.task_pages.push(*page),
+        Command::ViewPlayer { ident } => {
+            mem.task_looks.insert(ident.clone());
+        }
+        Command::Fight { .. } => {
+            mem.task_pages.clear();
+            mem.task_looks.clear();
+            *mem.today.done.entry(TASK_FIGHT.into()).or_default() += 1;
+        }
+        _ => {
+            if let Some(what) = tasks::errand_key(cmd) {
+                *mem.today.done.entry(what).or_default() += 1;
+            }
+        }
+    }
+}
+
+/// The program is about to end.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+/// Characters with something off for a fight.
+static UNDRESSED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+fn note_undressed(yes: bool) {
+    let id = WHO.try_with(String::clone).unwrap_or_default();
+    let mut all = UNDRESSED.lock().unwrap_or_else(|e| e.into_inner());
+    if yes {
+        all.insert(id);
+    } else {
+        all.remove(&id);
+    }
+}
+/// Gives characters that are about to fight without their gear the time to put it
+/// on again. If it is not enough, the next start does it.
+pub async fn dress_all() {
+    CLOSING.store(true, Ordering::Relaxed);
+    for _ in 0..100 {
+        if UNDRESSED.lock().is_ok_and(|all| all.is_empty()) {
+            return;
+        }
+        sleep(Duration::from_millis(500)).await;
     }
 }
 
@@ -776,20 +825,27 @@ async fn run_with_until_done<G: Game>(
     mem.good = None;
 
     loop {
-        if limits.max_actions.is_some_and(|m| actions >= m) || limits.is_used_up() {
+        // Whatever ends the visit, what came off for a fight goes back on first.
+        let dressing = mem.undressed(Local::now());
+        note_undressed(dressing);
+        let full = limits.max_actions.is_some_and(|m| actions >= m) || limits.is_used_up();
+        let leaves = limits.leave.load(Ordering::Relaxed);
+        mem.hurry = dressing
+            && (full || leaves || time_left().is_zero() || CLOSING.load(Ordering::Relaxed));
+        if full && !dressing {
             log("Action limit reached");
             return Ok(Pause {
                 more: true,
                 ..Pause::default()
             });
         }
-        if limits.leave.load(Ordering::Relaxed) {
+        if leaves && !dressing {
             return Ok(Pause {
                 more: true,
                 ..Pause::default()
             });
         }
-        if time_left().is_zero() {
+        if time_left().is_zero() && !dressing {
             log("Time limit reached");
             return Ok(Pause {
                 more: true,
@@ -910,7 +966,7 @@ async fn run_with_until_done<G: Game>(
             }
         }
         let most = cfg.play.max_steps;
-        if most > 0 && mem.today.steps >= most {
+        if most > 0 && mem.today.steps >= most && !dressing {
             log("The actions of this character for today are used up");
             return Ok(Pause {
                 until: Some(tomorrow(now)),
@@ -924,7 +980,10 @@ async fn run_with_until_done<G: Game>(
             mem.learned = Some(s.learned());
         }
         let mut idle = Vec::new();
-        let (module, decision) = match limits.only.or(series.as_ref().map(|_| Module::Training)) {
+        // An interrupted visit may have left something in the backpack.
+        let dressing = mem.undressed(now);
+        let only = dressing.then_some(Module::Tasks).or(limits.only);
+        let (module, decision) = match only.or(series.as_ref().map(|_| Module::Training)) {
             Some(m) => (Some(m), decide(m, gs, cfg, mem, now)),
             None => next_action_with(gs, cfg, mem, now, |m, why, rest| idle.push((m, why, rest))),
         };
@@ -969,7 +1028,8 @@ async fn run_with_until_done<G: Game>(
                 if !is_allowed(&command, cfg) {
                     bail!("refused a command that is not on the allow list: {command:?}");
                 }
-                if !spares_items(&command, gs, &cfg.play) {
+                let back = tasks::puts_back(&command, gs, &mem.today.undressed);
+                if !back && !spares_items(&command, gs, &cfg.play) {
                     log(&format!("{module:?} pauses, item protection: {text}"));
                     block(s, mem, module, format!("item protection: {text}"), now);
                     continue;
@@ -984,17 +1044,30 @@ async fn run_with_until_done<G: Game>(
                     block(s, mem, module, format!("no effect: {text}"), now);
                     continue;
                 }
-                if !limits.take() {
+                if !dressing && !limits.take() {
                     continue;
                 }
-                let cost = mushrooms::price(&command);
+                // Those for tasks have a budget of their own.
+                let cost = mushrooms::price(&command).map(|(what, cost)| match module {
+                    Module::Tasks => (mushrooms::Spend::Task, cost),
+                    _ => (what, cost),
+                });
                 if let Some((what, cost)) = cost {
                     mem.today.book(what, cost);
                     if !s.keep_today(&mem.today) {
                         bail!("the mushroom budget could not be written down");
                     }
                 }
-                if module == Module::Scrapbook {
+                // Before it is sent, so a crash can not forget it.
+                if let Some(u) = tasks::takes_off(&command, gs) {
+                    mem.today.undressed.push(u);
+                    if !s.keep_today(&mem.today) {
+                        bail!("what is taken off could not be written down");
+                    }
+                }
+                if mem.hurry {
+                    pause_for(cfg.min_delay_secs, cfg.min_delay_secs + 1).await;
+                } else if module == Module::Scrapbook {
                     let (min, max) = (cfg.min_delay_secs, cfg.max_delay_secs);
                     let (min, max) = cfg.play.scrapbook_speed.pause(min, max);
                     pause_for(min, max).await;
@@ -1040,7 +1113,13 @@ async fn run_with_until_done<G: Game>(
                         if module == Module::Legendary && command == Command::Update {
                             mem.asked.insert(module, now);
                         }
-                        if let Some(players) = &mut mem.players {
+                        if module == Module::Tasks {
+                            note_task(mem, &command);
+                        }
+                        // The scrapbook reads the pages in an order of its own.
+                        let own_page = module == Module::Tasks
+                            && matches!(command, Command::HallOfFamePage { .. });
+                        if let Some(players) = mem.players.as_mut().filter(|_| !own_page) {
                             let new = players.learn(&command, gs, Local::now());
                             if new && search.is_some() {
                                 mem.players_unsaved.get_or_insert(now);
@@ -1048,13 +1127,17 @@ async fn run_with_until_done<G: Game>(
                         }
                         if command == wheel::look() {
                             mem.wheels = Some((Local::now(), s.wheels()));
-                        } else if wheel::is_free(&command) || command == wheel::paid_spin() {
+                        } else if wheel::is_free(&command)
+                            || command == wheel::paid_spin()
+                            || command == wheel::coin_spin()
+                        {
                             mem.wheels = None;
                         }
                         s_saved = true;
                         let new = Snapshot::new(gs);
                         if (new.level, &new.worn, &new.sockets)
                             != (old.level, &old.worn, &old.sockets)
+                            && module != Module::Tasks
                         {
                             mem.rest.clear();
                         }
@@ -1078,6 +1161,7 @@ async fn run_with_until_done<G: Game>(
                         if !is_lookup(&command) {
                             mem.today.count(&who, &gs.character);
                             mem.today.note(&command);
+                            mem.today.settle(gs);
                             let place = match &command {
                                 Command::FightDungeon { dungeon, .. } => Some(*dungeon),
                                 Command::FightTower { .. } => {
@@ -1119,7 +1203,7 @@ async fn run_with_until_done<G: Game>(
                             log(&format!("{module:?} pauses: {why}"));
                             block(s, mem, module, format!("no effect: {text}"), now);
                             finish(s, mem, series.take());
-                        } else if is_training(&command) {
+                        } else if is_training(&command) && module == Module::Training {
                             too_fast = 0;
                             series.get_or_insert_with(Series::new);
                         }
@@ -1232,7 +1316,7 @@ async fn run_with_until_done<G: Game>(
                     if let Some(n) = steps.get_mut(&module).filter(|_| !is_lookup(&command)) {
                         *n = n.saturating_sub(1);
                     }
-                    if limits.once && !is_lookup(&command) {
+                    if limits.once && !is_lookup(&command) && mem.today.undressed.is_empty() {
                         log("Step done");
                         return Ok(Pause { ..Pause::default() });
                     }
@@ -1437,6 +1521,14 @@ mod tests {
                         &mut c.equipment.0[*to_slot],
                     );
                 }
+                Command::PlayerItemMove { from, to, .. } => {
+                    let c = &mut gs.character;
+                    let slot = c.equipment.0.values_mut().nth(from.position).unwrap();
+                    c.inventory.backpack[to.position] = slot.take();
+                }
+                Command::Fight { .. } => {
+                    gs.arena.next_free_fight = Some(now + chrono::Duration::minutes(10));
+                }
                 Command::SellShop { item_pos, .. } => {
                     gs.character.inventory.backpack[item_pos.position] = None;
                     gs.character.silver += 1;
@@ -1509,6 +1601,73 @@ mod tests {
         run(&mut g, &live(), limits).await.unwrap();
         assert_eq!(g.sent.last(), Some(&Command::HallOfFamePage { page: 0 }));
         assert_eq!(g.kept.get(), 1);
+    }
+
+    /// The weapon comes off, the fight is won, the weapon goes back on. Also if the
+    /// visit is over in the middle of it.
+    #[tokio::test(start_paused = true)]
+    async fn fights_bare_handed_and_gets_dressed_again() {
+        use super::super::tasks::tests as tasks;
+        use sf_api::gamestate::{items::EquipmentSlot, rewards::TaskType};
+        let is_fight = |c: &Command| matches!(c, Command::Fight { .. });
+        for (most, fights) in [(20, 1), (2, 0)] {
+            let mut g = Fake::new();
+            g.gs = tasks::with_task(TaskType::WinFightsBareHands, 1);
+            g.people = vec![tasks::weak(&g.gs)];
+            let weapon = g.gs.character.equipment.0[EquipmentSlot::Weapon].clone();
+            let mut cfg = live();
+            cfg.play.tasks = true;
+            cfg.play.order = vec![Module::Tasks];
+            // The first step looks at the opponent, the second takes the weapon off.
+            let limits = Limits {
+                visit: true,
+                ..limits(most, 60)
+            };
+            run(&mut g, &cfg, limits).await.unwrap();
+            assert_eq!(g.count(is_fight), fights, "{:?}", g.sent);
+            assert_eq!(g.count(|c| matches!(c, Command::PlayerItemMove { .. })), 1);
+            let c = &g.gs.character;
+            assert_eq!(
+                c.equipment.0[EquipmentSlot::Weapon]
+                    .as_ref()
+                    .map(|i| i.command_ident()),
+                weapon.map(|i| i.command_ident())
+            );
+            assert!(matches!(g.sent.last(), Some(Command::Equip { .. })));
+        }
+    }
+
+    /// After a crash the next visit starts with getting dressed, even at night and
+    /// with the area off.
+    #[tokio::test(start_paused = true)]
+    async fn what_an_interrupted_visit_took_off_goes_back_on() {
+        use sf_api::gamestate::items::EquipmentSlot;
+        let mut g = Fake::new();
+        g.gs.character.inventory.backpack.fill(None);
+        let item = g.gs.character.equipment.0[EquipmentSlot::Weapon].take();
+        let item = item.unwrap();
+        g.gs.character.inventory.backpack[1] = Some(item.clone());
+        let mut mem = Memory::default();
+        mem.today.date = Some(Local::now().date_naive());
+        mem.today
+            .undressed
+            .push(crate::today::Undressed::new(EquipmentSlot::Weapon, &item));
+        let mut cfg = live();
+        cfg.play.tasks = false;
+        (cfg.play.items, cfg.play.equip_items) = (false, false);
+        cfg.play.play_days.clear();
+        let visit = Limits {
+            visit: true,
+            ..Limits::default()
+        };
+        run_with(&mut g, &cfg, visit, &mut mem).await.unwrap();
+        assert_eq!(
+            g.count(|c| matches!(c, Command::Equip { .. })),
+            1,
+            "{:?}",
+            g.sent
+        );
+        assert!(mem.today.undressed.is_empty());
     }
 
     /// Seen live: every look of the scrapbook made the arena forget whom it had

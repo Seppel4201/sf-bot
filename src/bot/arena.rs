@@ -1,6 +1,6 @@
 //! Up to ten XP fights a day against the weakest of the three enemies.
 use super::scrapbook::{self, Wanted};
-use super::{act, after_timer, blocks_fights, nothing, timer_done, Decision, Memory};
+use super::{act, after_timer, blocks_fights, nothing, tasks, timer_done, Decision, Memory};
 use crate::{
     config::Config,
     mushrooms::Spend,
@@ -10,7 +10,7 @@ use crate::{
 use chrono::{DateTime, Duration, Local, Timelike};
 use sf_api::{
     command::Command,
-    gamestate::{social::OtherPlayer, GameState},
+    gamestate::{items::EquipmentSlot, social::OtherPlayer, GameState},
     simulate::{simulate_battle, Fighter, PlayerFighterSquad, UpgradeableFighter},
 };
 
@@ -18,12 +18,21 @@ use sf_api::{
 const LOOKS: usize = 8;
 
 fn chance(gs: &GameState, p: &OtherPlayer) -> f64 {
-    let me = [Fighter::from(&PlayerFighterSquad::new(gs).character)];
+    chance_without(gs, p, &[])
+}
+
+/// The chance to win with nothing in these slots.
+pub fn chance_without(gs: &GameState, p: &OtherPlayer, bare: &[EquipmentSlot]) -> f64 {
+    let mut me = PlayerFighterSquad::new(gs).character;
+    for slot in bare {
+        me.equipment.0[*slot] = None;
+    }
+    let me = [Fighter::from(&me)];
     let enemy = [Fighter::from(&UpgradeableFighter::from_other(p))];
     simulate_battle(&me, &enemy, 1000, true).win_ratio
 }
 
-fn look_at(name: &str) -> Decision {
+pub fn look_at(name: &str) -> Decision {
     act(
         format!("Look at {name}"),
         Command::ViewPlayer { ident: name.into() },
@@ -121,7 +130,10 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
     let play = &cfg.play;
     let collects = play.scrapbook && gs.character.level >= scrapbook::LEVEL;
     let by_hand = mem.target.as_deref();
-    let normal = done < play.arena_fights.into();
+    // Fights against players from the Hall of Fame do not count for that task.
+    let for_task = tasks::needs_arena(gs, play, now);
+    let extra = if for_task { play.tasks_fights } else { 0 };
+    let normal = done < u32::from(play.arena_fights) + u32::from(extra);
     // The first ten fights give XP, whoever the enemy is.
     let may_hunt = collects
         && play.scrapbook_hunt
@@ -167,7 +179,8 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         };
     }
     if may_hunt {
-        if let Some(next) = hunt(gs, cfg, mem, pay) {
+        let first = !(normal && for_task);
+        if let Some(next) = first.then(|| hunt(gs, cfg, mem, pay)).flatten() {
             return next;
         }
         if !normal {
@@ -181,8 +194,14 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         return act("Look at the arena", Command::CheckArena);
     }
     let ids: Vec<_> = arena.enemy_ids.into_iter().filter(|id| *id != 0).collect();
+    // If the arena is no help for the task, the scrapbook gets its turn after all.
+    let later = || {
+        let hunts = may_hunt && for_task;
+        hunts.then(|| hunt(gs, cfg, mem, pay)).flatten()
+    };
     if ids.is_empty() {
-        return nothing("the arena offers no enemies (probably still locked)");
+        return later()
+            .unwrap_or_else(|| nothing("the arena offers no enemies (probably still locked)"));
     }
     for id in &ids {
         if gs.lookup.lookup_pid(*id).is_none() && !mem.viewed.contains(id) {
@@ -211,6 +230,14 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
         })
         .collect();
     let best = choose(&rated, play).map(|i| (rated[i].0, rated[i].1, enemies[i].1));
+    let good = |(chance, ..): &(f64, usize, &OtherPlayer)| {
+        chance * 100.0 >= f64::from(play.arena_min_chance)
+    };
+    if !best.as_ref().is_some_and(good) {
+        if let Some(next) = later() {
+            return next;
+        }
+    }
     match best {
         Some((chance, new, p)) if chance * 100.0 >= f64::from(play.arena_min_chance) => {
             fight(p, chance, new, pay)
