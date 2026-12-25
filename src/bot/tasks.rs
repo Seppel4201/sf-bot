@@ -257,7 +257,7 @@ fn fight(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> De
         .filter_map(|t| need(gs, t.typ))
         .collect();
     if needs.is_empty() {
-        return nothing("no open task needs this area");
+        return nothing("nothing to do for the open tasks right now");
     }
     if mem.today.times(today::TASK_FIGHT) >= play.tasks_fights.into() {
         return nothing("enough fights for tasks today");
@@ -373,13 +373,16 @@ fn dice(gs: &GameState, mem: &Memory, now: DateTime<Local>) -> Option<Decision> 
             },
         )
     };
+    let count = |d: DiceType| game.current_dice.iter().filter(|x| **x == d).count();
+    let best = game
+        .current_dice
+        .iter()
+        .copied()
+        .filter(|d| *d != DiceType::ReRoll)
+        .max_by_key(|d| count(*d));
     let table: Result<[DiceType; 5], _> = game.current_dice.clone().try_into();
-    if let Ok(mut table) = table {
-        let count = |d: DiceType| table.iter().filter(|x| **x == d).count();
-        let best = table
-            .into_iter()
-            .filter(|d| *d != DiceType::ReRoll)
-            .max_by_key(|d| count(*d))?;
+    // Seen live: before the first game the table is full of empty dice.
+    if let (Ok(mut table), Some(best)) = (table, best) {
         for d in &mut table {
             if *d != best {
                 *d = DiceType::ReRoll;
@@ -387,7 +390,8 @@ fn dice(gs: &GameState, mem: &Memory, now: DateTime<Local>) -> Option<Decision> 
         }
         return Some(throw(table, "Throw the dice again for a task"));
     }
-    let free = game.remaining > 0 && game.next_free.is_some_and(|t| timer_done(t, now));
+    // Seen live: without a wait the server sends 0, so there is no time.
+    let free = game.remaining > 0 && game.next_free.is_none_or(|t| timer_done(t, now));
     free.then(|| throw([DiceType::ReRoll; 5], "Throw the free dice for a task"))
 }
 
@@ -797,8 +801,14 @@ pub mod tests {
                 dices,
             })
         };
+        gs.tavern.dice_game.remaining = 0;
         assert_eq!(command(&gs, &cfg, &mem), None);
-        gs.tavern.dice_game.remaining = 5;
+        gs.tavern.dice_game.remaining = 20;
+        gs.tavern.dice_game.next_free = None;
+        gs.tavern.dice_game.current_dice = vec![ReRoll; 5];
+        assert_eq!(command(&gs, &cfg, &mem), roll([ReRoll; 5]));
+        gs.tavern.dice_game.next_free = Some(Local::now() + Duration::minutes(5));
+        assert_eq!(command(&gs, &cfg, &mem), None);
         gs.tavern.dice_game.next_free = Some(Local::now() - Duration::minutes(1));
         assert_eq!(command(&gs, &cfg, &mem), roll([ReRoll; 5]));
         gs.tavern.dice_game.current_dice = vec![Wood, Silver, Wood, Souls, Stone];
