@@ -2,6 +2,16 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+**Deutsch**
+
+- Legendary Dungeon: Nach Etage 100 beginnt der Bot sofort einen neuen Lauf, solange das Event neue Läufe erlaubt. Bisher blieb er beim fertigen Lauf stehen. Noch nicht im echten Spiel getestet
+
+**English**
+
+- Legendary Dungeon: after floor 100 the bot starts a new run right away, as long as the event allows new runs. So far it stayed at the finished one. Not tested in the real game yet
+
 ## 0.4.1
 
 **Deutsch**

@@ -47,6 +47,8 @@ pub struct Ctx {
     pub class: Class,
     pub level: u16,
     pub theme: Option<LegendaryDungeonEventTheme>,
+    /// New runs may start. They end a day before the event closes.
+    pub new_runs: bool,
     pub silver: u64,
     pub free_slot: Option<BagPosition>,
     /// Below this HP share the bot avoids fights and traps.
@@ -63,6 +65,7 @@ impl Ctx {
             class: c.class,
             level: c.level,
             theme: gs.legendary_dungeon.theme,
+            new_runs: gs.legendary_dungeon.end.is_some_and(|t| t > Local::now()),
             silver: c.silver,
             free_slot: c.inventory.free_slot(),
             low_hp: f64::from(flee.unwrap_or(cfg.play.legendary_min_hp)) / 100.0,
@@ -237,12 +240,22 @@ pub fn plan(status: &LegendaryDungeonStatus<'_>, ctx: &Ctx) -> Plan {
     use LegendaryDungeonStatus as S;
     match status {
         S::Unavailable => stop("The event is not open"),
-        S::Ended(_) => stop("The run is finished"),
+        // The library takes this for the end of the event, but it is the end of a
+        // run. From the publisher's FAQ (57): whoever beats the boss on floor 100
+        // may enter again for free.
+        S::Ended(_) => match ctx.theme.filter(|_| ctx.new_runs) {
+            Some(theme) => send(
+                Command::LegendaryDungeonEnter { theme },
+                "The run is finished, start a new one",
+            ),
+            None => stop("The run is finished"),
+        },
         S::Unknown => stop("Unknown dungeon stage"),
         S::NotEntered(_) if ctx.level < MIN_LEVEL => stop(format!(
             "Level {} is below {MIN_LEVEL} (required per official FAQ)",
             ctx.level
         )),
+        S::NotEntered(_) if !ctx.new_runs => stop("The time for new runs is over"),
         S::NotEntered(theme) => send(
             Command::LegendaryDungeonEnter { theme: *theme },
             "Event is open and no run is active",
@@ -615,6 +628,7 @@ fn plan_shop(d: &LegendaryDungeon) -> Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bot::Module;
     use LegendaryDungeonStatus as S;
 
     fn ctx() -> Ctx {
@@ -622,6 +636,7 @@ mod tests {
             class: Class::PlagueDoctor,
             level: 50,
             theme: Some(LegendaryDungeonEventTheme::LordOfTheThings),
+            new_runs: true,
             silver: 100,
             free_slot: None,
             low_hp: 0.4,
@@ -733,6 +748,45 @@ mod tests {
             plan(&S::NotEntered(theme), &ctx()).next,
             Move::Send(Command::LegendaryDungeonEnter { theme })
         );
+    }
+
+    /// Reported by a user: after floor 100 the dungeon stayed finished.
+    #[test]
+    fn starts_again_after_the_last_floor() {
+        let theme = LegendaryDungeonEventTheme::LordOfTheThings;
+        let now = Local::now();
+        let decide_until = |end: DateTime<Local>| {
+            let mut run = serde_json::to_value(dungeon(80, 2)).unwrap();
+            run["stage"] = "Finished".into();
+            run["current_floor"] = 100.into();
+            let mut gs = crate::bot::tests::state();
+            gs.character.level = 60;
+            gs.legendary_dungeon = serde_json::from_value(serde_json::json!({
+                "theme": "LordOfTheThings", "active": run,
+                "start": now - Duration::days(5), "end": end, "close": now + Duration::days(2),
+            }))
+            .unwrap();
+            let cfg = Config::default();
+            let running = crate::bot::events::running(&gs, now);
+            let first = running.iter().any(|(m, _)| *m == Module::Legendary);
+            (decide(&gs, &cfg, &Memory::default(), now), first)
+        };
+        let (next, first) = decide_until(now + Duration::days(1));
+        let enter = Command::LegendaryDungeonEnter { theme };
+        assert!(
+            matches!(&next, Decision::Do(a) if a.command == enter),
+            "{next:?}"
+        );
+        assert!(first);
+        // Only runs that have begun may go on now.
+        let (next, first) = decide_until(now - Duration::hours(1));
+        assert!(matches!(next, Decision::Nothing(_)), "{next:?}");
+        assert!(!first);
+        let late = Ctx {
+            new_runs: false,
+            ..ctx()
+        };
+        assert_eq!(plan(&S::NotEntered(theme), &late).next, Move::Stop);
     }
 
     #[test]
