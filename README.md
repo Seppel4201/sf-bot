@@ -123,7 +123,8 @@ single step.
 all characters at the same time, each in its own session. `parallel = false` plays them one after the other,
 `max_parallel` sets a limit. The bot visits a character and leaves until something is due, at least 5 minutes and at most `daemon_check_minutes`. It takes
 `--max-actions N` and `--max-minutes M` too. It steps back on server errors or if someone else is logged in, and tries again after
-15, 30, 60, 120 and then every 240 minutes. After 8 errors in a row, or if mushrooms go missing, that
+15, 30, 60, 120 and then every 240 minutes (every 15 without internet, at most 60 apart if the server is down).
+After a wrong password 3 times in a row, or if mushrooms go missing, that
 character stays off until the next start. The others go on. Only one character per server looks up players for
 the scrapbook, and its limit per hour counts for the whole server.
 
@@ -142,9 +143,12 @@ Both are off until you switch them on under **Settings > Accounts > Play by itse
   next to the clock brings it up; on Linux it is minimized instead. The copy of the program you opened last is the one that starts.
 - **Auto login**, one switch per account (`auto_accounts` in `config.toml`): the account logs in with its stored
   password and plays as soon as the program starts, also when you open it yourself. Accounts without it are paused
-  then, and one with it plays even if you had paused it before. No connection, server trouble or another login never
-  switch such an account off, the bot tries again after at most 4 hours. A wrong password still does after 3 tries, and so do missing
-  mushrooms.
+  then, and one with it plays even if you had paused it before.
+
+While the bot runs, no connection, server trouble or another login never switch an account off, with or without auto
+login. The bot logs in again with the stored password: every 15 minutes without internet, after at most an hour if the
+server is down, otherwise after at most 4 hours. A wrong password switches it off after 3 tries, and missing
+mushrooms do at once.
 
 How this works on each system, and how to run only the daemon instead, is in [autostart](autostart/README.md).
 

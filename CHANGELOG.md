@@ -2,6 +2,20 @@
 
 The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## Unreleased
+
+**Deutsch**
+
+- Nach Login-Problemen loggt sich der Bot jetzt bei jedem Account immer wieder neu ein, solange er läuft, nicht mehr nur mit Auto-Login. Ohne Internet versucht er es alle 15 Minuten, bei Serverproblemen spätestens nach einer Stunde, sonst spätestens nach 4 Stunden. Nur bei falschem Passwort hört er nach 3 Versuchen auf
+- Eine Störung beim Laden der Charaktere zählt nicht mehr als falsches Passwort
+- Der Knopf ↻ versucht den Login sofort noch einmal, statt auf den nächsten Versuch zu warten
+
+**English**
+
+- After login trouble the bot now keeps logging in again for every account while it runs, no longer only with auto login. Without internet it tries every 15 minutes, with server trouble after an hour at most, otherwise after 4 hours at most. Only a wrong password stops it after 3 tries
+- Trouble while loading the characters no longer counts as a wrong password
+- The ↻ button tries the login again right away instead of waiting for the next try
+
 ## 0.4.1
 
 **Deutsch**

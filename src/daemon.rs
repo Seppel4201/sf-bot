@@ -36,8 +36,9 @@ const MAX_ACTIONS: u32 = 300;
 const MIN_BREAK_MINUTES: i64 = 5;
 const FIRST_BACKOFF_MINUTES: i64 = 15;
 const MAX_BACKOFF_MINUTES: i64 = 4 * 60;
-/// Then a human should look at it.
-const MAX_FAILS: u32 = 8;
+/// Nobody waits longer for a server that is back.
+const MAX_SERVER_MINUTES: i64 = 60;
+/// Only for trouble that does not pass by itself, like a wrong password.
 const MAX_LOGINS: u32 = 3;
 /// Settings, logouts and timers are noticed this fast.
 const LOOK_AGAIN: StdDuration = StdDuration::from_secs(3);
@@ -53,6 +54,8 @@ struct Turn {
     leave: Arc<AtomicBool>,
     due: Option<DateTime<Local>>,
     fails: u32,
+    /// How many of the last failures in a row will not pass by themselves.
+    refused: u32,
     off: bool,
     /// The user wants a fresh start, the visit has to end first.
     reload: bool,
@@ -74,16 +77,23 @@ impl Turn {
         self.fresh = true;
         self.due = None;
         self.fails = 0;
+        self.refused = 0;
         self.off = false;
         self.reload = false;
         self.why.clear();
     }
 }
 
-/// 15, 30, 60, 120 and then 240 minutes.
-fn backoff(fails: u32) -> Duration {
+/// 15, 30, 60, 120 and then 240 minutes. Sooner if the server is down, and
+/// without internet always 15, because then no server notices the tries.
+fn backoff(fails: u32, problem: &Problem) -> Duration {
+    let most = match problem {
+        Problem::Network => FIRST_BACKOFF_MINUTES,
+        Problem::Server(_) | Problem::Trouble => MAX_SERVER_MINUTES,
+        _ => MAX_BACKOFF_MINUTES,
+    };
     let minutes = FIRST_BACKOFF_MINUTES << fails.saturating_sub(1).min(10);
-    Duration::minutes(minutes.min(MAX_BACKOFF_MINUTES))
+    Duration::minutes(minutes.min(most))
 }
 
 /// When to look again after a visit that had nothing left to do.
@@ -250,6 +260,14 @@ impl Pool {
         let fresh = now - *at < Duration::minutes(FIRST_BACKOFF_MINUTES - 1);
         fresh.then(|| problem.clone())
     }
+    /// A reload by the user tries the login again at once. The characters that
+    /// were reloaded together still share one try.
+    fn forget_failure(&mut self, now: DateTime<Local>) {
+        let old = |(at, _): &(DateTime<Local>, _)| now - *at >= Duration::minutes(1);
+        if self.failed.as_ref().is_some_and(old) {
+            self.failed = None;
+        }
+    }
 
     async fn take(&mut self, cfg: &Config, want: &str, account: &str) -> Result<Player> {
         if !self.has(want) {
@@ -342,6 +360,7 @@ async fn visit_with(pool: &Shared, job: &mut Job) -> Result<runner::Pause> {
     let mut s = {
         let mut pool = pool.lock().await;
         if job.fresh {
+            pool.forget_failure(Local::now());
             if let Some(key) = pool.key(want) {
                 pool.sessions.remove(&key);
             }
@@ -542,20 +561,19 @@ async fn play<W: World>(world: &W, max_actions: Option<u32>) -> Result<()> {
 /// When the character is due again. An error concerns only this one.
 fn after_visit(id: &str, turn: &mut Turn, result: Result<runner::Pause>, cfg: &Config) {
     let log = |text: &str| runner::log_as(id, text);
-    let problem = result.as_ref().err().and_then(|e| e.downcast_ref());
+    let problem = result
+        .as_ref()
+        .err()
+        .and_then(|e| e.downcast_ref::<Problem>())
+        .cloned();
     if (result.is_ok() || problem.is_some()) && !cfg!(test) {
-        login::note(&turn.account, problem);
+        login::note(&turn.account, problem.as_ref());
     }
-    let problem_passes = problem.is_some_and(Problem::passes);
-    let max_fails = match problem {
-        // The same password will not get better.
-        Some(Problem::Credentials | Problem::NoCharacters) => MAX_LOGINS,
-        _ => MAX_FAILS,
-    };
     let now = Local::now();
-    match result {
-        Ok(wait) => {
+    match (result, problem) {
+        (Ok(wait), _) => {
             turn.fails = 0;
+            turn.refused = 0;
             let due = if wait.more {
                 // The others first, then go on here.
                 now + Duration::seconds(5)
@@ -582,23 +600,29 @@ fn after_visit(id: &str, turn: &mut Turn, result: Result<runner::Pause>, cfg: &C
                 None => log(&format!("Next visit at {}", due.format("%H:%M"))),
             }
         }
-        Err(e) if e.is::<Problem>() => {
+        (Err(e), Some(problem)) => {
             turn.fails += 1;
-            turn.due = Some(now + backoff(turn.fails) + jitter());
+            let pause = backoff(turn.fails, &problem);
+            turn.due = Some(now + pause + jitter());
             turn.why = e.to_string();
             log(&format!("Problem: {e:#}"));
-            // Nobody is there to start it again, so it keeps trying.
-            let goes_on = cfg.is_auto(&turn.account) && problem_passes;
-            if turn.fails >= max_fails && !goes_on {
+            // Nobody may be there to start it again, so it keeps trying. Only the
+            // same wrong password will not get better.
+            turn.refused = if problem.passes() {
+                0
+            } else {
+                turn.refused + 1
+            };
+            if turn.refused >= MAX_LOGINS {
                 turn.off = true;
                 log("Off, too many errors in a row");
             } else {
-                let minutes = backoff(turn.fails).num_minutes();
+                let minutes = pause.num_minutes();
                 log(&format!("Trying again in {minutes} minutes"));
             }
         }
         // Lost mushrooms or a step with a wrong effect. Never go on alone.
-        Err(e) => {
+        (Err(e), None) => {
             turn.off = true;
             // The numbers before and after are only for the log.
             let why = e.to_string();
@@ -620,9 +644,14 @@ mod tests {
 
     #[test]
     fn backs_off_longer_every_time() {
-        let minutes: Vec<_> = (1..=7).map(|n| backoff(n).num_minutes()).collect();
-        assert_eq!(minutes, [15, 30, 60, 120, 240, 240, 240]);
-        assert_eq!(backoff(1000).num_minutes(), 240);
+        let minutes = |problem: Problem| {
+            let all = (1..=6).chain([1000]);
+            all.map(|n| backoff(n, &problem).num_minutes())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(minutes(Problem::Conflict), [15, 30, 60, 120, 240, 240, 240]);
+        assert_eq!(minutes(Problem::Trouble), [15, 30, 60, 60, 60, 60, 60]);
+        assert_eq!(minutes(Problem::Network), [15; 7]);
     }
 
     #[test]
@@ -821,26 +850,35 @@ mod tests {
     }
 
     #[test]
-    fn an_auto_login_outlives_long_trouble_but_not_a_wrong_password() {
-        let cfg = Config {
-            auto_accounts: vec!["auto".into()],
-            ..Config::default()
-        };
-        let gives_up = |account: &str, problem: Problem| {
-            let mut turn = Turn {
-                account: account.into(),
-                ..Turn::default()
-            };
-            for _ in 0..50 {
+    fn every_account_outlives_long_trouble_but_not_a_wrong_password() {
+        let cfg = Config::default();
+        let gives_up = |tries, problem: Problem| {
+            let mut turn = Turn::default();
+            for _ in 0..tries {
                 after_visit("s1_a", &mut turn, Err(problem.clone().into()), &cfg);
             }
             turn.off
         };
-        for problem in [Problem::Network, Problem::Keyring, Problem::Conflict] {
-            assert!(!gives_up("auto", problem.clone()));
-            assert!(gives_up("other", problem));
+        for problem in [
+            Problem::Network,
+            Problem::Trouble,
+            Problem::Server("s1.sfgame.eu".into()),
+            Problem::Keyring,
+            Problem::Conflict,
+            Problem::Errors,
+            Problem::Other("server full".into()),
+        ] {
+            assert!(!gives_up(50, problem));
         }
-        assert!(gives_up("auto", Problem::Credentials));
+        assert!(!gives_up(2, Problem::Credentials));
+        assert!(gives_up(3, Problem::Credentials));
+
+        // One refusal after a long outage is not the third wrong password.
+        let mut turn = Turn::default();
+        for problem in [Problem::Network, Problem::Network, Problem::Credentials] {
+            after_visit("s1_a", &mut turn, Err(problem.into()), &cfg);
+        }
+        assert!(!turn.off);
     }
 
     #[tokio::test(start_paused = true)]
@@ -933,5 +971,22 @@ mod tests {
         let after = |m| pool.recent_failure(now + Duration::minutes(m));
         assert_eq!(after(1), Some(Problem::Credentials));
         assert_eq!(after(FIRST_BACKOFF_MINUTES), None);
+    }
+
+    #[test]
+    fn a_reload_by_hand_does_not_wait_for_the_next_login() {
+        let now = Local::now();
+        let after = |seconds| {
+            let mut pool = Pool {
+                failed: Some((now, Problem::Network)),
+                ..Pool::default()
+            };
+            let later = now + Duration::seconds(seconds);
+            pool.forget_failure(later);
+            pool.recent_failure(later)
+        };
+        // Another character of the account has just tried it.
+        assert_eq!(after(5), Some(Problem::Network));
+        assert_eq!(after(90), None);
     }
 }
