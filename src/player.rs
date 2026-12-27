@@ -56,8 +56,7 @@ impl Player {
     }
 
     /// All characters of an S&F account. They log in with their first command.
-    pub async fn login_sf_account(name: &str, password: &str) -> Result<Vec<Self>, SFError> {
-        let account = SFAccount::login(name.to_string(), password.to_string()).await?;
+    pub async fn all_of(account: SFAccount) -> Result<Vec<Self>, SFError> {
         let found = account.characters().await?;
         Ok(found
             .into_iter()

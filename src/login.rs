@@ -147,10 +147,25 @@ async fn attempt<T>(
     }
 }
 
+/// The list of characters comes after the login. The password was right then, so
+/// an error can only be the server or the connection.
+async fn listed<T>(
+    list: impl std::future::Future<Output = Result<T, SFError>>,
+) -> Result<T, Problem> {
+    match tokio::time::timeout(Duration::from_secs(60), list).await {
+        Ok(Ok(list)) => Ok(list),
+        Ok(Err(_)) => Err(Problem::Trouble),
+        Err(_) => Err(Problem::Network),
+    }
+}
+
 /// One login that gives sessions to play with.
 pub async fn sessions(account: &Account, password: &str) -> Result<Vec<Player>, Problem> {
     let list = match account.login() {
-        Login::Sso { name } => attempt(account, Player::login_sf_account(name, password)).await?,
+        Login::Sso { name } => {
+            let sso = attempt(account, SFAccount::login(name.into(), password.into())).await?;
+            listed(Player::all_of(sso)).await?
+        }
         Login::Direct { name, server } => {
             vec![attempt(account, Player::login(name, password, server)).await?]
         }
@@ -168,8 +183,7 @@ pub async fn check(account: &Account, password: &str) -> Result<Vec<String>, Pro
         // Does not enter the game, so nobody who plays gets logged out.
         Login::Sso { name } => {
             let sso = attempt(account, SFAccount::login(name.into(), password.into())).await?;
-            // The password was right, so this can only be the server.
-            let list = sso.characters().await.map_err(|_| Problem::Trouble)?;
+            let list = listed(sso.characters()).await?;
             list.iter()
                 .flatten()
                 .map(|s| label(s.username(), s.server_url().host_str()))
@@ -291,6 +305,16 @@ mod tests {
         // Tokens of the answer must not reach the log.
         let e = SFError::ParsingError("access_token abc".into());
         assert!(!explain(&sf, &e, Reach::Up).to_string().contains("abc"));
+    }
+
+    /// The bot stops for good after a few wrong passwords, so trouble after the
+    /// login must not look like one.
+    #[tokio::test(start_paused = true)]
+    async fn trouble_after_the_login_is_no_wrong_password() {
+        let broken = listed(async { Err::<(), _>(SFError::ConnectionError) });
+        assert_eq!(broken.await, Err(Problem::Trouble));
+        let silent = listed(std::future::pending::<Result<(), SFError>>());
+        assert_eq!(silent.await, Err(Problem::Network));
     }
 
     /// The page shows exactly these words as its status.

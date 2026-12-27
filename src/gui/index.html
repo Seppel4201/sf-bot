@@ -941,7 +941,7 @@ function alone_(){
   return h('section',{id:'alone'},
     row('autostart','Mit dem Computer starten','Nach deiner Anmeldung am Computer, ohne Fenster. Du findest den Bot über sein Symbol in der Leiste',S.autostart,false,async on=>await send('autostart',on)&&(on?'Startet ab jetzt mit dem Computer.':'Startet nicht mehr mit dem Computer.')),
     S.config.accounts.map(a=>{const id=idOf(a),on=auto.includes(id);
-      return row('auto_'+id,['Auto-Login: ',id],'Loggt sich ein und spielt, sobald das Programm startet. Bei Störungen versucht er es immer wieder',on,!on&&loginOf(id).state==='out',async want=>await send('auto',{accounts:want?[...auto,id]:auto.filter(x=>x!==id)})&&(want?'Spielt ab dem nächsten Programmstart von selbst.':'Spielt beim Programmstart nicht mehr von selbst.'))}),
+      return row('auto_'+id,['Auto-Login: ',id],'Loggt sich ein und spielt, sobald das Programm startet',on,!on&&loginOf(id).state==='out',async want=>await send('auto',{accounts:want?[...auto,id]:auto.filter(x=>x!==id)})&&(want?'Spielt ab dem nächsten Programmstart von selbst.':'Spielt beim Programmstart nicht mehr von selbst.'))}),
     auto.length>0&&S.config.accounts.length>auto.length&&h('p',{className:'dim'},'Accounts ohne Auto-Login sind nach dem Programmstart pausiert. Auf der Übersicht schaltest du sie dazu.'),
     auto.length>0&&!S.autostart&&h('p',{className:'note'},'Damit nach einem Neustart alles von selbst läuft, schalte auch „Mit dem Computer starten“ ein.'),
     S.autostart&&!auto.length&&S.config.accounts.length>0&&h('p',{className:'note'},'Das Programm startet mit dem Computer, aber ohne Auto-Login spielt noch kein Account von selbst.'))}
@@ -950,7 +950,7 @@ function accounts(){
   const name=h('input',{...on,id:'accName',autocomplete:'off'}),server=h('input',{...on,id:'accServer',placeholder:'s1.sfgame.eu',autocomplete:'off'}),pw=h('input',{...on,id:'accPassword',type:'password',autocomplete:'new-password'});
   const where=h('label',{className:'row',hidden:true},h('span',{},'Server',h('small',{},'Steht in der Adresszeile, wenn du im Spiel bist')),server);
   const type=h('select',{id:'accType',disabled:off,onchange:()=>{where.hidden=type.value!=='local';dirty=true}},h('option',{value:'sf'},'S&F-Account'),h('option',{value:'local'},'Lokaler Account'));
-  return[h('h2',{},'Accounts'),h('p',{className:'dim'},'Passwörter liegen im Passwortspeicher deines Systems, nie in einer Datei.'),halted(),
+  return[h('h2',{},'Accounts'),h('p',{className:'dim'},'Nach der Anmeldung merkt sich der Bot dein Passwort im Passwortspeicher deines Systems, nie in einer Datei. Damit loggt er sich nach Störungen von selbst wieder ein.'),halted(),
    resultBox(),table(['Name','Art','Server','Status','',''],list.map(a=>{const id=idOf(a),out=loginOf(id).state==='out';
      const again=h('input',{...on,id:'pw_'+id,type:'password',autocomplete:'current-password',placeholder:'Passwort','aria-label':'Passwort',onkeydown:e=>{if(e.key==='Enter')logIn(a,again)}});
      return[a.name,a.type==='local'?'Lokal':'S&F-Account',a.server||'alle',badge(id),
