@@ -88,7 +88,7 @@ pub fn running(gs: &GameState, now: DateTime<Local>) -> Vec<(Module, DateTime<Lo
     // A run that was started in time may go on until the event closes.
     let last = match legendary.status() {
         LegendaryDungeonStatus::Unavailable => None,
-        LegendaryDungeonStatus::NotEntered(_) => legendary.end,
+        LegendaryDungeonStatus::NotEntered(_) | LegendaryDungeonStatus::Ended(_) => legendary.end,
         _ => legendary.close,
     };
     let boss = gs
