@@ -95,19 +95,19 @@ fn worn(gs: &GameState, slot: EquipmentSlot) -> Option<&Item> {
 
 fn need(gs: &GameState, typ: TaskType, undressed: &[Undressed]) -> Option<Need> {
     use EquipmentSlot as S;
-    let off = |f: &dyn Fn(S, &Item) -> bool| {
+    let off = |f: fn(S, &Item) -> bool| {
         let all = gs.character.equipment.0.iter();
         all.filter(|(s, i)| i.as_ref().is_some_and(|i| f(*s, i)))
             .map(|(s, _)| s)
             .collect::<Vec<_>>()
     };
     let (mut bare, mut class, mut higher) = (Vec::new(), None, false);
-    let fits: Option<&dyn Fn(S, &Item) -> bool> = match typ {
+    let fits: Option<fn(S, &Item) -> bool> = match typ {
         // An assassin has a second weapon in the place of the shield.
-        TaskType::WinFightsBareHands => Some(&|_, i| i.typ.is_weapon()),
-        TaskType::WinFightsNoChestplate => Some(&|s, _| s == S::BreastPlate),
-        TaskType::WinFightsNoEpicsLegendaries => Some(&|_, i| i.is_epic()),
-        TaskType::WinFightsNoGear => Some(&|_, _| true),
+        TaskType::WinFightsBareHands => Some(|_, i| i.typ.is_weapon()),
+        TaskType::WinFightsNoChestplate => Some(|s, _| s == S::BreastPlate),
+        TaskType::WinFightsNoEpicsLegendaries => Some(|_, i| i.is_epic()),
+        TaskType::WinFightsNoGear => Some(|_, _| true),
         _ => None,
     };
     let mut pieces = 0;
