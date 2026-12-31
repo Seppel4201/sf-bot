@@ -19,7 +19,7 @@ use crate::{
 use anyhow::bail;
 use chrono::Local;
 use sf_api::{
-    command::{AttributeType, BlacksmithAction, Command},
+    command::{AttributeType, BlacksmithAction, Command, DiceType},
     gamestate::{
         character::Mount,
         dungeons::{Dungeon, LightDungeon},
@@ -583,6 +583,10 @@ fn remember(mem: &mut Memory, cmd: &Command) {
             mem.good = None;
             mem.not_again.insert(name.clone());
         }
+        // The first throw takes all five, the second one keeps some.
+        Command::RollDice { dices, .. } => {
+            mem.dice_over = dices.iter().any(|d| *d != DiceType::ReRoll);
+        }
         Command::UpdateDungeons => mem.dungeons_checked = Some(now),
         Command::UpdateLureSuggestion => mem.lure = Lure::Asked,
         Command::ViewLureSuggestion { .. } => mem.lure = Lure::Found,
@@ -1129,8 +1133,8 @@ async fn run_with_until_done<G: Game>(
                         if command == wheel::look() {
                             mem.wheels = Some((Local::now(), s.wheels()));
                         } else if wheel::is_free(&command)
-                            || command == wheel::paid_spin()
-                            || command == wheel::coin_spin()
+                            || wheel::is_paid(&command)
+                            || wheel::is_coin(&command)
                         {
                             mem.wheels = None;
                         }
