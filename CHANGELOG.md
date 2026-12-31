@@ -9,6 +9,7 @@ The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md)
 - Tagesaufgaben: Der Bot würfelt jetzt so oft, wie die Aufgabe verlangt. Bisher hörte er nach 15 Würfen am Tag auf, das reichte nicht für 10 Spiele
 - Tagesaufgaben: Nach einem fertigen Würfelspiel warf der Bot dieselben Würfel noch einmal und legte deshalb alle Aufgaben für 30 Minuten still, auch die Kämpfe. Oft startete dann die Stadtwache und blockierte sie weiter
 - Glücksrad: Mit dem verbesserten Rad dreht der Bot jetzt auch für Glücksmünzen und Pilze. Bisher ging dort nur der Gratis-Dreh
+- Kämpfe ohne Epics: Der Bot bleibt jetzt bei der Aufgabe, für die er sich auszieht. Bisher wechselte er kurz vor Schluss zum Kampf ohne Waffe, und der Sieg zählte nur dafür
 - Legendary Dungeon: Nach Etage 100 beginnt der Bot sofort einen neuen Lauf, solange das Event neue Läufe erlaubt. Bisher blieb er beim fertigen Lauf stehen. Noch nicht im echten Spiel getestet
 - Nach Login-Problemen loggt sich der Bot jetzt bei jedem Account immer wieder neu ein, solange er läuft, nicht mehr nur mit Auto-Login. Ohne Internet versucht er es alle 15 Minuten, bei Serverproblemen spätestens nach einer Stunde, sonst spätestens nach 4 Stunden. Nur bei falschem Passwort hört er nach 3 Versuchen auf
 - Eine Störung beim Laden der Charaktere zählt nicht mehr als falsches Passwort
@@ -19,6 +20,7 @@ The release takes its text from here, see [docs/RELEASING.md](docs/RELEASING.md)
 - Daily tasks: the bot now plays dice as often as the task wants. So far it stopped after 15 throws a day, too few for 10 games
 - Daily tasks: after a finished dice game the bot threw the same dice again, and because of that rested all tasks for 30 minutes, also the fights. Often the city guard started then and kept them blocked
 - Wheel: with the upgraded wheel the bot now also spins for lucky coins and mushrooms. So far only the free spin worked there
+- Fights without epics: the bot now stays with the task it takes the gear off for. So far it changed to the fight without a weapon just before the end, and the win counted only for that one
 - Legendary Dungeon: after floor 100 the bot starts a new run right away, as long as the event allows new runs. So far it stayed at the finished one. Not tested in the real game yet
 - After login trouble the bot now keeps logging in again for every account while it runs, no longer only with auto login. Without internet it tries every 15 minutes, with server trouble after an hour at most, otherwise after 4 hours at most. Only a wrong password stops it after 3 tries
 - Trouble while loading the characters no longer counts as a wrong password

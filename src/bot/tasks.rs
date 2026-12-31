@@ -1,7 +1,7 @@
 //! The daily and event tasks. Most of them get done by the other areas anyway.
 //! This does what those never would: fights in the Hall of Fame, also without
 //! weapon or armor, points of a certain attribute, purchases and dice. Live
-//! so far: the free spin, a purchase and one win with bare hands.
+//! so far: the wheel for coins, the dice, a purchase and wins with bare hands.
 use super::{
     act, arena, blocks_fights, gold, nothing, timer_done, training, wheel, Decision, Memory,
 };
@@ -82,6 +82,8 @@ pub fn places(gs: &GameState, play: &Settings, now: DateTime<Local>) -> Vec<Loca
 struct Need {
     /// These have to come off first.
     bare: Vec<EquipmentSlot>,
+    /// All pieces that have to be off, also those that already are.
+    pieces: usize,
     class: Option<Class>,
     /// The opponent has to be further up in the Hall of Fame.
     higher: bool,
@@ -91,7 +93,7 @@ fn worn(gs: &GameState, slot: EquipmentSlot) -> Option<&Item> {
     gs.character.equipment.0[slot].as_ref()
 }
 
-fn need(gs: &GameState, typ: TaskType) -> Option<Need> {
+fn need(gs: &GameState, typ: TaskType, undressed: &[Undressed]) -> Option<Need> {
     use EquipmentSlot as S;
     let off = |f: &dyn Fn(S, &Item) -> bool| {
         let all = gs.character.equipment.0.iter();
@@ -100,19 +102,30 @@ fn need(gs: &GameState, typ: TaskType) -> Option<Need> {
             .collect::<Vec<_>>()
     };
     let (mut bare, mut class, mut higher) = (Vec::new(), None, false);
+    let fits: Option<&dyn Fn(S, &Item) -> bool> = match typ {
+        // An assassin has a second weapon in the place of the shield.
+        TaskType::WinFightsBareHands => Some(&|_, i| i.typ.is_weapon()),
+        TaskType::WinFightsNoChestplate => Some(&|s, _| s == S::BreastPlate),
+        TaskType::WinFightsNoEpicsLegendaries => Some(&|_, i| i.is_epic()),
+        TaskType::WinFightsNoGear => Some(&|_, _| true),
+        _ => None,
+    };
+    let mut pieces = 0;
+    if let Some(fits) = fits {
+        bare = off(fits);
+        let already = |u: &&Undressed| u.find(gs).is_some_and(|(_, i)| fits(u.slot, i));
+        pieces = bare.len() + undressed.iter().filter(already).count();
+    }
     match typ {
         TaskType::WinFightsInHoF | TaskType::WinFightsBackToBack => {}
-        // An assassin has a second weapon in the place of the shield.
-        TaskType::WinFightsBareHands => bare = off(&|_, i| i.typ.is_weapon()),
-        TaskType::WinFightsNoChestplate => bare = off(&|s, _| s == S::BreastPlate),
-        TaskType::WinFightsNoEpicsLegendaries => bare = off(&|_, i| i.is_epic()),
-        TaskType::WinFightsNoGear => bare = off(&|_, _| true),
+        _ if fits.is_some() => {}
         TaskType::WinFightsAgainst(c) => class = Some(c),
         TaskType::FightHigherRankedPlayer | TaskType::GainHonorInHoF => higher = true,
         _ => return None,
     }
     Some(Need {
         bare,
+        pieces,
         class,
         higher,
     })
@@ -123,7 +136,7 @@ pub fn room(gs: &GameState, play: &Settings, now: DateTime<Local>) -> usize {
     if !play.tasks || !play.tasks_gear {
         return 0;
     }
-    let bare = |t: &Task| need(gs, t.typ).map_or(0, |n| n.bare.len());
+    let bare = |t: &Task| need(gs, t.typ, &[]).map_or(0, |n| n.bare.len());
     open(gs, play, now).iter().map(bare).max().unwrap_or(0)
 }
 
@@ -134,7 +147,7 @@ fn is_free_to_attack(gs: &GameState, mem: &Memory, play: &Settings, need: &Need,
         && p.level <= u32::from(c.level)
         && need.class.is_none_or(|x| x == p.class)
         && (!need.higher || p.rank < c.rank)
-        && (need.bare.is_empty() || is_far_down(gs, p.rank))
+        && (need.pieces == 0 || is_far_down(gs, p.rank))
         && !(p.guild.is_some() && p.guild.as_deref() == ours)
         && !play.spares(&p.name, p.guild.as_deref())
         && !mem.not_again.contains(&p.name)
@@ -159,7 +172,7 @@ fn next_page(gs: &GameState, mem: &Memory, need: &Need) -> Option<usize> {
             .find(seen);
     }
     // Someone at the bottom finds nobody weaker further up.
-    let places = if need.bare.is_empty() { DOWN } else { BOTTOM };
+    let places = if need.pieces == 0 { DOWN } else { BOTTOM };
     let down = places.map(|percent| (pages * percent / 100).max(own));
     down.into_iter().map(|p| p.min(pages - 1)).find(seen)
 }
@@ -203,7 +216,7 @@ fn prepare(gs: &GameState, cfg: &Config, mem: &Memory, need: &Need) -> Result<De
         return Err("the gear was taken off often enough today".into());
     }
     let mut least = f64::from(play.tasks_min_chance);
-    if !need.bare.is_empty() {
+    if need.pieces > 0 {
         least = least.max(SURE);
     }
     if !mem.today.undressed.is_empty() {
@@ -265,7 +278,7 @@ fn fight(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> De
     let play = &cfg.play;
     let mut needs: Vec<_> = open(gs, play, now)
         .iter()
-        .filter_map(|t| need(gs, t.typ))
+        .filter_map(|t| need(gs, t.typ, &mem.today.undressed))
         .collect();
     if needs.is_empty() {
         return nothing("nothing to do for the open tasks right now");
@@ -288,14 +301,10 @@ fn fight(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) -> De
     if let Some(t) = mem.no_lookups_until.filter(|t| *t > now) {
         return Decision::WaitUntil(t, "the server wants a break from looking things up".into());
     }
-    // No gear at all also counts as bare hands and as no epics. Class and rank
-    // come next, because any win counts for the rest.
-    needs.sort_by_key(|n| {
-        (
-            std::cmp::Reverse(n.bare.len()),
-            n.class.is_none() && !n.higher,
-        )
-    });
+    // No gear at all also counts as bare hands and as no epics. What is already
+    // off counts too, or the bot would change to another task halfway. Class and
+    // rank come next, because any win counts for the rest.
+    needs.sort_by_key(|n| (std::cmp::Reverse(n.pieces), n.class.is_none() && !n.higher));
     let mut why = String::new();
     for n in &needs {
         match prepare(gs, cfg, mem, n) {
@@ -571,7 +580,10 @@ pub mod tests {
     use super::super::tests::state;
     use super::*;
     use chrono::Duration;
-    use sf_api::gamestate::social::{HallOfFamePlayer, OtherPlayer};
+    use sf_api::gamestate::{
+        items::ItemType,
+        social::{HallOfFamePlayer, OtherPlayer},
+    };
 
     pub fn cfg() -> Config {
         let mut cfg = super::super::tests::cfg();
@@ -668,6 +680,46 @@ pub mod tests {
         gs.arena.next_free_fight = Some(Local::now() - Duration::minutes(10));
         mem.hurry = true;
         assert_eq!(command(&gs, &cfg, &mem), Some(back));
+    }
+
+    /// Seen live: with one epic left the bot took the weapon off and fought for
+    /// the other task.
+    #[test]
+    fn stays_with_the_task_it_undresses_for() {
+        let (cfg, mut mem) = (cfg(), Memory::default());
+        let mut gs = with_task(TaskType::WinFightsNoEpicsLegendaries, 5);
+        let tasks = &mut gs.specials.tasks.daily.tasks;
+        let bare_hands = Task {
+            typ: TaskType::WinFightsBareHands,
+            ..tasks[0]
+        };
+        tasks.insert(0, bare_hands);
+        let gear = &mut gs.character.equipment.0;
+        let weapon = gear[EquipmentSlot::Weapon].clone().unwrap();
+        for item in gear.values_mut().flatten() {
+            item.model_id = 1;
+        }
+        for (n, slot) in [EquipmentSlot::Hat, EquipmentSlot::Ring, EquipmentSlot::Belt]
+            .into_iter()
+            .enumerate()
+        {
+            let mut item = weapon.clone();
+            item.typ = ItemType::Ring;
+            item.model_id = 50 + n as u16;
+            gear[slot] = Some(item);
+        }
+        gs.character.inventory.backpack = vec![None; 5];
+        let p = weak(&gs);
+        know(&mut gs, &p);
+        for bag in 0..3 {
+            let next = command(&gs, &cfg, &mem).unwrap();
+            let u = takes_off(&next, &gs).unwrap();
+            assert_ne!(u.slot, EquipmentSlot::Weapon);
+            gs.character.inventory.backpack[bag] = gs.character.equipment.0[u.slot].take();
+            mem.today.undressed.push(u);
+        }
+        let next = command(&gs, &cfg, &mem);
+        assert!(matches!(next, Some(Command::Fight { .. })), "{next:?}");
     }
 
     #[test]
