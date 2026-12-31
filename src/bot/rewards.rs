@@ -43,9 +43,9 @@ pub fn decide(gs: &GameState, cfg: &Config, mem: &Memory, now: DateTime<Local>) 
                 if let Some(spin) = free.filter(|c| !mem.refused(c)) {
                     return act("Free spin on the wheel", spin);
                 }
-                let basic = list.iter().find(|w| w.kind == 0);
-                let paid = wheel::paid_spin();
-                if basic.is_some_and(|w| (1..wheel::MAX_TURNS).contains(&w.turns_today))
+                let normal = wheel::normal(list);
+                let paid = wheel::paid_spin(normal.map_or(0, |w| w.kind));
+                if normal.is_some_and(|w| (1..wheel::MAX_TURNS).contains(&w.turns_today))
                     && cfg.purse.allows(&paid)
                     && !mem.refused(&paid)
                 {

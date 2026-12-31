@@ -199,7 +199,7 @@ pub fn price(cmd: &Command) -> Option<(Spend, u32)> {
         C::FightPetDungeon { use_mush: true, .. } => (Spend::Pet, 1),
         C::GuildPetBattle { use_mushroom: true } => (Spend::Hydra, 1),
         C::HellevatorFight { use_mushroom: true } => (Spend::Hellevator, 1),
-        C::Custom { .. } if *cmd == wheel::paid_spin() => (Spend::Wheel, 1),
+        C::Custom { .. } if wheel::is_paid(cmd) => (Spend::Wheel, 1),
         C::RefreshShop { .. } => (Spend::Shop, 1),
         C::Blacksmith {
             action: BlacksmithAction::GemExtractWithMushrooms,

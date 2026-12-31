@@ -186,6 +186,8 @@ pub struct Memory {
     /// For the fight for a task: pages and players looked at since the last one.
     pub task_pages: Vec<usize>,
     pub task_looks: HashSet<String>,
+    /// The dice in the state are from a game that is over.
+    pub dice_over: bool,
     /// The bot is about to stop, so everything taken off goes back on right away.
     pub hurry: bool,
     /// Arena manager purchases.
@@ -577,9 +579,7 @@ pub fn is_allowed(cmd: &Command, cfg: &Config) -> bool {
         C::ExpeditionSkipWait { typ } => *typ == TimeSkip::Glass,
         C::Fight { use_mushroom, .. } | C::FightDungeon { use_mushroom, .. } => !use_mushroom,
         C::FightTower { use_mush, .. } => !use_mush,
-        C::Custom { .. } => {
-            wheel::is_free(cmd) || *cmd == wheel::coin_spin() || legendary::is_gem(cmd)
-        }
+        C::Custom { .. } => wheel::is_free(cmd) || wheel::is_coin(cmd) || legendary::is_gem(cmd),
         // The other two actions cost mushrooms.
         C::Blacksmith { action, .. } => matches!(
             action,

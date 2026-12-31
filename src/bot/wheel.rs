@@ -16,6 +16,8 @@ const SPIN: &str = "WheelOfFortuneSpin";
 pub const MAX_TURNS: u32 = 20;
 /// Basic, basic plus, advanced, winter and winter special.
 const WHEELS: u8 = 5;
+/// The first three are there all year.
+const NORMAL: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wheel {
@@ -39,20 +41,35 @@ pub fn spin(kind: u8) -> Command {
     }
 }
 
-/// The basic wheel for one mushroom. The only paid one this bot knows.
-pub fn paid_spin() -> Command {
+/// A normal wheel for one mushroom.
+pub fn paid_spin(kind: u8) -> Command {
     Command::Custom {
         cmd_name: SPIN.into(),
-        arguments: vec!["0".into(), PAID.into()],
+        arguments: vec![kind.to_string(), PAID.into()],
     }
 }
 
-/// The basic wheel for lucky coins.
-pub fn coin_spin() -> Command {
+/// A normal wheel for lucky coins.
+pub fn coin_spin(kind: u8) -> Command {
     Command::Custom {
         cmd_name: SPIN.into(),
-        arguments: vec!["0".into(), COINS.into()],
+        arguments: vec![kind.to_string(), COINS.into()],
     }
+}
+
+pub fn is_paid(cmd: &Command) -> bool {
+    (0..NORMAL).any(|k| *cmd == paid_spin(k))
+}
+
+pub fn is_coin(cmd: &Command) -> bool {
+    (0..NORMAL).any(|k| *cmd == coin_spin(k))
+}
+
+/// The wheel for turns that cost something. Seen live: the advanced one
+/// replaces the basic one. The price is the same (FAQ 104). What the winter
+/// wheels take is unknown.
+pub fn normal(wheels: &[Wheel]) -> Option<&Wheel> {
+    wheels.iter().find(|w| w.kind < NORMAL)
 }
 
 /// Custom commands could be anything, so only these two exact ones pass.
@@ -115,6 +132,18 @@ mod tests {
         let wheels = |raw| parse(raw, 0);
         assert_eq!(next(&wheels("2/0/0/0/1792454401/3/0/0/0"), now), Some(0));
         assert_eq!(next(&wheels("2/0/1/1/1792454401/3/0/0/0"), now), None);
+    }
+
+    /// The answer for a character with the advanced wheel, from a real server.
+    #[test]
+    fn the_advanced_wheel_replaces_the_basic_one() {
+        let kind = |raw| normal(&parse(raw, 0)).map(|w| (w.kind, w.turns_today));
+        assert_eq!(kind("1/2/1/1/1780617601"), Some((2, 1)));
+        assert_eq!(kind("2/3/0/0/0/0/4/4/0"), Some((0, 4)));
+        assert_eq!(kind("1/3/0/0/0"), None);
+        assert!(is_coin(&coin_spin(2)) && is_paid(&paid_spin(2)));
+        assert!(!is_coin(&coin_spin(3)) && !is_paid(&paid_spin(4)));
+        assert!(!is_coin(&paid_spin(0)) && !is_paid(&coin_spin(0)));
     }
 
     #[test]

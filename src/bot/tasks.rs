@@ -396,17 +396,22 @@ fn dice(gs: &GameState, mem: &Memory, now: DateTime<Local>) -> Option<Decision> 
         .filter(|d| *d != DiceType::ReRoll)
         .max_by_key(|d| count(*d));
     let table: Result<[DiceType; 5], _> = game.current_dice.clone().try_into();
-    // Seen live: before the first game the table is full of empty dice.
-    if let (Ok(mut table), Some(best)) = (table, best) {
+    // Seen live: before the first game the table is full of empty dice, and the
+    // dice of the last game stay there when it is over. The next one has to wait.
+    let ready = game.next_free.is_none_or(|t| timer_done(t, now));
+    if let (Ok(mut table), Some(best), true) = (table, best, ready && !mem.dice_over) {
         for d in &mut table {
             if *d != best {
                 *d = DiceType::ReRoll;
             }
         }
-        return Some(throw(table, "Throw the dice again for a task"));
+        let again = throw(table, "Throw the dice again for a task");
+        if !matches!(&again, Decision::Do(a) if mem.refused(&a.command)) {
+            return Some(again);
+        }
     }
     // Seen live: without a wait the server sends 0, so there is no time.
-    let free = game.remaining > 0 && game.next_free.is_none_or(|t| timer_done(t, now));
+    let free = game.remaining > 0 && ready;
     free.then(|| throw([DiceType::ReRoll; 5], "Throw the free dice for a task"))
 }
 
@@ -418,7 +423,7 @@ pub fn errand_key(cmd: &Command) -> Option<String> {
         Command::BuyBeer => Some("task beer".into()),
         Command::RefreshShop { .. } => Some("task goods".into()),
         Command::FinishQuest { .. } => Some("task skip".into()),
-        c if *c == wheel::coin_spin() || *c == wheel::paid_spin() => Some("task wheel".into()),
+        c if wheel::is_coin(c) || wheel::is_paid(c) => Some("task wheel".into()),
         _ => None,
     }
 }
@@ -437,16 +442,21 @@ fn wheel_turn(
     if let Some(kind) = wheel::next(list, now) {
         return Some(act("Free spin on the wheel", wheel::spin(kind)));
     }
-    let basic = list.iter().find(|w| w.kind == 0)?;
-    if !(1..wheel::MAX_TURNS).contains(&basic.turns_today) {
+    let normal = wheel::normal(list)?;
+    if !(1..wheel::MAX_TURNS).contains(&normal.turns_today) {
         return None;
     }
-    let coins = wheel::coin_spin();
+    let coins = wheel::coin_spin(normal.kind);
     if gs.specials.wheel.lucky_coins >= wheel::COINS_PER_TURN && !mem.refused(&coins) {
         return Some(act("Spin the wheel for 10 lucky coins", coins));
     }
     let paid = cfg.purse.may_task();
-    paid.then(|| act("Spin the wheel for a mushroom", wheel::paid_spin()))
+    paid.then(|| {
+        act(
+            "Spin the wheel for a mushroom",
+            wheel::paid_spin(normal.kind),
+        )
+    })
 }
 
 /// Everything without a fight.
@@ -798,9 +808,9 @@ pub mod tests {
         );
         gs.specials.wheel.lucky_coins = 10;
         assert_eq!(turn(&gs, 0, 5), Some(wheel::spin(0)));
-        assert_eq!(turn(&gs, 1, 5), Some(wheel::coin_spin()));
+        assert_eq!(turn(&gs, 1, 5), Some(wheel::coin_spin(0)));
         gs.specials.wheel.lucky_coins = 9;
-        assert_eq!(turn(&gs, 1, 5), Some(wheel::paid_spin()));
+        assert_eq!(turn(&gs, 1, 5), Some(wheel::paid_spin(0)));
         assert_eq!(turn(&gs, 1, 0), None);
         assert_eq!(turn(&gs, 20, 5), None);
     }
@@ -835,6 +845,16 @@ pub mod tests {
         gs.tavern.dice_game.current_dice = vec![Wood, Silver, Wood, Souls, Stone];
         let keep = roll([Wood, ReRoll, Wood, ReRoll, ReRoll]);
         assert_eq!(command(&gs, &cfg, &mem), keep);
+        // The old dice of a finished game are no reason to throw again.
+        let over = Memory {
+            dice_over: true,
+            ..Memory::default()
+        };
+        assert_eq!(command(&gs, &cfg, &over), roll([ReRoll; 5]));
+        gs.tavern.dice_game.next_free = Some(Local::now() + Duration::minutes(59));
+        assert_eq!(command(&gs, &cfg, &over), None);
+        assert_eq!(command(&gs, &cfg, &mem), None);
+        gs.tavern.dice_game.next_free = Some(Local::now() - Duration::minutes(1));
         // Seen live: the eighth of ten games lay on the table and nobody went on.
         let mut mem = Memory::default();
         mem.today.done.insert(today::DICE.into(), 15);
