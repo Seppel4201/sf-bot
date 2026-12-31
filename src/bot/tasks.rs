@@ -33,10 +33,11 @@ const BOTTOM: [usize; 3] = [95, 98, 90];
 const BOTTOM_FROM: u64 = 85;
 const SURE: f64 = 99.0;
 const PER_PAGE: usize = 51;
-/// Two throws for each of the five games a day, and some to spare.
 const FULL_THIRST_SECS: u32 = 6000;
 const BEER_SECS: u32 = 1200;
-const DICE: u32 = 15;
+/// Throws a day: two for each of the 20 games, and some to spare. Seen live: a
+/// task may want ten games.
+const DICE: u32 = 50;
 /// Items taken off a day. Only a safeguard against going round in circles.
 const MOVES: u32 = 150;
 
@@ -834,6 +835,12 @@ pub mod tests {
         gs.tavern.dice_game.current_dice = vec![Wood, Silver, Wood, Souls, Stone];
         let keep = roll([Wood, ReRoll, Wood, ReRoll, ReRoll]);
         assert_eq!(command(&gs, &cfg, &mem), keep);
+        // Seen live: the eighth of ten games lay on the table and nobody went on.
+        let mut mem = Memory::default();
+        mem.today.done.insert(today::DICE.into(), 15);
+        assert_eq!(command(&gs, &cfg, &mem), keep);
+        mem.today.done.insert(today::DICE.into(), DICE);
+        assert_eq!(command(&gs, &cfg, &mem), None);
     }
 
     #[test]
